@@ -1,0 +1,617 @@
+'use client';
+
+import { useState, useRef } from 'react';
+import {
+  Plus,
+  Filter,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  Settings2,
+  Columns3,
+  Eye,
+  EyeOff,
+  X,
+  GroupIcon,
+  Pencil,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  GripVertical,
+  Brain,
+  TableProperties,
+} from 'lucide-react';
+import { ColumnConfig, ColumnDataType, DropdownOption, FilterConfig, SortConfig, ViewMode } from '@/types';
+import { FileText, Clock, Calendar, List, Type } from 'lucide-react';
+import { NATIVE_TASK_FIELDS } from '@/lib/column-layouts';
+
+interface ToolbarProps {
+  onAddRecord: () => void;
+  columns: ColumnConfig[];
+  onColumnsChange: (cols: ColumnConfig[]) => void;
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
+  filters: FilterConfig[];
+  onFiltersChange: (filters: FilterConfig[]) => void;
+  sort: SortConfig | null;
+  onSortChange: (sort: SortConfig | null) => void;
+  groupBy: string | null;
+  onGroupByChange: (field: string | null) => void;
+  rowHeight: 'compact' | 'default' | 'comfortable';
+  onRowHeightChange: (h: 'compact' | 'default' | 'comfortable') => void;
+  isAllTasks?: boolean;
+  /** Hide manual “Group by” (e.g. Today view uses its own layout). */
+  hideGroupBy?: boolean;
+  /** ADHD focus mode active */
+  adhdMode?: boolean;
+  /** Called when user toggles ADHD mode */
+  onAdhdModeChange?: (val: boolean) => void;
+  /** List mode (classic project spreadsheet) vs ADHD grouped */
+  listMode?: boolean;
+  onListModeChange?: (val: boolean) => void;
+}
+
+function DropdownPanel({
+  open,
+  onClose,
+  children,
+  title,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  title: string;
+}) {
+  if (!open) return null;
+  return (
+    <>
+      <div className="fixed inset-0 z-30" onClick={onClose} />
+      <div className="absolute top-full left-0 mt-1.5 rounded-xl shadow-xl z-40 min-w-[260px] context-menu-appear glass-surface-strong">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-color)]">
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>{title}</span>
+          <button onClick={onClose} className="p-1 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors">
+            <X size={12} style={{ color: 'var(--text-tertiary)' }} />
+          </button>
+        </div>
+        <div className="p-2.5">{children}</div>
+      </div>
+    </>
+  );
+}
+
+export default function Toolbar({
+  onAddRecord,
+  columns,
+  onColumnsChange,
+  viewMode,
+  onViewModeChange,
+  filters,
+  onFiltersChange,
+  sort,
+  onSortChange,
+  groupBy,
+  onGroupByChange,
+  rowHeight,
+  onRowHeightChange,
+  isAllTasks,
+  hideGroupBy = false,
+  adhdMode = false,
+  onAdhdModeChange,
+  listMode = false,
+  onListModeChange,
+}: ToolbarProps) {
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showFilter, setShowFilter] = useState(false);
+  const [showSort, setShowSort] = useState(false);
+  const [showGroup, setShowGroup] = useState(false);
+  const [showViewSettings, setShowViewSettings] = useState(false);
+
+  const [showAddCol, setShowAddCol] = useState(false);
+  const [newColLabel, setNewColLabel] = useState('');
+  const [addColStep, setAddColStep] = useState<'type' | 'name' | 'dropdown-setup'>('type');
+  const [addColType, setAddColType] = useState<ColumnDataType>('text');
+  const [dropdownItems, setDropdownItems] = useState<DropdownOption[]>([{ value: 'Option 1', label: 'Option 1', color: '#3b82f6' }]);
+  const [newDropdownLabel, setNewDropdownLabel] = useState('');
+  const [newDropdownColor, setNewDropdownColor] = useState('#3b82f6');
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameLabel, setRenameLabel] = useState('');
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const DROPDOWN_COLORS = ['#3b82f6','#22c55e','#ef4444','#f59e0b','#a855f7','#06b6d4','#ec4899','#64748b','#f97316','#14b8a6'];
+
+  const sortableFields = columns.filter((c) => c.key !== 'task_number');
+
+  const existingKeys = new Set(columns.map((c) => c.key));
+  const nativePool = NATIVE_TASK_FIELDS.filter((c) => !existingKeys.has(c.key));
+
+  const moveCol = (key: string, dir: -1 | 1) => {
+    const idx = columns.findIndex((c) => c.key === key);
+    if (idx < 0) return;
+    const target = idx + dir;
+    if (target < 0 || target >= columns.length) return;
+    const next = [...columns];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    onColumnsChange(next);
+  };
+
+  const removeCol = (key: string) => {
+    onColumnsChange(columns.filter((c) => c.key !== key));
+  };
+
+  const addNativeCol = (key: string) => {
+    const tpl = NATIVE_TASK_FIELDS.find((c) => c.key === key);
+    if (!tpl) return;
+    onColumnsChange([...columns, { ...tpl, visible: true }]);
+    setShowAddCol(false);
+  };
+
+  const resetAddCol = () => {
+    setShowAddCol(false);
+    setAddColStep('type');
+    setAddColType('text');
+    setNewColLabel('');
+    setDropdownItems([{ value: 'Option 1', label: 'Option 1', color: '#3b82f6' }]);
+    setNewDropdownLabel('');
+  };
+
+  const commitAddCustomCol = () => {
+    const label = newColLabel.trim();
+    if (!label) return;
+    const uuid = crypto.randomUUID();
+    const key = `custom:${uuid}`;
+    const col: ColumnConfig = { key, label, width: 140, visible: true, resizable: true, isCustom: true, dataType: addColType };
+    if (addColType === 'dropdown') {
+      col.dropdownOptions = dropdownItems.filter((d) => d.label.trim());
+    }
+    onColumnsChange([...columns, col]);
+    resetAddCol();
+  };
+
+  const addDropdownItem = () => {
+    const lbl = newDropdownLabel.trim();
+    if (!lbl) return;
+    setDropdownItems([...dropdownItems, { value: lbl, label: lbl, color: newDropdownColor }]);
+    setNewDropdownLabel('');
+  };
+
+  const startRename = (key: string, currentLabel: string) => {
+    setRenamingKey(key);
+    setRenameLabel(currentLabel);
+    setTimeout(() => renameInputRef.current?.focus(), 0);
+  };
+
+  const commitRename = () => {
+    if (!renamingKey) return;
+    const trimmed = renameLabel.trim();
+    if (trimmed) {
+      onColumnsChange(columns.map((c) => (c.key === renamingKey ? { ...c, label: trimmed } : c)));
+    }
+    setRenamingKey(null);
+    setRenameLabel('');
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-[var(--border-color)] relative z-30" style={{ background: 'var(--card-bg)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}>
+      <button
+        onClick={onAddRecord}
+        className="flex items-center gap-1.5 px-3.5 py-[6px] text-[12px] font-semibold rounded-lg transition-all"
+        style={{ color: 'var(--primary)', background: 'var(--primary-light)' }}
+      >
+        <Plus size={14} />
+        Add Record
+      </button>
+
+      <div className="w-px h-5 mx-1" style={{ background: 'var(--border-color)' }} />
+
+      <div className="relative">
+        <button
+          onClick={() => setShowCustomize(!showCustomize)}
+          className="flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <Columns3 size={13} />
+          Customize Field
+        </button>
+        <DropdownPanel open={showCustomize} onClose={() => { setShowCustomize(false); setRenamingKey(null); setShowAddCol(false); }} title="Manage Columns">
+          <div className="max-h-[320px] overflow-y-auto space-y-0.5">
+            {columns.map((col, idx) => (
+              <div key={col.key} className="flex items-center gap-1 px-1 py-1 hover:bg-gray-50 rounded group">
+                <GripVertical size={10} className="text-gray-300 shrink-0" />
+                <input
+                  type="checkbox"
+                  checked={col.visible}
+                  onChange={(e) => onColumnsChange(columns.map((c) => (c.key === col.key ? { ...c, visible: e.target.checked } : c)))}
+                  className="rounded text-blue-500 shrink-0"
+                />
+                {renamingKey === col.key ? (
+                  <input
+                    ref={renameInputRef}
+                    value={renameLabel}
+                    onChange={(e) => setRenameLabel(e.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRename();
+                      if (e.key === 'Escape') { setRenamingKey(null); setRenameLabel(''); }
+                    }}
+                    className="text-xs flex-1 min-w-0 border border-blue-400 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-300"
+                  />
+                ) : (
+                  <span className="text-xs flex-1 min-w-0 truncate">{col.label}</span>
+                )}
+                <div className="flex items-center gap-0 opacity-0 group-hover:opacity-100 shrink-0">
+                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Move up" onClick={() => moveCol(col.key, -1)} disabled={idx === 0}>
+                    <ChevronUp size={11} />
+                  </button>
+                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Move down" onClick={() => moveCol(col.key, 1)} disabled={idx === columns.length - 1}>
+                    <ChevronDown size={11} />
+                  </button>
+                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Rename" onClick={() => startRename(col.key, col.label)}>
+                    <Pencil size={10} />
+                  </button>
+                  {!isAllTasks && col.key !== 'task_number' && col.key !== 'title' && (
+                    <button type="button" className="p-0.5 hover:bg-red-100 text-red-500 rounded" title="Remove column" onClick={() => removeCol(col.key)}>
+                      <Trash2 size={10} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {!isAllTasks && (
+            <div className="mt-2 pt-2 border-t border-gray-100">
+              {!showAddCol ? (
+                <button type="button" className="text-xs text-blue-600 hover:underline flex items-center gap-1" onClick={() => { setShowAddCol(true); setAddColStep('type'); }}>
+                  <Plus size={12} /> Add Column
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  {nativePool.length > 0 && addColStep === 'type' && (
+                    <div>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Built-in fields</p>
+                      <div className="flex flex-wrap gap-1 mb-2">
+                        {nativePool.map((c) => (
+                          <button key={c.key} type="button" className="text-[11px] px-2 py-1 bg-gray-100 hover:bg-blue-100 rounded-full" onClick={() => addNativeCol(c.key)}>
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {addColStep === 'type' && (
+                    <div>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1.5">New column type</p>
+                      <div className="space-y-0.5">
+                        {([
+                          { type: 'task' as ColumnDataType, icon: <FileText size={13} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
+                          { type: 'text' as ColumnDataType, icon: <Type size={13} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                          { type: 'time_estimate' as ColumnDataType, icon: <Clock size={13} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
+                          { type: 'date' as ColumnDataType, icon: <Calendar size={13} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
+                          { type: 'dropdown' as ColumnDataType, icon: <List size={13} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
+                        ]).map((t) => (
+                          <button
+                            key={t.type}
+                            type="button"
+                            className="w-full flex items-center gap-2.5 px-2 py-2 text-left hover:bg-blue-50 rounded-md transition-colors"
+                            onClick={() => { setAddColType(t.type); setAddColStep(t.type === 'dropdown' ? 'dropdown-setup' : 'name'); }}
+                          >
+                            {t.icon}
+                            <div>
+                              <div className="text-xs font-medium text-gray-800">{t.label}</div>
+                              <div className="text-[10px] text-gray-400">{t.desc}</div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {addColStep === 'name' && (
+                    <div>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Column name</p>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={newColLabel}
+                          onChange={(e) => setNewColLabel(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') commitAddCustomCol(); }}
+                          placeholder="Column name"
+                          className="text-xs flex-1 border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                          autoFocus
+                        />
+                        <button type="button" disabled={!newColLabel.trim()} className="text-xs px-2 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-40" onClick={commitAddCustomCol}>
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {addColStep === 'dropdown-setup' && (
+                    <div>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Column name</p>
+                      <input
+                        type="text"
+                        value={newColLabel}
+                        onChange={(e) => setNewColLabel(e.target.value)}
+                        placeholder="Column name"
+                        className="text-xs w-full border border-gray-200 rounded px-2 py-1 mb-2 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                        autoFocus
+                      />
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Options</p>
+                      <div className="space-y-1 mb-2 max-h-[140px] overflow-y-auto">
+                        {dropdownItems.map((item, i) => (
+                          <div key={i} className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                            <span className="text-xs flex-1 truncate">{item.label}</span>
+                            <button type="button" className="text-gray-400 hover:text-red-500 p-0.5" onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
+                              <X size={10} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <div className="flex gap-0.5 shrink-0">
+                          {DROPDOWN_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              className={`w-4 h-4 rounded-full border-2 ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent'}`}
+                              style={{ backgroundColor: c }}
+                              onClick={() => setNewDropdownColor(c)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 mt-1">
+                        <input
+                          type="text"
+                          value={newDropdownLabel}
+                          onChange={(e) => setNewDropdownLabel(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') addDropdownItem(); }}
+                          placeholder="Option label"
+                          className="text-xs flex-1 border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                        />
+                        <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 disabled:opacity-40" onClick={addDropdownItem}>
+                          +
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!newColLabel.trim() || dropdownItems.length === 0}
+                        className="mt-2 w-full text-xs px-2 py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-40 font-medium"
+                        onClick={commitAddCustomCol}
+                      >
+                        Create Column
+                      </button>
+                    </div>
+                  )}
+
+                  <button type="button" className="text-[11px] text-gray-500 hover:underline" onClick={resetAddCol}>Cancel</button>
+                </div>
+              )}
+            </div>
+          )}
+        </DropdownPanel>
+      </div>
+
+      {/* View Settings */}
+      <div className="relative">
+        <button
+          onClick={() => setShowViewSettings(!showViewSettings)}
+          className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
+            adhdMode || listMode ? '' : 'hover:bg-[var(--sidebar-hover)]'
+          }`}
+          style={(adhdMode || listMode) ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+        >
+          <Settings2 size={13} />
+          View Settings
+          {(adhdMode || listMode) && (
+            <span
+              className="text-white text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
+              style={{ background: 'var(--primary)' }}
+            >
+              {adhdMode && listMode ? '2' : '1'}
+            </span>
+          )}
+        </button>
+        <DropdownPanel open={showViewSettings} onClose={() => setShowViewSettings(false)} title="View Settings">
+          <div className="space-y-0.5">
+            {/* ADHD Mode toggle */}
+            <button
+              type="button"
+              onClick={() => { onAdhdModeChange?.(!adhdMode); }}
+              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'rgba(175,82,222,0.12)' }}>
+                  <Brain size={16} style={{ color: '#af52de' }} />
+                </div>
+                <div className="text-left">
+                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>ADHD Mode</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Smart grouping: Overdue, Today, Upcoming</div>
+                </div>
+              </div>
+              {/* Toggle switch */}
+              <div
+                className={`relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200 ${
+                  adhdMode ? '' : ''
+                }`}
+                style={{ background: adhdMode ? 'var(--primary)' : 'var(--border-color)' }}
+              >
+                <div
+                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                  style={{ transform: adhdMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                />
+              </div>
+            </button>
+
+            {/* List Mode toggle */}
+            <button
+              type="button"
+              onClick={() => { onListModeChange?.(!listMode); }}
+              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'rgba(0,122,255,0.10)' }}>
+                  <TableProperties size={16} style={{ color: 'var(--primary)' }} />
+                </div>
+                <div className="text-left">
+                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>List Mode</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Classic spreadsheet-style project list</div>
+                </div>
+              </div>
+              <div
+                className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                style={{ background: listMode ? 'var(--primary)' : 'var(--border-color)' }}
+              >
+                <div
+                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                  style={{ transform: listMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                />
+              </div>
+            </button>
+
+            <div className="mt-1 pt-1 border-t" style={{ borderColor: 'var(--border-color)' }}>
+              <p className="text-[10px] px-2 pb-1" style={{ color: 'var(--text-tertiary)' }}>
+                Cài đặt này được lưu tự động
+              </p>
+            </div>
+          </div>
+        </DropdownPanel>
+      </div>
+
+      <div className="relative">
+        <button
+          onClick={() => setShowFilter(!showFilter)}
+          className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
+            filters.length > 0 ? '' : 'hover:bg-[var(--sidebar-hover)]'
+          }`}
+          style={filters.length > 0 ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+        >
+          <Filter size={13} />
+          Filter
+          {filters.length > 0 && (
+            <span className="text-white text-[10px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--primary)' }}>{filters.length}</span>
+          )}
+        </button>
+        <DropdownPanel open={showFilter} onClose={() => setShowFilter(false)} title="Filters">
+          {filters.map((f, i) => (
+            <div key={i} className="flex items-center gap-1.5 mb-2">
+              <select
+                value={f.field}
+                onChange={(e) => {
+                  const updated = [...filters];
+                  updated[i] = { ...f, field: e.target.value };
+                  onFiltersChange(updated);
+                }}
+                className="text-xs border rounded px-1.5 py-1 flex-1"
+              >
+                {columns.map((c) => (
+                  <option key={c.key} value={c.key}>{c.label}</option>
+                ))}
+              </select>
+              <select
+                value={f.value}
+                onChange={(e) => {
+                  const updated = [...filters];
+                  updated[i] = { ...f, value: e.target.value };
+                  onFiltersChange(updated);
+                }}
+                className="text-xs border rounded px-1.5 py-1 flex-1"
+              >
+                <option value="">All</option>
+                {f.field === 'priority' && ['Important', 'Normal', 'Low'].map((v) => <option key={v} value={v}>{v}</option>)}
+                {f.field === 'status' && ['Completed', 'In process', 'Stalled', 'Todo'].map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+              <button
+                onClick={() => onFiltersChange(filters.filter((_, idx) => idx !== i))}
+                className="p-1 hover:bg-red-50 rounded text-red-400"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          <button
+            onClick={() => onFiltersChange([...filters, { field: 'status', operator: 'equals', value: '' }])}
+            className="text-xs text-blue-600 hover:underline mt-1"
+          >
+            + Add Filter
+          </button>
+        </DropdownPanel>
+      </div>
+
+      {!hideGroupBy && (
+        <div className="relative">
+          <button
+            onClick={() => setShowGroup(!showGroup)}
+            className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
+              groupBy ? '' : 'hover:bg-[var(--sidebar-hover)]'
+            }`}
+            style={groupBy ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+          >
+            <GroupIcon size={13} />
+            Group By
+          </button>
+          <DropdownPanel open={showGroup} onClose={() => setShowGroup(false)} title="Group By">
+            <button
+              onClick={() => { onGroupByChange(null); setShowGroup(false); }}
+              className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${!groupBy ? 'font-semibold text-blue-600' : ''}`}
+            >
+              None
+            </button>
+            {['priority', 'status', 'work_for', 'assignees'].map((field) => (
+              <button
+                key={field}
+                onClick={() => { onGroupByChange(field); setShowGroup(false); }}
+                className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${groupBy === field ? 'font-semibold text-blue-600' : ''}`}
+              >
+                {columns.find((c) => c.key === field)?.label || field}
+              </button>
+            ))}
+          </DropdownPanel>
+        </div>
+      )}
+
+      <div className="relative">
+        <button
+          onClick={() => setShowSort(!showSort)}
+          className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
+            sort ? '' : 'hover:bg-[var(--sidebar-hover)]'
+          }`}
+          style={sort ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+        >
+          <ArrowUpDown size={13} />
+          Sort
+        </button>
+        <DropdownPanel open={showSort} onClose={() => setShowSort(false)} title="Sort">
+          <button
+            onClick={() => { onSortChange(null); setShowSort(false); }}
+            className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${!sort ? 'font-semibold text-blue-600' : ''}`}
+          >
+            Default
+          </button>
+          {sortableFields.map((col) => (
+            <div key={col.key} className="flex items-center gap-1">
+              <button
+                onClick={() => { onSortChange({ field: col.key, direction: 'asc' }); setShowSort(false); }}
+                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'asc' ? 'font-semibold text-blue-600' : ''}`}
+              >
+                {col.label}
+                <ArrowUp size={12} className="shrink-0 opacity-70" aria-hidden />
+              </button>
+              <button
+                onClick={() => { onSortChange({ field: col.key, direction: 'desc' }); setShowSort(false); }}
+                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'desc' ? 'font-semibold text-blue-600' : ''}`}
+              >
+                {col.label}
+                <ArrowDown size={12} className="shrink-0 opacity-70" aria-hidden />
+              </button>
+            </div>
+          ))}
+        </DropdownPanel>
+      </div>
+
+      <div className="flex-1" />
+    </div>
+  );
+}

@@ -1,0 +1,22 @@
+# Environment secrets — NEVER commit these
+.env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# SQLite database & backups
+*.db
+*.db-shm
+*.db-wal
+backend/backups/
+
+# Next.js build output
+frontend/.next/
+frontend/out/
+
+# OS
+.DS_Store
+Thumbs.db
