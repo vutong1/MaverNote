@@ -1,0 +1,122 @@
+'use client';
+
+import { useState, useMemo } from 'react';
+import { Task } from '@/types';
+import { parseTaskDate, midnight } from '@/lib/task-buckets';
+import { CalendarClock, AlertTriangle, CheckCircle2, Clock, Calendar, AlertCircle, Circle } from 'lucide-react';
+import TaskDetailModal from '@/components/TaskDetailModal';
+
+interface DeadlineViewProps {
+  tasks: Task[];
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+}
+
+export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps) {
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const now = midnight(new Date());
+
+  const sortedTasks = useMemo(() => {
+    return [...tasks].sort((a, b) => {
+      if (a.status === 'Completed' && b.status !== 'Completed') return 1;
+      if (a.status !== 'Completed' && b.status === 'Completed') return -1;
+      const da = parseTaskDate(a.estimate_deadline || a.end_date) || new Date(9999, 11, 31);
+      const db = parseTaskDate(b.estimate_deadline || b.end_date) || new Date(9999, 11, 31);
+      return da.getTime() - db.getTime();
+    });
+  }, [tasks]);
+
+  const detailTask = detailTaskId ? tasks.find(t => t.id === detailTaskId) : null;
+
+  return (
+    <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[var(--background)]">
+      <div className="max-w-4xl mx-auto space-y-6">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">
+              <CalendarClock className="text-[var(--primary)]" size={22} />
+              Deadlines Timeline
+            </h1>
+            <p className="text-sm text-[var(--text-tertiary)] mt-1">Sắp xếp theo thứ tự thời gian, ưu tiên task gấp (dưới 1 tuần).</p>
+          </div>
+        </header>
+
+        <div className="space-y-3">
+          {sortedTasks.map(task => {
+            const deadline = parseTaskDate(task.estimate_deadline || task.end_date);
+            if (!deadline) return null;
+
+            const diffDays = Math.ceil((deadline.getTime() - now.getTime()) / 86_400_000);
+            const isCompleted = task.status === 'Completed';
+            const isUrgent = diffDays <= 7 && !isCompleted;
+            const isOverdue = diffDays < 0 && !isCompleted;
+
+            return (
+              <div key={task.id} className="group flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUpdateTask(task.id, { status: isCompleted ? 'Todo' : 'Completed' });
+                  }}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all border-2 ${
+                    isCompleted 
+                      ? 'bg-green-100 text-green-600 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800' 
+                      : isUrgent 
+                        ? 'bg-red-100 text-red-600 border-red-200 dark:bg-red-900/30 dark:border-red-900/30' 
+                        : 'bg-[var(--card-bg-solid)] text-[var(--text-tertiary)] border-[var(--border-color)] hover:text-[var(--primary)] hover:border-[var(--primary)]'
+                  } shadow-sm hover:scale-110 active:scale-95`}
+                  title={isCompleted ? "Mark as TODO" : "Mark as Done"}
+                >
+                  {isCompleted ? <CheckCircle2 size={22} /> : isUrgent ? <AlertTriangle size={20} /> : <Circle size={20} />}
+                </button>
+
+                <div
+                  onClick={() => setDetailTaskId(task.id)}
+                  className={`flex-1 flex items-center gap-4 p-4 rounded-2xl border transition-all cursor-pointer hover:shadow-md ${
+                    isUrgent ? 'bg-red-50/50 dark:bg-red-900/10 border-red-200 dark:border-red-900/30' : 'bg-[var(--card-bg-solid)] border-[var(--border-color)]'
+                  } ${isCompleted ? 'opacity-60' : 'opacity-100'}`}
+                >
+
+                <div className="flex-1 min-w-0">
+                  <h3 className={`text-[14px] font-semibold truncate ${isCompleted ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]'}`}>
+                    {task.title}
+                  </h3>
+                  <div className="flex items-center gap-3 mt-1">
+                    <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{task.task_number}</span>
+                    <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] font-medium">
+                      <Calendar size={13} className="text-[var(--text-tertiary)]" />
+                      {task.estimate_deadline || task.end_date}
+                    </div>
+                    {isUrgent && (
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-red-500 uppercase tracking-tighter">
+                        {isOverdue ? <AlertTriangle size={12} /> : <AlertCircle size={12} />}
+                        {isOverdue ? 'Quá hạn' : `Còn ${diffDays} ngày`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="hidden sm:block shrink-0">
+                  <span className={`text-[10px] px-2 py-1 rounded-md font-bold uppercase tracking-wider ${
+                    task.priority === 'Important' || isUrgent ? 'bg-red-100 text-red-600 dark:bg-red-900/40' : 'bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]'
+                  }`}>
+                    {(isUrgent ? 'Important' : task.priority) || 'Normal'}
+                  </span>
+                </div>
+              </div>
+            </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {detailTask && (
+        <TaskDetailModal
+          task={detailTask}
+          onClose={() => setDetailTaskId(null)}
+          onUpdateTask={onUpdateTask}
+        />
+      )}
+    </div>
+  );
+}

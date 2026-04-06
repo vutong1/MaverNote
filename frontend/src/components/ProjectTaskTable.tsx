@@ -1,0 +1,2249 @@
+'use client';
+
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Task, ColumnConfig, ColumnDataType, DropdownOption, Reminder } from '@/types';
+import ReminderEditor from '@/components/ReminderEditor';
+import type { LucideIcon } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Calendar,
+  CalendarClock,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  ClipboardList,
+  Copy,
+  ExternalLink,
+  FileText,
+  Flag,
+  GripVertical,
+  Hash,
+  Clock,
+  Files,
+  Link2,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Trophy,
+  Type,
+  Users,
+  X,
+  Bell,
+} from 'lucide-react';
+
+interface ProjectTaskTableProps {
+  tasks: Task[];
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+  onDeleteTask: (id: string) => void;
+  onBulkDeleteTasks?: (ids: string[]) => void;
+  columns: ColumnConfig[];
+  onColumnsChange: (cols: ColumnConfig[]) => void;
+  rowHeight: 'compact' | 'default' | 'comfortable';
+  projectNames: string[];
+  focusTaskId?: string | null;
+  onOpenDetail?: (taskId: string) => void;
+  onAddRecordBelow?: (afterTaskId: string) => void;
+  onUpdateCustomField?: (taskId: string, customKey: string, value: string) => void;
+  onAddRecord?: () => void;
+  /** fill: flex-1 scroll (default). content: natural height, horizontal scroll only — for stacked grouped project views. */
+  scrollMode?: 'fill' | 'content';
+}
+
+type ColContextMenuState = {
+  x: number;
+  y: number;
+  colKey: string;
+  colLabel: string;
+  isCustom: boolean;
+  canDelete: boolean;
+} | null;
+
+const PRIORITY_OPTIONS = [
+  { value: 'Important', label: 'Important' },
+  { value: 'Normal', label: 'Normal' },
+  { value: 'Low', label: 'Low' },
+] as const;
+
+const STATUS_OPTIONS = [
+  { value: 'Todo', label: 'Todo' },
+  { value: 'In process', label: 'In Process' },
+  { value: 'Stalled', label: 'Stalled' },
+  { value: 'Completed', label: 'Completed' },
+] as const;
+
+const CAL_DAYS_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+function parseTaskDate(dateStr: string): Date | null {
+  if (!dateStr?.trim()) return null;
+  const parts = dateStr.trim().split('/');
+  if (parts.length !== 3) return null;
+  const day = Number(parts[0]);
+  const month = Number(parts[1]);
+  const year = Number(parts[2]);
+  if (!day || !month || !year) return null;
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+  return d;
+}
+
+function formatTaskDate(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function fromIsoDate(iso: string): Date | null {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return dt;
+}
+
+function tryParseTypedDate(input: string): Date | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/^(\d{1,2})[/.-](\d{1,2})([/.-](\d{2,4}))?$/);
+  if (!match) return null;
+  let y = match[4] ? parseInt(match[4], 10) : new Date().getFullYear();
+  if (y < 100) y += 2000;
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(y, month - 1, day);
+  if (d.getFullYear() !== y || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+  return d;
+}
+
+function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return startOfDay(x);
+}
+
+function buildQuickPicks(): { label: string; date: Date }[] {
+  const t = startOfDay(new Date());
+  return [
+    { label: 'Today', date: t },
+    { label: 'Tomorrow', date: addDays(t, 1) },
+    { label: 'In 7 days', date: addDays(t, 7) },
+    { label: 'In 14 days', date: addDays(t, 14) },
+    { label: 'In 30 days', date: addDays(t, 30) },
+  ];
+}
+
+/** HH:mm time picker cell — renders an inline <input type="time"> */
+function TimePickerCell({
+  value,
+  onSave,
+}: {
+  value: string | null | undefined;
+  onSave: (val: string) => void;
+}) {
+  const strValue = value == null ? '' : String(value).trim();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(strValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) setDraft(strValue);
+  }, [strValue, editing]);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  const commit = (v: string) => {
+    setEditing(false);
+    if (v !== strValue) onSave(v);
+  };
+
+  if (editing) {
+    return (
+      <textarea
+        ref={(el) => {
+          if (el) {
+            el.style.height = '0';
+            el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+          }
+        }}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          e.target.style.height = '0';
+          e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+        }}
+        onBlur={() => commit(draft)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(draft); }
+          if (e.key === 'Escape') { e.preventDefault(); setEditing(false); setDraft(strValue); }
+        }}
+        className="w-full px-1.5 py-0.5 text-xs border border-[var(--primary)] rounded focus:outline-none focus:ring-1 focus:ring-[var(--primary-light)] bg-[var(--background)] text-[var(--text-primary)] resize-none overflow-wrap-break-word word-break-break-word"
+        style={{ maxHeight: '120px' }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="editable-cell flex items-center gap-1.5 cursor-pointer group/tc"
+      onDoubleClick={() => setEditing(true)}
+      title="Double-click to edit time"
+    >
+      {strValue ? (
+        <span className="flex items-center gap-1 text-xs text-[var(--text-secondary)] tabular-nums">
+          <Clock className="shrink-0 text-[var(--text-tertiary)] group-hover/tc:text-[var(--primary)]" size={12} aria-hidden />
+          {strValue}
+        </span>
+      ) : (
+        <span className="text-xs text-[var(--text-tertiary)] group-hover/tc:text-[var(--primary)] transition-colors">
+          -- : --
+        </span>
+      )}
+    </div>
+  );
+}
+
+function DatePickerCell({
+  value,
+  onSave,
+}: {
+  value: string | null | undefined;
+  onSave: (val: string) => void;
+}) {
+  const strValue = value == null ? '' : String(value).trim();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
+  const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const openedAtRef = useRef(0);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  const parsedValue = parseTaskDate(strValue);
+
+  const openPicker = useCallback(() => {
+    openedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    setOpen(true);
+  }, []);
+
+  const updatePanelPosition = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const panelW = 320;
+    let left = r.left;
+    if (left + panelW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - panelW - 8);
+    if (left < 8) left = 8;
+    let top = r.bottom + 4;
+    const estH = 480;
+    if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH);
+    setPos({ top, left });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const base = parseTaskDate(strValue) ?? new Date();
+    setViewYear(base.getFullYear());
+    setViewMonth(base.getMonth());
+    setSearch('');
+    updatePanelPosition();
+    const t = window.setTimeout(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [open, strValue, updatePanelPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => {
+      updatePanelPosition();
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, updatePanelPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const commit = (d: Date) => {
+    onSave(formatTaskDate(d));
+    setOpen(false);
+  };
+
+  const clearDate = () => {
+    onSave('');
+    setOpen(false);
+  };
+
+  const quickPicks = buildQuickPicks();
+  const q = search.trim().toLowerCase();
+  const filteredQuick =
+    q.length === 0
+      ? quickPicks
+      : quickPicks.filter(
+          (p) =>
+            p.label.toLowerCase().includes(q) ||
+            formatTaskDate(p.date).includes(search.trim()) ||
+            p.date.toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase().includes(q)
+        );
+
+  const typedDate = tryParseTypedDate(search);
+  const showTypedApply = typedDate !== null && search.trim().length > 0;
+
+  const scanMatches: { label: string; date: Date }[] = [];
+  if (q.length >= 2 && !showTypedApply) {
+    const t = startOfDay(new Date());
+    for (let i = 0; i <= 200; i++) {
+      const d = addDays(t, i);
+      const fmt = formatTaskDate(d);
+      const verbal = d.toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      });
+      if (
+        verbal.toLowerCase().includes(q) ||
+        fmt.includes(search.trim()) ||
+        fmt.replace(/\//g, '').includes(q.replace(/\D/g, ''))
+      ) {
+        scanMatches.push({ label: `${fmt} · ${verbal}`, date: d });
+        if (scanMatches.length >= 10) break;
+      }
+    }
+  }
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDow = new Date(viewYear, viewMonth, 1).getDay();
+  const today = startOfDay(new Date());
+
+  const handleNativeDateChange = (iso: string) => {
+    const d = fromIsoDate(iso);
+    if (d) commit(d);
+  };
+
+  const calendarCells: (number | null)[] = [];
+  for (let i = 0; i < firstDow; i++) calendarCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) calendarCells.push(d);
+
+  const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const hideQuickChips = showTypedApply || (q.length >= 2 && scanMatches.length > 0);
+
+  const goTodayMonth = () => {
+    const n = new Date();
+    setViewYear(n.getFullYear());
+    setViewMonth(n.getMonth());
+  };
+
+  const panel =
+    open &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <>
+        <div
+          className="fixed inset-0 z-[85] bg-black/20"
+          aria-hidden
+          onPointerDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            if (now - openedAtRef.current < 350) return;
+            setOpen(false);
+          }}
+        />
+        <div
+          role="dialog"
+          aria-label="Choose date"
+          aria-modal="true"
+          className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] bg-[var(--background)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(520px,calc(100vh-24px))]"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <div className="flex items-start justify-between gap-2 px-4 pt-3 pb-2 border-b border-[var(--border-color)] bg-[var(--sidebar-hover)]">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)] text-shadow-glow">Date</p>
+              <p className="text-2xl font-light text-[var(--text-primary)] leading-tight tracking-tight mt-0.5 truncate">
+                {parsedValue
+                  ? parsedValue.toLocaleDateString(undefined, {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                    })
+                  : 'Select date'}
+              </p>
+              <p className="text-[13px] text-[var(--text-tertiary)] mt-1 truncate">
+                {parsedValue ? formatTaskDate(parsedValue) : 'Type below or tap the calendar'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] transition-colors"
+              aria-label="Close"
+              onClick={() => setOpen(false)}
+            >
+              <X size={18} strokeWidth={2} />
+            </button>
+          </div>
+
+          <div className="px-4 pt-3 pb-2 space-y-3 overflow-y-auto flex-1 min-h-0">
+            <div className="relative">
+              <Search
+                size={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none"
+                strokeWidth={2}
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search dates or type 25/12/2026"
+                autoComplete="off"
+                className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[var(--sidebar-bg)] text-[var(--text-primary)] text-[13px] placeholder:text-[var(--text-tertiary)] border-0 shadow-inner ring-1 ring-[var(--border-color)] focus:outline-none focus:bg-[var(--background)] focus:ring-2 focus:ring-[var(--primary)] transition-[box-shadow,background-color]"
+              />
+            </div>
+
+            {showTypedApply && typedDate && (
+              <button
+                type="button"
+                onClick={() => commit(typedDate)}
+                className="w-full flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl bg-[var(--primary-light)] text-[var(--primary)] font-medium text-left hover:bg-blue-100/90 ring-1 ring-blue-200/60 transition-colors"
+              >
+                <span>Use this date</span>
+                <span className="tabular-nums font-semibold">{formatTaskDate(typedDate)}</span>
+              </button>
+            )}
+
+            {!hideQuickChips && filteredQuick.length > 0 && (
+              <div>
+                <p className="text-[11px] font-medium text-[var(--text-tertiary)] mb-2">Suggestions</p>
+                <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                  {filteredQuick.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => commit(p.date)}
+                      className="snap-start shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium bg-[var(--sidebar-bg)] text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] active:scale-[0.98] transition-transform border border-[var(--border-color)]"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {scanMatches.length > 0 && (
+              <div>
+                <p className="text-[11px] font-medium text-[var(--text-tertiary)] mb-1.5">Matching dates</p>
+                <div className="max-h-[120px] overflow-y-auto rounded-xl bg-[var(--sidebar-bg)] ring-1 ring-[var(--border-color)]">
+                  {scanMatches.map((s) => (
+                    <button
+                      key={`${s.date.getTime()}-${s.label}`}
+                      type="button"
+                      onClick={() => commit(s.date)}
+                      className="w-full text-left px-3 py-2 text-[12px] text-[var(--text-primary)] hover:bg-[var(--background)] border-b border-[var(--border-color)] last:border-0 truncate"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-1">
+              <div className="flex items-center justify-between mb-2 px-0.5">
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  className="rounded-full p-2 text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] active:bg-[var(--sidebar-active)] transition-colors"
+                  onClick={() => {
+                    const m = viewMonth - 1;
+                    if (m < 0) {
+                      setViewMonth(11);
+                      setViewYear((y) => y - 1);
+                    } else setViewMonth(m);
+                  }}
+                >
+                  <ChevronLeft size={20} strokeWidth={2} />
+                </button>
+                <div className="flex flex-col items-center min-w-0">
+                  <span className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">{monthTitle}</span>
+                  <button
+                    type="button"
+                    className="text-[11px] font-medium text-[var(--primary)] hover:underline mt-0.5"
+                    onClick={goTodayMonth}
+                  >
+                    Today
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  className="rounded-full p-2 text-gray-600 hover:bg-gray-100 active:bg-gray-200/80 transition-colors"
+                  onClick={() => {
+                    const m = viewMonth + 1;
+                    if (m > 11) {
+                      setViewMonth(0);
+                      setViewYear((y) => y + 1);
+                    } else setViewMonth(m);
+                  }}
+                >
+                  <ChevronRight size={20} strokeWidth={2} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-0 mb-1.5 text-center">
+                {CAL_DAYS_SHORT.map((d, wi) => (
+                  <div key={`${wi}-${d}`} className="text-[11px] font-medium text-[var(--text-tertiary)] py-1">
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-y-1 place-items-center">
+                {calendarCells.map((day, idx) =>
+                  day === null ? (
+                    <div key={`e-${idx}`} className="w-9 h-9" />
+                  ) : (
+                    (() => {
+                      const isSelected =
+                        parsedValue &&
+                        parsedValue.getFullYear() === viewYear &&
+                        parsedValue.getMonth() === viewMonth &&
+                        parsedValue.getDate() === day;
+                      const isToday =
+                        today.getFullYear() === viewYear &&
+                        today.getMonth() === viewMonth &&
+                        today.getDate() === day;
+                      return (
+                        <button
+                          key={`${viewYear}-${viewMonth}-${day}`}
+                          type="button"
+                          onClick={() => commit(new Date(viewYear, viewMonth, day))}
+                          className={`relative w-9 h-9 rounded-full text-[13px] flex flex-col items-center justify-center leading-none transition-colors ${
+                            isSelected
+                              ? 'bg-[var(--primary)] text-white font-medium shadow-md shadow-blue-600/25'
+                              : isToday
+                                ? 'font-semibold text-[var(--primary)] hover:bg-[var(--primary-light)]'
+                                : 'text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)]'
+                          }`}
+                        >
+                          {day}
+                          {isToday && !isSelected && (
+                            <span
+                              className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[var(--primary)]"
+                              aria-hidden
+                            />
+                          )}
+                        </button>
+                      );
+                    })()
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 border-t border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col gap-2 shrink-0">
+            <details className="group rounded-xl ring-1 ring-[var(--border-color)] bg-[var(--background)] open:shadow-sm">
+              <summary className="cursor-pointer list-none px-3 py-2 text-[12px] text-[var(--text-secondary)] flex items-center justify-between gap-2 select-none [&::-webkit-details-marker]:hidden">
+                <span>Manual input</span>
+                <ChevronDown size={14} className="text-[var(--text-tertiary)] shrink-0 group-open:rotate-180 transition-transform" aria-hidden />
+              </summary>
+              <div className="px-3 pb-3 pt-0">
+                <input
+                  type="date"
+                  value={parsedValue ? toIsoDate(parsedValue) : ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v) handleNativeDateChange(v);
+                  }}
+                  className="w-full mt-1 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--sidebar-bg)] px-2 py-2 text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                />
+              </div>
+            </details>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={clearDate}
+                className="px-3 py-1.5 text-[13px] font-medium text-[var(--primary)] hover:bg-[var(--primary-light)] rounded-lg transition-colors"
+              >
+                Clear date
+              </button>
+            </div>
+          </div>
+        </div>
+      </>,
+      document.body
+    );
+
+  return (
+    <>
+      <div
+        ref={anchorRef}
+        role="button"
+        tabIndex={0}
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)]"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          openPicker();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            openPicker();
+          }
+        }}
+      >
+        {strValue || <span className="text-gray-300">—</span>}
+      </div>
+      {panel}
+    </>
+  );
+}
+
+const HOUR_OPTIONS = Array.from({ length: 48 }, (_, i) => (i + 1) * 0.5);
+const DAY_OPTIONS = Array.from({ length: 62 }, (_, i) => (i + 1) * 0.5);
+
+function TimeToDoCell({
+  value,
+  onSave,
+}: {
+  value: string | null | undefined;
+  onSave: (val: string) => void;
+}) {
+  const strValue = value == null ? '' : String(value).trim();
+  const [open, setOpen] = useState(false);
+  const [unit, setUnit] = useState<'hours' | 'days' | null>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
+
+  const close = () => {
+    setOpen(false);
+    setUnit(null);
+  };
+
+  const pick = (n: number) => {
+    const label = n === 1 ? (unit === 'hours' ? '1 hour' : '1 day') : `${n} ${unit}`;
+    onSave(label);
+    close();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const options = unit === 'hours' ? HOUR_OPTIONS : unit === 'days' ? DAY_OPTIONS : [];
+
+  const panel =
+    open &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <>
+        <div className="fixed inset-0 z-[85]" onClick={close} />
+        <div
+          className="fixed z-[90] w-48 rounded-lg border border-[var(--border-color)] bg-[var(--background)] shadow-xl overflow-hidden"
+          style={{
+            top: (() => {
+              const r = anchorRef.current?.getBoundingClientRect();
+              if (!r) return 0;
+              return Math.min(r.bottom + 4, window.innerHeight - 280);
+            })(),
+            left: (() => {
+              const r = anchorRef.current?.getBoundingClientRect();
+              if (!r) return 0;
+              return Math.min(r.left, window.innerWidth - 200);
+            })(),
+          }}
+        >
+          {!unit ? (
+            <div className="py-1">
+              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase text-[var(--text-tertiary)] tracking-wide">Unit</div>
+              <button
+                type="button"
+                className="w-full text-left px-3 py-2 text-xs hover:bg-[var(--sidebar-hover)] flex items-center gap-2 text-[var(--text-primary)]"
+                onClick={() => setUnit('hours')}
+              >
+                <Clock size={13} className="text-[var(--primary)]" />
+                Hours
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-3 py-2 text-xs hover:bg-[var(--sidebar-hover)] flex items-center gap-2 text-[var(--text-primary)]"
+                onClick={() => setUnit('days')}
+              >
+                <Calendar size={13} className="text-[var(--orange)]" />
+                Days
+              </button>
+              {strValue && (
+                <button
+                  type="button"
+                  className="w-full text-left px-3 py-2 text-xs text-[var(--danger)] hover:bg-[var(--sidebar-hover)] border-t border-[var(--border-color)]"
+                  onClick={() => { onSave(''); close(); }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          ) : (
+            <div>
+              <div className="flex items-center gap-1 px-2 py-1.5 border-b border-[var(--border-color)]">
+                <button
+                  type="button"
+                  className="p-0.5 hover:bg-[var(--sidebar-hover)] rounded text-[var(--text-secondary)]"
+                  onClick={() => setUnit(null)}
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <span className="text-xs font-semibold text-[var(--text-primary)] capitalize">{unit}</span>
+              </div>
+              <div className="max-h-[220px] overflow-y-auto py-1">
+                {options.map((n) => {
+                  const label = n === 1 ? (unit === 'hours' ? '1 hour' : '1 day') : `${n} ${unit}`;
+                  const isActive = strValue === label || strValue === `${n} ${unit === 'hours' ? 'hour' : 'day'}`;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--sidebar-hover)] ${isActive ? 'bg-[var(--sidebar-active)] text-[var(--primary)] font-medium' : 'text-[var(--text-primary)]'}`}
+                      onClick={() => pick(n)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </>,
+      document.body
+    );
+
+  return (
+    <>
+      <div
+        ref={anchorRef}
+        role="button"
+        tabIndex={0}
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--sidebar-hover)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)]"
+        onClick={(e) => { e.stopPropagation(); setOpen(true); setUnit(null); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setOpen(true); setUnit(null); }
+        }}
+      >
+        {strValue || <span className="text-gray-300">—</span>}
+      </div>
+      {panel}
+    </>
+  );
+}
+
+type ContextMenuState = {
+  x: number;
+  y: number;
+  taskId: string;
+  taskTitle: string;
+} | null;
+
+function PriorityBadge({ priority }: { priority: string }) {
+  const cls =
+    priority === 'Important'
+      ? 'priority-important'
+      : priority === 'Low'
+      ? 'priority-low'
+      : 'priority-normal';
+  return (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${cls}`}>
+      {priority}
+    </span>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const s = status.toLowerCase();
+  const cls =
+    s === 'completed'
+      ? 'status-completed'
+      : (s === 'in process' || s === 'in progress')
+      ? 'status-in-process'
+      : s === 'stalled'
+      ? 'status-stalled'
+      : s === 'todo'
+      ? 'status-todo'
+      : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400';
+  return (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${cls}`}>
+      {status}
+    </span>
+  );
+}
+
+function EditableCell({
+  value,
+  onSave,
+  type = 'text',
+  onContextMenu,
+}: {
+  value: string | null | undefined;
+  onSave: (val: string) => void;
+  type?: 'text' | 'date';
+  onContextMenu?: (e: React.MouseEvent) => void;
+}) {
+  const strValue = value == null ? '' : String(value);
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState(strValue);
+  const cellRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [floatStyle, setFloatStyle] = useState<React.CSSProperties>({});
+
+  useEffect(() => {
+    if (!editing) setEditValue(strValue);
+  }, [strValue, editing]);
+
+  // When entering edit mode, compute the floating input position to align with the cell
+  useEffect(() => {
+    if (editing && cellRef.current) {
+      const rect = cellRef.current.getBoundingClientRect();
+      setFloatStyle({
+        position: 'fixed',
+        top: rect.top,
+        left: rect.left,
+        minWidth: Math.max(rect.width, 220),
+        width: 'auto',
+        maxWidth: 480,
+        height: rect.height,
+        zIndex: 9999,
+      });
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+  }, [editing]);
+
+  const handleSave = () => {
+    setEditing(false);
+    if (editValue !== strValue) onSave(editValue);
+  };
+
+  return (
+    <>
+      <div
+        ref={cellRef}
+        className="editable-cell text-xs"
+        onDoubleClick={() => {
+          setEditValue(strValue);
+          setEditing(true);
+        }}
+        onContextMenu={onContextMenu}
+      >
+        {strValue || <span className="text-gray-300">—</span>}
+      </div>
+
+      {editing && (
+        <>
+          {/* Click-outside backdrop */}
+          <div className="fixed inset-0 z-[9998]" onMouseDown={handleSave} />
+          <textarea
+            ref={(el) => {
+              if (el) {
+                el.focus();
+                el.style.height = '0';
+                el.style.height = el.scrollHeight + 'px';
+              }
+            }}
+            value={editValue}
+            onChange={(e) => {
+              setEditValue(e.target.value);
+              e.target.style.height = '0';
+              e.target.style.height = e.target.scrollHeight + 'px';
+            }}
+            onBlur={handleSave}
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleSave();
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setEditValue(strValue);
+                setEditing(false);
+              }
+            }}
+            className="px-2.5 py-2 text-xs border-2 border-[var(--primary)] rounded-lg focus:outline-none bg-[var(--background)] text-[var(--text-primary)] shadow-2xl resize-none overflow-hidden"
+            style={{ 
+              ...floatStyle, 
+              height: 'auto', // override to grow
+              boxSizing: 'border-box',
+              minHeight: floatStyle.height,
+              lineHeight: '1.4',
+              wordBreak: 'break-all',
+              overflowWrap: 'anywhere'
+            }}
+          />
+        </>
+      )}
+
+    </>
+  );
+}
+
+
+interface SelectOption {
+  value: string;
+  label: string;
+}
+
+function SelectCell({
+  value,
+  options,
+  onSave,
+  renderBadge,
+  onAddOption,
+}: {
+  value: string;
+  options: readonly SelectOption[];
+  onSave: (val: string) => void;
+  renderBadge: (val: string) => React.ReactNode;
+  onAddOption?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="relative">
+      <button
+        className="flex items-center gap-1 w-full px-1 py-0.5 hover:bg-[var(--sidebar-hover)] rounded"
+        onClick={() => setOpen(!open)}
+      >
+        {renderBadge(value)}
+        <ChevronDown size={10} className="text-[var(--text-tertiary)] ml-auto" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[120px]">
+            {options.map((opt) => (
+              <button
+                key={opt.value}
+                className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2 text-[var(--text-primary)]"
+                onClick={() => {
+                  onSave(opt.value);
+                  setOpen(false);
+                }}
+              >
+                {renderBadge(opt.label)}
+              </button>
+            ))}
+            {onAddOption && (
+              <button
+                className="w-full px-3 py-2 text-xs text-left hover:bg-[var(--primary-light)] text-[var(--primary)] font-medium flex items-center gap-2 border-t border-[var(--border-color)] mt-1"
+                onClick={() => {
+                  onAddOption();
+                  setOpen(false);
+                }}
+              >
+                <Plus size={12} strokeWidth={3} />
+                Thêm trạng thái mới
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function WorkForCell({
+  value,
+  projectNames,
+  onSave,
+}: {
+  value: string;
+  projectNames: string[];
+  onSave: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="relative">
+      <button
+        className="flex items-center gap-1 w-full px-1 py-0.5 hover:bg-[var(--sidebar-hover)] rounded text-xs"
+        onClick={() => setOpen(!open)}
+      >
+        {value ? (
+          <span className="text-[var(--primary)] font-medium">{value}</span>
+        ) : (
+          <span className="text-gray-300">—</span>
+        )}
+        <ChevronDown size={10} className="text-[var(--text-tertiary)] ml-auto" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[160px] max-h-[200px] overflow-y-auto">
+            <button
+              className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
+              onClick={() => { onSave(''); setOpen(false); }}
+            >
+              None
+            </button>
+            {projectNames.map((name) => (
+              <button
+                key={name}
+                className={`w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] ${
+                  value === name ? 'bg-[var(--sidebar-active)] text-[var(--primary)] font-medium' : 'text-[var(--text-primary)]'
+                }`}
+                onClick={() => { onSave(name); setOpen(false); }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CustomDropdownCell({
+  value,
+  options,
+  onSave,
+}: {
+  value: string;
+  options: DropdownOption[];
+  onSave: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+
+  return (
+    <div className="relative">
+      <button
+        className="flex items-center gap-1.5 w-full px-1 py-0.5 hover:bg-[var(--sidebar-hover)] rounded text-xs"
+        onClick={() => setOpen(!open)}
+      >
+        {current ? (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium text-white" style={{ backgroundColor: current.color }}>
+            {current.label}
+          </span>
+        ) : (
+          <span className="text-gray-300">—</span>
+        )}
+        <ChevronDown size={10} className="text-[var(--text-tertiary)] ml-auto" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[140px]">
+            <button
+              className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
+              onClick={() => { onSave(''); setOpen(false); }}
+            >
+              None
+            </button>
+            {options.map((opt) => (
+              <button
+                key={opt.value}
+                className={`w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2 ${value === opt.value ? 'font-medium' : ''} text-[var(--text-primary)]`}
+                onClick={() => { onSave(opt.value); setOpen(false); }}
+              >
+                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReminderProjectCell({
+  reminders,
+  onOpenEditor,
+}: {
+  reminders: Reminder[];
+  onOpenEditor: (e: React.MouseEvent) => void;
+}) {
+  if (!reminders || reminders.length === 0) {
+    return (
+      <div 
+        className="editable-cell text-xs flex items-center gap-1.5 cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors"
+        onClick={onOpenEditor}
+        role="button"
+      >
+        <Bell size={12} />
+        <span>Add</span>
+      </div>
+    );
+  }
+
+  const upcomingCount = reminders.length;
+  
+  return (
+    <div 
+      className="editable-cell text-xs flex gap-1.5 cursor-pointer text-[var(--primary)] font-medium"
+      onClick={onOpenEditor}
+      role="button"
+    >
+      <Bell size={12} />
+      <span>{upcomingCount} reminder{upcomingCount !== 1 ? 's' : ''}</span>
+    </div>
+  );
+}
+
+const HEADER_ICONS: Partial<Record<string, LucideIcon>> = {
+  task_number: Hash,
+  title: FileText,
+  priority: Flag,
+  status: CircleDot,
+  time_to_do: Clock,
+  work_for: Building2,
+  assignees: Users,
+  notes: ClipboardList,
+  estimate_deadline: CalendarClock,
+  end_date: Calendar,
+  overdue: AlertTriangle,
+  documents: Files,
+  result: Trophy,
+  external_links: Link2,
+};
+
+function ColumnHeaderContent({ column }: { column: ColumnConfig }) {
+  const Icon = HEADER_ICONS[column.key];
+  if (column.key === 'task_number' && Icon) {
+    return (
+      <span className="inline-flex items-center justify-center text-[var(--text-tertiary)]" title="Task number">
+        <Icon size={14} strokeWidth={2} className="shrink-0" aria-hidden />
+        <span className="sr-only">{column.label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 min-w-0">
+      {Icon && (
+        <Icon size={14} strokeWidth={2} className="text-[var(--text-tertiary)] shrink-0" aria-hidden />
+      )}
+      <span className="truncate">{column.label}</span>
+    </span>
+  );
+}
+
+function headerAlignClass(key: string): string {
+  return key === 'task_number' ? 'text-center' : 'text-left';
+}
+
+function bodyAlignClass(key: string): string {
+  return key === 'task_number' ? 'text-center' : '';
+}
+
+function ResizableHeader({
+  column,
+  onResize,
+  stickyLeft,
+  onContextMenu,
+  isDragTarget,
+  isDragSource,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+}: {
+  column: ColumnConfig;
+  onResize: (key: string, width: number) => void;
+  stickyLeft?: number;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  isDragTarget?: boolean;
+  isDragSource?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
+}) {
+  const startX = useRef(0);
+  const startWidth = useRef(0);
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      startX.current = e.clientX;
+      startWidth.current = column.width;
+
+      const handleMouseMove = (e: MouseEvent) => {
+        const diff = e.clientX - startX.current;
+        const newWidth = Math.max(50, startWidth.current + diff);
+        onResize(column.key, newWidth);
+      };
+
+      const handleMouseUp = () => {
+        document.removeEventListener('mousemove', handleMouseMove);
+        document.removeEventListener('mouseup', handleMouseUp);
+      };
+
+      document.addEventListener('mousemove', handleMouseMove);
+      document.addEventListener('mouseup', handleMouseUp);
+    },
+    [column, onResize]
+  );
+
+  const isSticky = stickyLeft !== undefined;
+  const canDrag = column.key !== 'task_number';
+
+  return (
+    <th
+      className={`relative bg-[var(--card-bg-solid)] px-2 py-2 text-xs font-semibold text-[var(--text-secondary)] whitespace-nowrap select-none ${headerAlignClass(column.key)} ${isSticky ? 'sticky z-20' : ''} ${isDragTarget ? 'ring-2 ring-[var(--primary)] ring-inset' : ''} ${isDragSource ? 'opacity-40' : ''}`}
+      style={{ width: column.width, minWidth: column.width, ...(isSticky ? { left: stickyLeft } : {}) }}
+      onContextMenu={onContextMenu}
+      draggable={canDrag}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+    >
+      <ColumnHeaderContent column={column} />
+      {column.resizable && (
+        <div className="resize-handle" onMouseDown={handleMouseDown} />
+      )}
+    </th>
+  );
+}
+
+function ContextMenu({
+  state,
+  onClose,
+  onCopy,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  state: ContextMenuState;
+  onClose: () => void;
+  onCopy: () => void;
+  onOpen: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!state) return;
+    const handleClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [state, onClose]);
+
+  if (!state) return null;
+
+  const menuItems = [
+    { label: 'Copy', icon: <Copy size={13} />, action: onCopy, className: '' },
+    { label: 'Open', icon: <ExternalLink size={13} />, action: onOpen, className: '' },
+    { label: 'Edit', icon: <Pencil size={13} />, action: onEdit, className: '' },
+    { label: 'Delete', icon: <Trash2 size={13} />, action: onDelete, className: 'text-[var(--danger)] hover:!bg-[var(--danger-light)]' },
+  ];
+
+  const menuX = Math.min(state.x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 180);
+  const menuY = Math.min(state.y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 200);
+
+  return (
+    <div
+      ref={menuRef}
+      className="fixed z-[100] bg-[var(--background)] rounded-lg shadow-xl border border-[var(--border-color)] py-1 min-w-[160px] context-menu-appear"
+      style={{ left: menuX, top: menuY }}
+    >
+      {menuItems.map((item) => (
+        <button
+          key={item.label}
+          className={`w-full px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2.5 text-[var(--text-primary)] transition-colors ${item.className}`}
+          onClick={() => {
+            item.action();
+            onClose();
+          }}
+        >
+          {item.icon}
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function ProjectTaskTable({
+  tasks,
+  onUpdateTask,
+  onDeleteTask,
+  onBulkDeleteTasks,
+  columns,
+  onColumnsChange,
+  rowHeight,
+  projectNames,
+  focusTaskId,
+  onOpenDetail,
+  onAddRecordBelow,
+  onUpdateCustomField,
+  onAddRecord,
+  scrollMode = 'fill',
+}: ProjectTaskTableProps) {
+  const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>([]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('mavernote_kanban_columns');
+      if (saved) {
+        setKanbanCols(JSON.parse(saved));
+      } else {
+        // Fallback to default columns if nothing saved
+        const defaults = [
+          { key: 'Todo', label: 'Todo' },
+          { key: 'In process', label: 'In Process' },
+          { key: 'Stalled', label: 'Stalled' },
+          { key: 'Completed', label: 'Completed' },
+        ];
+        setKanbanCols(defaults);
+      }
+    }
+  }, []);
+
+  const statusOptions = kanbanCols.map(c => ({ value: c.key, label: c.label }));
+  const getStatusLabel = (key: string) => kanbanCols.find(c => c.key === key)?.label || key;
+
+  const handleAddStatus = () => {
+    const name = prompt('Nhập tên trạng thái mới:');
+    if (!name || !name.trim()) return;
+    const newCol = { key: `Custom-${Date.now()}`, label: name.trim(), dotColor: '#8e8e93' };
+    const nextCols = [...kanbanCols, newCol];
+    setKanbanCols(nextCols);
+    localStorage.setItem('mavernote_kanban_columns', JSON.stringify(nextCols));
+  };
+
+  const visibleCols = columns.filter((c) => c.visible);
+  const rowPadding = rowHeight === 'compact' ? 'py-1' : rowHeight === 'comfortable' ? 'py-3' : 'py-2';
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
+  const lastRowPointerRef = useRef<string | null>(null);
+
+  // ── Checkbox selection ──
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showBulkConfirm, setShowBulkConfirm] = useState(false);
+  const allSelected = tasks.length > 0 && selectedIds.size === tasks.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < tasks.length;
+
+  const toggleSelectAll = () => {
+    if (allSelected) setSelectedIds(new Set());
+    else setSelectedIds(new Set(tasks.map((t) => t.id)));
+  };
+
+  const [anchorElForReminder, setAnchorElForReminder] = useState<HTMLElement | null>(null);
+  const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkDelete = () => {
+    if (onBulkDeleteTasks) {
+      onBulkDeleteTasks(Array.from(selectedIds));
+    } else {
+      selectedIds.forEach((id) => onDeleteTask(id));
+    }
+    setSelectedIds(new Set());
+    setShowBulkConfirm(false);
+  };
+
+  const handleSingleCheckedDelete = (id: string) => {
+    onDeleteTask(id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  // ── Column header context menu ──
+  const [colContextMenu, setColContextMenu] = useState<ColContextMenuState>(null);
+  const [editingColName, setEditingColName] = useState<{ key: string; label: string } | null>(null);
+  const [editingColType, setEditingColType] = useState<{ key: string; currentType: ColumnDataType } | null>(null);
+  const editColNameRef = useRef<HTMLInputElement>(null);
+
+  const handleColContextMenu = (e: React.MouseEvent, col: ColumnConfig) => {
+    e.preventDefault();
+    const protectedKeys = ['task_number', 'title'];
+    setColContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      colKey: col.key,
+      colLabel: col.label,
+      isCustom: !!col.isCustom,
+      canDelete: !protectedKeys.includes(col.key),
+    });
+  };
+
+  const commitColRename = () => {
+    if (!editingColName) return;
+    const trimmed = editingColName.label.trim();
+    if (trimmed) {
+      onColumnsChange(columns.map((c) => (c.key === editingColName.key ? { ...c, label: trimmed } : c)));
+    }
+    setEditingColName(null);
+  };
+
+  const commitColTypeChange = (newType: ColumnDataType) => {
+    if (!editingColType) return;
+    onColumnsChange(columns.map((c) => (c.key === editingColType.key ? { ...c, dataType: newType } : c)));
+    setEditingColType(null);
+  };
+
+  const deleteColumn = (key: string) => {
+    onColumnsChange(columns.filter((c) => c.key !== key));
+    setColContextMenu(null);
+  };
+
+  // ── Column drag-and-drop ──
+  const [dragColKey, setDragColKey] = useState<string | null>(null);
+  const [dragOverColKey, setDragOverColKey] = useState<string | null>(null);
+  const dragStartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDraggingCol = useRef(false);
+
+  const handleColDragStart = (e: React.DragEvent, colKey: string) => {
+    if (colKey === 'task_number') { e.preventDefault(); return; }
+    isDraggingCol.current = true;
+    setDragColKey(colKey);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', colKey);
+  };
+
+  const handleColDragOver = (e: React.DragEvent, colKey: string) => {
+    if (!isDraggingCol.current) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDragOverColKey(colKey);
+  };
+
+  const handleColDrop = (e: React.DragEvent, targetKey: string) => {
+    e.preventDefault();
+    if (!dragColKey || dragColKey === targetKey) {
+      setDragColKey(null);
+      setDragOverColKey(null);
+      isDraggingCol.current = false;
+      return;
+    }
+    const fromIdx = columns.findIndex((c) => c.key === dragColKey);
+    const toIdx = columns.findIndex((c) => c.key === targetKey);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...columns];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    onColumnsChange(next);
+    setDragColKey(null);
+    setDragOverColKey(null);
+    isDraggingCol.current = false;
+  };
+
+  const handleColDragEnd = () => {
+    setDragColKey(null);
+    setDragOverColKey(null);
+    isDraggingCol.current = false;
+  };
+
+  const [showAddColMenu, setShowAddColMenu] = useState(false);
+  const [addColStep, setAddColStep] = useState<'type' | 'name' | 'dropdown-setup'>('type');
+  const [addColType, setAddColType] = useState<ColumnDataType>('text');
+  const [addColLabel, setAddColLabel] = useState('');
+  const [dropdownItems, setDropdownItems] = useState<DropdownOption[]>([{ value: 'Option 1', label: 'Option 1', color: '#3b82f6' }]);
+  const [newDropdownLabel, setNewDropdownLabel] = useState('');
+  const [newDropdownColor, setNewDropdownColor] = useState('#3b82f6');
+  const addColBtnRef = useRef<HTMLButtonElement>(null);
+
+  const DROPDOWN_COLORS = ['#3b82f6','#22c55e','#ef4444','#f59e0b','#a855f7','#06b6d4','#ec4899','#64748b','#f97316','#14b8a6'];
+
+  const resetAddCol = () => {
+    setShowAddColMenu(false);
+    setAddColStep('type');
+    setAddColType('text');
+    setAddColLabel('');
+    setDropdownItems([{ value: 'Option 1', label: 'Option 1', color: '#3b82f6' }]);
+    setNewDropdownLabel('');
+  };
+
+  const commitAddCol = () => {
+    const label = addColLabel.trim();
+    if (!label) return;
+    const uuid = crypto.randomUUID();
+    const key = `custom:${uuid}`;
+    const col: ColumnConfig = { key, label, width: 140, visible: true, resizable: true, isCustom: true, dataType: addColType };
+    if (addColType === 'dropdown') {
+      col.dropdownOptions = dropdownItems.filter((d) => d.label.trim());
+    }
+    onColumnsChange([...columns, col]);
+    resetAddCol();
+  };
+
+  const addDropdownItem = () => {
+    const lbl = newDropdownLabel.trim();
+    if (!lbl) return;
+    setDropdownItems([...dropdownItems, { value: lbl, label: lbl, color: newDropdownColor }]);
+    setNewDropdownLabel('');
+  };
+
+  useEffect(() => {
+    if (!onAddRecordBelow) return;
+    const clearIfOutside = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest('table.project-task')) lastRowPointerRef.current = null;
+    };
+    document.addEventListener('pointerdown', clearIfOutside);
+    return () => document.removeEventListener('pointerdown', clearIfOutside);
+  }, [onAddRecordBelow]);
+
+  useEffect(() => {
+    if (!onAddRecordBelow) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.defaultPrevented) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return;
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'BUTTON')
+        return;
+      if (el.closest('[role="dialog"]')) return;
+      if (el.getAttribute('role') === 'button') return;
+      const taskId = lastRowPointerRef.current;
+      if (!taskId) return;
+      e.preventDefault();
+      void onAddRecordBelow(taskId);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onAddRecordBelow]);
+
+  const handleResize = (key: string, width: number) => {
+    onColumnsChange(columns.map((c) => (c.key === key ? { ...c, width } : c)));
+  };
+
+  const handleContextMenu = (e: React.MouseEvent, task: Task) => {
+    e.preventDefault();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      taskId: task.id,
+      taskTitle: task.title,
+    });
+  };
+
+  const renderCell = (task: Task, col: ColumnConfig) => {
+    switch (col.key) {
+      case 'task_number':
+        return (
+          <span className="block w-full text-center text-xs text-[var(--text-tertiary)] tabular-nums">
+            {task.task_number}
+          </span>
+        );
+      case 'title':
+        return (
+          <EditableCell
+            value={task.title}
+            onSave={(val) => onUpdateTask(task.id, { title: val })}
+            onContextMenu={(e) => handleContextMenu(e, task)}
+          />
+        );
+      case 'priority':
+        return (
+          <SelectCell
+            value={task.priority}
+            options={PRIORITY_OPTIONS}
+            onSave={(val) => onUpdateTask(task.id, { priority: val as Task['priority'] })}
+            renderBadge={(val) => <PriorityBadge priority={val} />}
+          />
+        );
+      case 'status':
+        return (
+          <SelectCell
+            value={task.status}
+            options={statusOptions}
+            onSave={(val) => onUpdateTask(task.id, { status: val })}
+            renderBadge={(v) => <StatusBadge status={getStatusLabel(v)} />}
+            onAddOption={handleAddStatus}
+          />
+        );
+      case 'time_to_do':
+        return (
+          <TimeToDoCell
+            value={task.time_to_do}
+            onSave={(val) => onUpdateTask(task.id, { time_to_do: val })}
+          />
+        );
+      case 'work_for':
+        return (
+          <WorkForCell
+            value={task.work_for}
+            projectNames={projectNames}
+            onSave={(val) => onUpdateTask(task.id, { work_for: val })}
+          />
+        );
+      case 'assignees':
+        return (
+          <EditableCell
+            value={task.assignees ?? ''}
+            onSave={(val) => onUpdateTask(task.id, { assignees: val })}
+          />
+        );
+      case 'notes':
+        return (
+          <EditableCell
+            value={task.notes}
+            onSave={(val) => onUpdateTask(task.id, { notes: val })}
+          />
+        );
+      case 'start_date':
+        return (
+          <DatePickerCell
+            value={task.start_date}
+            onSave={(val) => onUpdateTask(task.id, { start_date: val })}
+          />
+        );
+      case 'start_time':
+        return (
+          <TimePickerCell
+            value={task.start_time}
+            onSave={(val) => onUpdateTask(task.id, { start_time: val })}
+          />
+        );
+      case 'end_time':
+        return (
+          <TimePickerCell
+            value={task.end_time}
+            onSave={(val) => onUpdateTask(task.id, { end_time: val })}
+          />
+        );
+      case 'estimate_deadline':
+        return (
+          <DatePickerCell
+            value={task.estimate_deadline}
+            onSave={(val) => onUpdateTask(task.id, { estimate_deadline: val })}
+          />
+        );
+      case 'end_date':
+        return (
+          <DatePickerCell
+            value={task.end_date}
+            onSave={(val) => onUpdateTask(task.id, { end_date: val })}
+          />
+        );
+      case 'overdue':
+        return (
+          <div className={`text-xs px-2 ${task.overdue === 'Normal' ? 'conditional-normal' : 'conditional-overdue'}`}>
+            {task.overdue || 'Normal'}
+          </div>
+        );
+      case 'documents':
+        return (
+          <EditableCell
+            value={task.documents}
+            onSave={(val) => onUpdateTask(task.id, { documents: val })}
+          />
+        );
+      case 'result':
+        return (
+          <EditableCell
+            value={task.result}
+            onSave={(val) => onUpdateTask(task.id, { result: val })}
+          />
+        );
+      case 'external_links':
+        return (
+          <EditableCell
+            value={task.external_links}
+            onSave={(val) => onUpdateTask(task.id, { external_links: val })}
+          />
+        );
+      case 'reminders':
+        return (
+          <ReminderProjectCell 
+            reminders={task.reminders || []}
+            onOpenEditor={(e) => {
+              setAnchorElForReminder(e.currentTarget as HTMLElement);
+              setEditingReminderId(task.id);
+            }}
+          />
+        );
+      default: {
+        if (col.isCustom || col.key.startsWith('custom:')) {
+          const uuid = col.key.replace(/^custom:/, '');
+          const val = task.custom_fields?.[uuid] ?? '';
+          const dt = col.dataType ?? 'text';
+
+          if (dt === 'time_estimate') {
+            return (
+              <TimeToDoCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
+          if (dt === 'date') {
+            return (
+              <DatePickerCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
+          if (dt === 'dropdown' && col.dropdownOptions) {
+            return (
+              <CustomDropdownCell
+                value={val}
+                options={col.dropdownOptions}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
+          return (
+            <EditableCell
+              value={val}
+              onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+            />
+          );
+        }
+        return null;
+      }
+    }
+  };
+
+  const titleCol = visibleCols.find((c) => c.key === 'title');
+  const checkboxW = 34;
+  const titleW = titleCol?.width ?? 280;
+  const frozenLeftForTitle = checkboxW;
+
+  return (
+    <div className={scrollMode === 'content' ? 'overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)]' : 'flex-1 overflow-auto'}>
+      {/* Bulk selection bar */}
+      {selectedIds.size > 0 && (
+        <div className="flex items-center gap-3 px-4 py-2 bg-[var(--sidebar-active)] border-b border-[var(--border-color)] sticky top-0 z-30">
+          <span className="text-xs font-medium text-[var(--primary)]">
+            {selectedIds.size} {selectedIds.size === 1 ? 'record' : 'records'} selected
+          </span>
+          <button
+            type="button"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--danger)] bg-[var(--background)] border border-[var(--danger-light)] rounded-lg hover:bg-[var(--danger-light)] transition-colors"
+            onClick={() => setShowBulkConfirm(true)}
+          >
+            <Trash2 size={12} />
+            Delete selected
+          </button>
+          <button
+            type="button"
+            className="text-xs text-[var(--text-secondary)] hover:underline"
+            onClick={() => setSelectedIds(new Set())}
+          >
+            Clear selection
+          </button>
+        </div>
+      )}
+
+      {/* Bulk delete confirmation modal */}
+      {showBulkConfirm && createPortal(
+        <div
+          className="fixed inset-0 z-[200] overflow-y-auto overscroll-contain"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => setShowBulkConfirm(false)}
+        >
+          <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-16">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              className="w-full max-w-[400px] rounded-2xl border border-[var(--border-color)] shadow-2xl modal-dialog-animate bg-[var(--background)] overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-5">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-[var(--danger-light)]">
+                    <Trash2 size={20} className="text-[var(--danger)]" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">Delete {selectedIds.size} {selectedIds.size === 1 ? 'record' : 'records'}?</h3>
+                    <p className="text-xs mt-0.5 text-[var(--text-secondary)]">This action cannot be undone. All selected records will be permanently removed.</p>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-color)] bg-[var(--sidebar-hover)]">
+                <button type="button" className="px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--sidebar-active)] rounded-lg transition-colors" onClick={() => setShowBulkConfirm(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="px-4 py-2 text-xs font-semibold text-white rounded-xl transition-colors bg-[var(--danger)] hover:opacity-90" onClick={handleBulkDelete}>
+                  Delete {selectedIds.size} {selectedIds.size === 1 ? 'record' : 'records'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      <table className="project-task w-full border-collapse">
+        <thead className="project-task-thead sticky top-0 z-10">
+          <tr>
+            <th
+              className="bg-[var(--card-bg-solid)] px-2 py-2 text-center text-xs font-semibold text-[var(--text-secondary)] w-8 border-b border-r border-[var(--border-color)] sticky left-0 z-[30]"
+              style={{ minWidth: checkboxW, width: checkboxW }}
+            >
+              <input
+                type="checkbox"
+                className="rounded"
+                checked={allSelected}
+                ref={(el) => { if (el) el.indeterminate = someSelected; }}
+                onChange={toggleSelectAll}
+              />
+            </th>
+            {visibleCols.map((col) => {
+              const isFrozenTitle = col.key === 'title';
+              return (
+                <ResizableHeader
+                  key={col.key}
+                  column={col}
+                  onResize={handleResize}
+                  stickyLeft={isFrozenTitle ? frozenLeftForTitle : undefined}
+                  onContextMenu={(e) => handleColContextMenu(e, col)}
+                  isDragTarget={dragOverColKey === col.key && dragColKey !== col.key}
+                  isDragSource={dragColKey === col.key}
+                  onDragStart={(e) => handleColDragStart(e, col.key)}
+                  onDragOver={(e) => handleColDragOver(e, col.key)}
+                  onDrop={(e) => handleColDrop(e, col.key)}
+                  onDragEnd={handleColDragEnd}
+                />
+              );
+            })}
+            <th
+              className="bg-[var(--card-bg-solid)] border-b border-[var(--border-color)] px-1 py-1.5 text-center align-middle"
+              style={{ width: 80, minWidth: 80 }}
+            >
+              <button
+                ref={addColBtnRef}
+                type="button"
+                onClick={() => { setShowAddColMenu(!showAddColMenu); setAddColStep('type'); }}
+                className="mx-auto w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--primary)] hover:bg-[var(--primary-light)] transition-colors"
+                title="Add column"
+                aria-label="Add column"
+              >
+                <Plus size={15} strokeWidth={2} aria-hidden />
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((task) => (
+            <tr
+              key={task.id}
+              className={`task-row group ${focusTaskId === task.id ? 'task-row-highlight' : ''}`}
+              data-task-id={task.id}
+              onPointerDown={() => {
+                lastRowPointerRef.current = task.id;
+              }}
+            >
+              <td
+                className={`text-center ${rowPadding} border-b border-r border-[var(--border-color)] sticky left-0 z-[5] ${selectedIds.has(task.id) ? 'bg-[var(--sidebar-active)]' : 'bg-[var(--card-bg-solid)] group-hover:bg-[var(--row-hover)]'}`}
+                style={{ minWidth: checkboxW, width: checkboxW }}
+              >
+                <input
+                  type="checkbox"
+                  className="rounded"
+                  checked={selectedIds.has(task.id)}
+                  onChange={() => toggleSelect(task.id)}
+                />
+              </td>
+              {visibleCols.map((col) => {
+                const isFrozenTitle = col.key === 'title';
+                return (
+                  <td
+                    key={col.key}
+                    className={`${rowPadding} border-b border-r border-[var(--border-color)] ${bodyAlignClass(col.key)} ${isFrozenTitle ? 'bg-[var(--card-bg-solid)] sticky z-[5] group-hover:bg-[var(--row-hover)]' : ''}`.trim()}
+                    style={{
+                      width: col.width,
+                      maxWidth: col.width,
+                      ...(isFrozenTitle ? { left: frozenLeftForTitle, minWidth: col.width } : {}),
+                    }}
+                  >
+                    {renderCell(task, col)}
+                  </td>
+                );
+              })}
+              <td
+                className={`${rowPadding} border-b border-[var(--border-color)] text-center align-middle`}
+                style={{ width: 80, minWidth: 80 }}
+              >
+                <div className="flex items-center justify-center gap-0.5">
+                  <button
+                    type="button"
+                    className={`opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)] hover:text-[var(--primary)] w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--primary-light)] transition-opacity`}
+                    onClick={() => onAddRecordBelow?.(task.id)}
+                    title="Add task below"
+                    aria-label="Add task below"
+                  >
+                    <Plus size={14} strokeWidth={2.5} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className={`mx-auto ${selectedIds.has(task.id) ? 'opacity-100 text-[var(--danger)]' : 'opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)]'} hover:text-[var(--danger)] w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--danger-light)] transition-opacity`}
+                    onClick={() => handleSingleCheckedDelete(task.id)}
+                    title="Delete task"
+                    aria-label="Delete task"
+                  >
+                    <Trash2 size={14} strokeWidth={2} aria-hidden />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+          {tasks.length === 0 && (
+            <tr>
+              <td colSpan={visibleCols.length + 2} className="text-center py-12 text-[var(--text-tertiary)] text-sm">
+                No tasks found. Click &quot;+ Add Record&quot; to create one.
+              </td>
+            </tr>
+          )}
+          {onAddRecord && (
+            <tr>
+              <td
+                colSpan={visibleCols.length + 2}
+                className="border-b border-[var(--border-color)]"
+              >
+                <button
+                  type="button"
+                  onClick={onAddRecord}
+                  className="flex items-center gap-1.5 w-full px-3 py-2 text-xs text-[var(--text-tertiary)] hover:text-[var(--primary)] hover:bg-[var(--primary-light)] transition-colors text-left"
+                >
+                  <Plus size={14} className="opacity-70" />
+                  + Add Record
+                </button>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <ContextMenu
+        state={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onCopy={() => {
+          if (contextMenu) {
+            navigator.clipboard.writeText(contextMenu.taskTitle);
+          }
+        }}
+        onOpen={() => {
+          if (contextMenu && onOpenDetail) {
+            onOpenDetail(contextMenu.taskId);
+          }
+        }}
+        onEdit={() => {
+          if (contextMenu) {
+            const titleCell = document.querySelector(
+              `[data-task-id="${contextMenu.taskId}"] .editable-cell`
+            ) as HTMLElement;
+            if (titleCell) {
+              titleCell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            }
+          }
+        }}
+        onDelete={() => {
+          if (contextMenu) {
+            onDeleteTask(contextMenu.taskId);
+          }
+        }}
+      />
+
+      {/* Column header context menu */}
+      {colContextMenu && createPortal(
+        <>
+          <div className="fixed inset-0 z-[100]" onClick={() => setColContextMenu(null)} />
+          <div
+            className="fixed z-[101] bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[180px] context-menu-appear"
+            style={{
+              left: Math.min(colContextMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 200),
+              top: Math.min(colContextMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 200),
+            }}
+          >
+            <button
+              className="w-full px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2.5 text-[var(--text-primary)] transition-colors"
+              onClick={() => {
+                setEditingColName({ key: colContextMenu.colKey, label: colContextMenu.colLabel });
+                setColContextMenu(null);
+                setTimeout(() => editColNameRef.current?.focus(), 50);
+              }}
+            >
+              <Pencil size={13} /> Edit name
+            </button>
+            {colContextMenu.isCustom && (
+              <button
+                className="w-full px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2.5 text-[var(--text-primary)] transition-colors"
+                onClick={() => {
+                  const col = columns.find((c) => c.key === colContextMenu.colKey);
+                  setEditingColType({ key: colContextMenu.colKey, currentType: col?.dataType ?? 'text' });
+                  setColContextMenu(null);
+                }}
+              >
+                <List size={13} /> Edit type
+              </button>
+            )}
+            {colContextMenu.canDelete && (
+              <>
+                <div className="h-px bg-[var(--border-color)] my-1" />
+                <button
+                  className="w-full px-3 py-2 text-xs text-left hover:bg-[var(--danger-light)] flex items-center gap-2.5 text-[var(--danger)] transition-colors"
+                  onClick={() => deleteColumn(colContextMenu.colKey)}
+                >
+                  <Trash2 size={13} /> Delete column
+                </button>
+              </>
+            )}
+          </div>
+        </>,
+        document.body
+      )}
+
+      {/* Edit column name modal */}
+      {editingColName && createPortal(
+        <>
+          <div className="fixed inset-0 z-[200] bg-black/30" onClick={() => setEditingColName(null)} />
+          <div className="fixed left-1/2 top-1/2 z-[201] w-[340px] -translate-x-1/2 -translate-y-1/2 bg-[var(--background)] rounded-xl shadow-2xl border border-[var(--border-color)] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-color)]">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Rename column</h3>
+            </div>
+            <div className="p-4">
+              <input
+                ref={editColNameRef}
+                type="text"
+                value={editingColName.label}
+                onChange={(e) => setEditingColName({ ...editingColName, label: e.target.value })}
+                onKeyDown={(e) => { if (e.key === 'Enter') commitColRename(); if (e.key === 'Escape') setEditingColName(null); }}
+                className="text-sm w-full border border-[var(--border-color)] rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[var(--primary)] bg-[var(--background)] text-[var(--text-primary)]"
+                placeholder="Column name"
+                autoFocus
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[var(--sidebar-hover)] border-t border-[var(--border-color)]">
+              <button type="button" className="px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--sidebar-active)] rounded-lg" onClick={() => setEditingColName(null)}>Cancel</button>
+              <button type="button" disabled={!editingColName.label.trim()} className="px-3 py-1.5 text-xs bg-[var(--primary)] text-white rounded-lg hover:opacity-90 disabled:opacity-40 font-medium" onClick={commitColRename}>Save</button>
+            </div>
+          </div>
+        </>,
+        document.body
+      )}
+
+      {/* Edit column type modal */}
+      {editingColType && createPortal(
+        <>
+          <div className="fixed inset-0 z-[200] bg-black/30" onClick={() => setEditingColType(null)} />
+          <div className="fixed left-1/2 top-1/2 z-[201] w-[300px] -translate-x-1/2 -translate-y-1/2 bg-[var(--background)] rounded-xl shadow-2xl border border-[var(--border-color)] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-color)]">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Change column type</h3>
+            </div>
+            <div className="p-2">
+              {([
+                { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-[var(--text-tertiary)]" />, label: 'Text' },
+                { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-[var(--primary)]" />, label: 'Task' },
+                { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-[var(--orange)]" />, label: 'Time Estimate' },
+                { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-[var(--green)]" />, label: 'Date' },
+                { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-[var(--purple)]" />, label: 'Dropdown List' },
+              ]).map((t) => (
+                <button
+                  key={t.type}
+                  type="button"
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-left rounded-lg transition-colors ${editingColType.currentType === t.type ? 'bg-[var(--sidebar-active)] text-[var(--primary)]' : 'hover:bg-[var(--sidebar-hover)] text-[var(--text-primary)]'}`}
+                  onClick={() => commitColTypeChange(t.type)}
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[var(--sidebar-bg)] flex items-center justify-center shrink-0">{t.icon}</div>
+                  <span className="text-xs font-medium">{t.label}</span>
+                  {editingColType.currentType === t.type && <span className="ml-auto text-[var(--primary)] text-[10px] font-semibold">Current</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>,
+        document.body
+      )}
+
+      {showAddColMenu && createPortal(
+        <>
+          <div className="fixed inset-0 z-[100]" onClick={resetAddCol} />
+          <div
+            className="fixed z-[101] w-[260px] bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden"
+            style={{
+              top: (addColBtnRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
+              left: Math.min(
+                (addColBtnRef.current?.getBoundingClientRect().left ?? 0),
+                window.innerWidth - 272
+              ),
+            }}
+          >
+            {addColStep === 'type' && (
+              <div className="p-2">
+                <div className="px-2 py-1.5 text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
+                  Column type
+                </div>
+                {([
+                  { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
+                  { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                  { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
+                  { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
+                  { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
+                ]).map((t) => (
+                  <button
+                    key={t.type}
+                    type="button"
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-blue-50 rounded-lg transition-colors"
+                    onClick={() => { setAddColType(t.type); setAddColStep(t.type === 'dropdown' ? 'dropdown-setup' : 'name'); }}
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
+                      {t.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-gray-800">{t.label}</div>
+                      <div className="text-[10px] text-gray-400">{t.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {addColStep === 'name' && (
+              <div className="p-3 space-y-2">
+                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Column name</div>
+                <input
+                  type="text"
+                  value={addColLabel}
+                  onChange={(e) => setAddColLabel(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') commitAddCol(); if (e.key === 'Escape') resetAddCol(); }}
+                  placeholder="Enter column name..."
+                  className="text-xs w-full border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                  autoFocus
+                />
+                <div className="flex items-center gap-2">
+                  <button type="button" className="text-xs px-3 py-1.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
+                  <button type="button" disabled={!addColLabel.trim()} className="flex-1 text-xs px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 font-medium transition-colors" onClick={commitAddCol}>
+                    Add column
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {addColStep === 'dropdown-setup' && (
+              <div className="p-3 space-y-2">
+                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Column name</div>
+                <input
+                  type="text"
+                  value={addColLabel}
+                  onChange={(e) => setAddColLabel(e.target.value)}
+                  placeholder="Enter column name..."
+                  className="text-xs w-full border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                  autoFocus
+                />
+                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide pt-1">Options</div>
+                <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                  {dropdownItems.map((item, i) => (
+                    <div key={i} className="flex items-center gap-1.5 px-1">
+                      <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                      <span className="text-xs flex-1 truncate text-gray-700">{item.label}</span>
+                      <button type="button" className="text-gray-400 hover:text-red-500 p-0.5" onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-0.5 flex-wrap">
+                  {DROPDOWN_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`w-5 h-5 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent hover:scale-105'}`}
+                      style={{ backgroundColor: c }}
+                      onClick={() => setNewDropdownColor(c)}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={newDropdownLabel}
+                    onChange={(e) => setNewDropdownLabel(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') addDropdownItem(); }}
+                    placeholder="Option label"
+                    className="text-xs flex-1 border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                  />
+                  <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2.5 py-1.5 bg-gray-100 rounded-lg hover:bg-gray-200 disabled:opacity-40 font-medium" onClick={addDropdownItem}>
+                    <Plus size={12} />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button type="button" className="text-xs px-3 py-1.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
+                  <button
+                    type="button"
+                    disabled={!addColLabel.trim() || dropdownItems.length === 0}
+                    className="flex-1 text-xs px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 font-medium transition-colors"
+                    onClick={commitAddCol}
+                  >
+                    Add column
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>,
+        document.body
+      )}
+    </div>
+  );
+}

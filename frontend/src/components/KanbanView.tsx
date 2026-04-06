@@ -1,0 +1,421 @@
+'use client';
+
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Clock, Plus, ExternalLink, Trash2, Edit2 } from 'lucide-react';
+import { Task } from '@/types';
+import TaskDetailModal from '@/components/TaskDetailModal';
+
+interface KanbanViewProps {
+  tasks: Task[];
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+  onAddTask?: (task: Partial<Task>) => void;
+}
+
+interface Column {
+  key: string;
+  label: string;
+  dotColor: string;
+}
+
+const DEFAULT_COLUMNS: Column[] = [
+  { key: 'Todo', label: 'Todo', dotColor: '#8e8e93' },
+  { key: 'In process', label: 'In Process', dotColor: '#ff9500' },
+  { key: 'Stalled', label: 'Stalled', dotColor: '#af52de' },
+  { key: 'Completed', label: 'Completed', dotColor: '#34c759' },
+];
+
+const PRIORITY_STYLES: Record<string, { bg: string; text: string; border: string }> = {
+  Important: { bg: 'rgba(255,59,48,0.08)', text: 'var(--danger)', border: 'rgba(255,59,48,0.15)' },
+  Normal: { bg: 'rgba(52,199,89,0.08)', text: 'var(--success)', border: 'rgba(52,199,89,0.15)' },
+  Low: { bg: 'rgba(142,142,147,0.08)', text: 'var(--text-secondary)', border: 'rgba(142,142,147,0.12)' },
+};
+
+// ─── Context Menu ────────────────────────────────────────────────────────────
+function ContextMenu({ x, y, onOpen, onClose }: { x: number; y: number; onOpen: () => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [onClose]);
+
+  const mx = Math.min(x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 180);
+  const my = Math.min(y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 100);
+
+  return (
+    <div
+      ref={ref}
+      className="fixed z-[200] rounded-xl border border-[var(--border-color)] bg-[var(--background)] shadow-2xl py-1 min-w-[170px] context-menu-appear"
+      style={{ left: mx, top: my }}
+    >
+      <button
+        type="button"
+        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-primary)] transition-colors"
+        onClick={() => { onOpen(); onClose(); }}
+      >
+        <ExternalLink size={13} />
+        Mở chi tiết task
+      </button>
+    </div>
+  );
+}
+
+// ─── Inline Title ────────────────────────────────────────────────────────────
+function InlineTitle({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) { setDraft(value); setTimeout(() => inputRef.current?.focus(), 0); }
+  }, [editing, value]);
+
+  const commit = useCallback(() => {
+    setEditing(false);
+    const t = draft.trim();
+    if (t && t !== value) onSave(t); else setDraft(value);
+  }, [draft, value, onSave]);
+
+  if (editing) {
+    return (
+      <textarea
+        ref={(el) => {
+          if (el) {
+            el.focus();
+            el.style.height = '0';
+            el.style.height = el.scrollHeight + 'px';
+          }
+        }}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          e.target.style.height = '0';
+          e.target.style.height = e.target.scrollHeight + 'px';
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            commit();
+          }
+          if (e.key === 'Escape') {
+            setEditing(false);
+            setDraft(value);
+          }
+          e.stopPropagation();
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="w-full mb-2 text-[13px] font-semibold bg-[var(--background)] border border-[var(--primary)] rounded-lg px-2 py-1 outline-none ring-2 ring-[var(--primary)]/20 text-[var(--text-primary)] resize-none overflow-hidden"
+        style={{ letterSpacing: '-0.01em', lineHeight: '1.4' }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="text-[13px] font-semibold mb-2.5 rounded px-0.5 -mx-0.5 cursor-text hover:bg-[var(--sidebar-hover)] transition-colors break-words"
+      style={{ 
+        color: 'var(--text-primary)', 
+        letterSpacing: '-0.01em',
+        wordBreak: 'break-word',
+        overflowWrap: 'anywhere'
+      }}
+      onClick={(e) => { e.stopPropagation(); setEditing(true); }}
+      onPointerDown={(e) => e.stopPropagation()}
+      title="Click để chỉnh sửa tiêu đề"
+    >
+      {value || <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>Untitled</span>}
+    </div>
+  );
+}
+
+// ─── KanbanCard ──────────────────────────────────────────────────────────────
+function KanbanCard({
+  task,
+  isDragging,
+  isOver,
+  onDragStart,
+  onDragEnd,
+  onDragEnter,
+  onContextMenu,
+  onUpdateTask,
+  onOpenDetail,
+}: {
+  task: Task;
+  isDragging: boolean;
+  isOver: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDragEnter: () => void;
+  onContextMenu: (e: React.MouseEvent) => void;
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+  onOpenDetail: () => void;
+}) {
+  const pStyle = PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.Normal;
+
+  const parts: string[] = [];
+  if (task.start_date) parts.push(task.start_date);
+  if (task.start_time) parts.push(task.start_time);
+  if (task.end_time) parts.push(`– ${task.end_time}`);
+  const timeInfo = parts.join(' ');
+  const deadline = task.estimate_deadline || task.end_date || '';
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => {
+        const ghost = document.createElement('div');
+        ghost.style.cssText = 'position:fixed;top:-9999px;width:1px;height:1px;';
+        document.body.appendChild(ghost);
+        e.dataTransfer.setDragImage(ghost, 0, 0);
+        setTimeout(() => document.body.removeChild(ghost), 0);
+        e.dataTransfer.effectAllowed = 'move';
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
+      onDragEnter={(e) => { e.preventDefault(); onDragEnter(); }}
+      onDragOver={(e) => e.preventDefault()}
+      onContextMenu={onContextMenu}
+      className={`group relative rounded-xl p-3.5 transition-all select-none
+        ${isDragging
+          ? 'opacity-40 scale-[0.97] shadow-none cursor-grabbing'
+          : 'shadow-sm hover:shadow-md cursor-grab active:cursor-grabbing'}
+        ${isOver && !isDragging ? 'ring-2 ring-[var(--primary)] ring-offset-1' : ''}
+      `}
+      style={{
+        background: 'var(--card-bg-solid)',
+        border: '1px solid var(--border-color)',
+        transform: isDragging ? 'rotate(1.5deg) scale(0.97)' : undefined,
+      }}
+    >
+      <InlineTitle value={task.title} onSave={(v) => onUpdateTask(task.id, { title: v })} />
+
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[10px] px-2 py-[3px] rounded-md font-medium" style={{ background: pStyle.bg, color: pStyle.text, border: `1px solid ${pStyle.border}` }}>
+          {task.priority}
+        </span>
+        {task.work_for && (
+          <span className="text-[10px] px-2 py-[3px] rounded-md font-medium" style={{ background: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(0,122,255,0.15)' }}>
+            {task.work_for}
+          </span>
+        )}
+        <button
+          type="button"
+          className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-[var(--text-tertiary)] hover:text-[var(--primary)] p-0.5 hover:bg-[var(--primary-light)] rounded-md"
+          title="Mở chi tiết"
+          onClick={(e) => { e.stopPropagation(); onOpenDetail(); }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <ExternalLink size={11} strokeWidth={2} />
+        </button>
+      </div>
+
+      {timeInfo && (
+        <div className="flex items-center gap-1 mt-2.5 text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+          <Clock size={10} className="shrink-0" aria-hidden />
+          <span>{timeInfo}</span>
+        </div>
+      )}
+      {deadline && (
+        <div className="text-[10px] mt-1" style={{ color: 'var(--text-tertiary)' }}>Deadline: {deadline}</div>
+      )}
+    </div>
+  );
+}
+
+// ─── KanbanView ───────────────────────────────────────────────────────────────
+export default function KanbanView({ tasks, onUpdateTask, onAddTask }: KanbanViewProps) {
+  const [columns, setColumns] = useState<Column[]>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('mavernote_kanban_columns');
+      return saved ? JSON.parse(saved) : DEFAULT_COLUMNS;
+    }
+    return DEFAULT_COLUMNS;
+  });
+
+  const [dragging, setDragging] = useState<{ taskId: string; fromCol: string } | null>(null);
+  const [overCol, setOverCol] = useState<string | null>(null);
+  const [overCard, setOverCard] = useState<string | null>(null);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
+  const [editingColId, setEditingColId] = useState<string | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns));
+  }, [columns]);
+
+  const handleDragStart = useCallback((taskId: string, fromCol: string) => {
+    setDragging({ taskId, fromCol });
+    setOverCol(fromCol);
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    if (dragging && overCol && overCol !== dragging.fromCol) {
+      onUpdateTask(dragging.taskId, { status: overCol as Task['status'] });
+    }
+    setDragging(null);
+    setOverCol(null);
+    setOverCard(null);
+  }, [dragging, overCol, onUpdateTask]);
+
+  const handleAddColumn = () => {
+    const key = `Custom-${Date.now()}`;
+    setColumns([...columns, { key, label: 'New Column', dotColor: '#8e8e93' }]);
+  };
+
+  const handleDeleteColumn = (key: string) => {
+    if (confirm('Xóa cột này? Các task trong cột sẽ bị ẩn khỏi view.')) {
+      setColumns(columns.filter(c => c.key !== key));
+    }
+  };
+
+  const handleRenameColumn = (key: string, label: string) => {
+    setColumns(columns.map(c => c.key === key ? { ...c, label } : c));
+    setEditingColId(null);
+  };
+
+  const detailTask = detailTaskId ? tasks.find((t) => t.id === detailTaskId) ?? null : null;
+
+  return (
+    <>
+      <div className="flex-1 overflow-auto p-3 sm:p-5">
+        <div className="flex gap-3 sm:gap-4 min-h-full items-start overflow-x-auto pb-4">
+          {columns.map((col) => {
+            const colTasks = tasks.filter((t) => t.status === col.key);
+            const isActiveDropTarget = dragging && overCol === col.key;
+            const isEditing = editingColId === col.key;
+
+            return (
+              <div
+                key={col.key}
+                className="flex-1 min-w-[280px] max-w-[320px] flex flex-col"
+                onDragOver={(e) => { e.preventDefault(); setOverCol(col.key); }}
+                onDragEnter={(e) => { e.preventDefault(); setOverCol(col.key); }}
+                onDrop={(e) => { e.preventDefault(); handleDragEnd(); }}
+              >
+                {/* Column Header */}
+                <div className="group/header flex items-center gap-2.5 px-3 py-2.5 rounded-xl mb-2.5 bg-[var(--sidebar-hover)]">
+                  <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: col.dotColor }} />
+                  
+                  {isEditing ? (
+                    <input
+                      autoFocus
+                      defaultValue={col.label}
+                      onBlur={(e) => handleRenameColumn(col.key, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleRenameColumn(col.key, (e.target as HTMLInputElement).value);
+                        if (e.key === 'Escape') setEditingColId(null);
+                      }}
+                      className="text-[13px] font-semibold bg-transparent border-b border-[var(--primary)] outline-none w-full"
+                    />
+                  ) : (
+                    <span 
+                      className="text-[13px] font-semibold cursor-text truncate mr-auto" 
+                      style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}
+                      onDoubleClick={() => setEditingColId(col.key)}
+                    >
+                      {col.label}
+                    </span>
+                  )}
+
+                  <span className="text-[11px] px-2 py-0.5 rounded-full font-medium" style={{ color: 'var(--text-tertiary)', background: 'var(--card-bg)' }}>
+                    {colTasks.length}
+                  </span>
+
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover/header:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-red-500/10"
+                      title="Delete Column"
+                      onClick={() => handleDeleteColumn(col.key)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--primary)] hover:bg-[var(--primary-light)]"
+                      title={`Add to ${col.label}`}
+                      onClick={() => onAddTask?.({ status: col.key as Task['status'], title: '' })}
+                    >
+                      <Plus size={14} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Drop zone */}
+                <div
+                  className={`flex-1 flex flex-col gap-2.5 rounded-xl p-1.5 min-h-[150px] transition-all ${isActiveDropTarget ? 'ring-2 ring-offset-1 bg-[var(--sidebar-hover)]' : ''}`}
+                  style={{ ringColor: col.dotColor } as React.CSSProperties}
+                >
+                  {colTasks.length === 0 && !isActiveDropTarget && (
+                    <div
+                      className="flex-1 text-center py-10 text-[12px] rounded-xl flex flex-col items-center justify-center"
+                      style={{ color: 'var(--text-tertiary)', border: '2px dashed var(--border-color)', background: 'var(--sidebar-hover)' }}
+                    >
+                      <Plus size={20} className="mb-2 opacity-50" />
+                      Drop tasks here
+                    </div>
+                  )}
+
+                  {colTasks.map((task) => (
+                    <KanbanCard
+                      key={task.id}
+                      task={task}
+                      isDragging={dragging?.taskId === task.id}
+                      isOver={overCard === task.id && dragging?.taskId !== task.id}
+                      onDragStart={() => handleDragStart(task.id, col.key)}
+                      onDragEnd={handleDragEnd}
+                      onDragEnter={() => setOverCard(task.id)}
+                      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
+                      onUpdateTask={onUpdateTask}
+                      onOpenDetail={() => setDetailTaskId(task.id)}
+                    />
+                  ))}
+                  
+                  {isActiveDropTarget && (
+                    <div
+                      className="h-16 rounded-xl border-2 border-dashed flex items-center justify-center text-[11px] font-medium transition-all"
+                      style={{ borderColor: col.dotColor, color: col.dotColor, background: `color-mix(in srgb, ${col.dotColor} 6%, transparent)` }}
+                    >
+                      Drop to move here
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Add Column Button */}
+          <button
+            type="button"
+            onClick={handleAddColumn}
+            className="group flex flex-col items-center justify-center min-w-[280px] h-[150px] rounded-2xl border-2 border-dashed border-[var(--border-color)] hover:border-[var(--primary)] hover:bg-[var(--sidebar-hover)] transition-all bg-transparent shrink-0"
+          >
+            <div className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--sidebar-hover)] group-hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] group-hover:text-[var(--primary)] transition-colors mb-3">
+              <Plus size={20} strokeWidth={3} />
+            </div>
+            <span className="text-[13px] font-semibold text-[var(--text-tertiary)] group-hover:text-[var(--primary)]">Thêm cột mới</span>
+          </button>
+        </div>
+      </div>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onOpen={() => setDetailTaskId(contextMenu.taskId)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {detailTask && (
+        <TaskDetailModal
+          task={detailTask}
+          onClose={() => setDetailTaskId(null)}
+          onUpdateTask={onUpdateTask}
+        />
+      )}
+    </>
+  );
+}

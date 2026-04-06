@@ -1,0 +1,40 @@
+services:
+
+  # ── Backend (Express + SQLite) ────────────────────────────────────────────
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env          # loads AUTH_TOKEN, OPENAI_API_KEY, BACKUP_TOKEN
+    volumes:
+      - backend_data:/data  # persists taskmanager.db + backups/
+    networks:
+      - app_net
+    # Port 4000 is intentionally NOT exposed to the host — only the
+    # frontend container (via internal network) can reach it.
+
+  # ── Frontend (Next.js standalone) ────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Leave empty so the browser uses relative /api/* paths;
+        # Next.js rewrites them to http://backend:4000/api/* server-side.
+        NEXT_PUBLIC_API_URL: ""
+        # Pass the same token the backend requires (baked into JS bundle).
+        NEXT_PUBLIC_API_TOKEN: ${AUTH_TOKEN:-}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"          # only this port is public
+    environment:
+      BACKEND_URL: http://backend:4000   # used by next.config.ts rewrites
+    depends_on:
+      - backend
+    networks:
+      - app_net
+
+volumes:
+  backend_data:             # named volume — survives container restarts
+
+networks:
+  app_net:
+    driver: bridge

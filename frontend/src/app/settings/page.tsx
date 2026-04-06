@@ -1,0 +1,498 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { api } from '@/lib/api';
+import Link from 'next/link';
+import { 
+  ArrowLeft, 
+  Monitor, 
+  Bell, 
+  Plug, 
+  Globe, 
+  Palette, 
+  Smartphone, 
+  Webhook,
+  Activity
+} from 'lucide-react';
+import { useTheme } from '@/lib/theme-context';
+
+type TabId = 'general' | 'notifications' | 'integrations' | 'advanced';
+
+export default function SettingsPage() {
+  const [activeTab, setActiveTab] = useState<TabId>('general');
+  const { theme, setTheme } = useTheme();
+
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookSecret, setWebhookSecret] = useState('');
+  const [webhookSecretSet, setWebhookSecretSet] = useState(false);
+  const [maxNagLoops, setMaxNagLoops] = useState(10);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [browserNotify, setBrowserNotify] = useState(true);
+  const [browserPerm, setBrowserPerm] = useState<'default' | 'granted' | 'denied'>('default');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setBrowserNotify(localStorage.getItem('mavernote_browser_notify') !== '0');
+    if (typeof Notification !== 'undefined') setBrowserPerm(Notification.permission);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'notifications' && activeTab !== 'integrations' && activeTab !== 'advanced') return;
+    let cancelled = false;
+    (async () => {
+      setNotifLoading(true);
+      setNotifMsg(null);
+      try {
+        const s = await api.settings.notifications.get();
+        if (cancelled) return;
+        setWebhookUrl(s.webhookUrl || '');
+        setMaxNagLoops(s.maxNagLoops ?? 10);
+        setWebhookSecretSet(s.webhookSecretSet);
+      } catch (e) {
+        if (!cancelled) setNotifMsg(e instanceof Error ? e.message : 'Failed to load notification settings');
+      } finally {
+        if (!cancelled) setNotifLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  const saveReminderLimits = useCallback(async () => {
+    setNotifMsg(null);
+    setNotifLoading(true);
+    try {
+      await api.settings.notifications.put({ maxNagLoops });
+      setNotifMsg('Saved.');
+    } catch (e) {
+      setNotifMsg(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [maxNagLoops]);
+
+  const saveWebhook = useCallback(async () => {
+    setNotifMsg(null);
+    setNotifLoading(true);
+    try {
+      await api.settings.notifications.put({
+        webhookUrl,
+        ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
+      });
+      setWebhookSecret('');
+      const s = await api.settings.notifications.get();
+      setWebhookSecretSet(s.webhookSecretSet);
+      setNotifMsg('Webhook saved.');
+    } catch (e) {
+      setNotifMsg(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [webhookUrl, webhookSecret]);
+
+  const testWebhook = useCallback(async () => {
+    setNotifMsg(null);
+    try {
+      await api.notifications.testWebhook();
+      setNotifMsg('Test request sent (check your endpoint logs).');
+    } catch (e) {
+      setNotifMsg(e instanceof Error ? e.message : 'Test failed');
+    }
+  }, []);
+
+  const clearReminderQueue = useCallback(async () => {
+    if (!confirm('Clear all reminder delivery logs? Reminders may fire again.')) return;
+    setNotifMsg(null);
+    try {
+      await api.notifications.clearQueue();
+      setNotifMsg('Queue cleared.');
+    } catch (e) {
+      setNotifMsg(e instanceof Error ? e.message : 'Clear failed');
+    }
+  }, []);
+
+  return (
+    <div className="flex h-screen bg-[var(--background)]">
+      {/* Settings Sidebar */}
+      <div className="w-64 border-r border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col">
+        <div className="p-4 border-b border-[var(--border-color)] space-y-2">
+          <Link href="/" className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] transition-colors text-sm font-medium">
+            <ArrowLeft size={16} />
+            Back to tasks
+          </Link>
+          <Link href="/dashboard" className="block text-xs font-medium text-mav-tertiary hover:text-[var(--primary)] transition-colors pl-6">
+            Dashboard
+          </Link>
+        </div>
+        <div className="p-4 text-xs font-semibold uppercase tracking-wider text-mav-tertiary mb-2 mt-2">
+          Settings
+        </div>
+        <nav className="flex-1 px-2 space-y-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('general')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'general' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <Monitor size={16} />
+            General
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('notifications')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'notifications' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <Bell size={16} />
+            Notifications
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('integrations')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'integrations' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <Plug size={16} />
+            Integrations
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('advanced')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'advanced' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <Globe size={16} />
+            Advanced & Domain
+          </button>
+        </nav>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 overflow-auto bg-[var(--background)]">
+        <div className="max-w-3xl mx-auto py-10 px-8">
+          {activeTab === 'general' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">General Settings</h2>
+                <p className="text-[13px] text-mav-tertiary">Manage application appearance and core preferences.</p>
+              </div>
+
+              <div className="space-y-5">
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-4 text-mav-primary font-semibold">
+                    <Palette size={18} className="text-[var(--primary)]" />
+                    Appearance & Theme
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setTheme('light')}
+                      className={`p-4 border rounded-xl flex flex-col items-center gap-2 transition-all ${
+                        theme === 'light' ? 'border-[var(--primary)] ring-1 ring-[var(--primary)] bg-[var(--primary-light)]' : 'border-[var(--border-color)] hover:bg-[var(--sidebar-hover)]'
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-full bg-white shadow-inner border border-gray-200 flex items-center justify-center">
+                        <Monitor size={18} className="text-gray-400" />
+                      </div>
+                      <span className="text-sm font-medium text-mav-primary">Light Mode</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme('dark')}
+                      className={`p-4 border rounded-xl flex flex-col items-center gap-2 transition-all ${
+                        theme === 'dark' ? 'border-[var(--primary)] ring-1 ring-[var(--primary)] bg-[var(--primary-light)]' : 'border-[var(--border-color)] hover:bg-[var(--sidebar-hover)]'
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-full bg-[#1c1c1e] shadow-inner border border-[#333] flex items-center justify-center">
+                        <Monitor size={18} className="text-gray-500" />
+                      </div>
+                      <span className="text-sm font-medium text-mav-primary">Dark Mode</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme('system')}
+                      className={`p-4 border rounded-xl flex flex-col items-center gap-2 transition-all ${
+                        theme === 'system' ? 'border-[var(--primary)] ring-1 ring-[var(--primary)] bg-[var(--primary-light)]' : 'border-[var(--border-color)] hover:bg-[var(--sidebar-hover)]'
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-white to-[#1c1c1e] shadow-inner border border-gray-300 flex items-center justify-center">
+                        <Monitor size={18} className="text-gray-500 mix-blend-difference" />
+                      </div>
+                      <span className="text-sm font-medium text-mav-primary">System Match</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex flex-col">
+                      <span className="text-[14px] font-semibold text-mav-primary">Start of week</span>
+                      <span className="text-[12px] text-mav-tertiary">Determines which day calendar starts on.</span>
+                    </div>
+                    <select className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]">
+                      <option value="mon">Monday</option>
+                      <option value="sun">Sunday</option>
+                    </select>
+                  </div>
+                  <div className="w-full h-px bg-[var(--border-color)] my-4" />
+                  <div className="flex items-center justify-between">
+                    <div className="flex flex-col">
+                      <span className="text-[14px] font-semibold text-mav-primary">Date format</span>
+                      <span className="text-[12px] text-mav-tertiary">Select how dates are rendered.</span>
+                    </div>
+                    <select className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]">
+                      <option value="dd/mm/yyyy">DD/MM/YYYY</option>
+                      <option value="mm/dd/yyyy">MM/DD/YYYY</option>
+                      <option value="yyyy-mm-dd">YYYY-MM-DD</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'notifications' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">Notifications & Reminders</h2>
+                <p className="text-[13px] text-mav-tertiary">Configure how and when the system alerts you.</p>
+                {notifMsg && (
+                  <p className="text-[12px] mt-2 text-mav-secondary">{notifMsg}</p>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex gap-4 items-start">
+                    <div className="p-2 bg-blue-100 dark:bg-blue-900/30 rounded-lg text-blue-600 dark:text-blue-400 mt-1">
+                      <Smartphone size={20} />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[14px] font-semibold text-mav-primary">Browser notifications</span>
+                        <label className="relative inline-flex items-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="sr-only peer"
+                            checked={browserNotify && browserPerm !== 'denied'}
+                            disabled={notifLoading}
+                            onChange={async (e) => {
+                              const on = e.target.checked;
+                              if (on) {
+                                if (typeof Notification !== 'undefined') {
+                                  const p =
+                                    Notification.permission === 'granted'
+                                      ? 'granted'
+                                      : await Notification.requestPermission();
+                                  setBrowserPerm(p);
+                                  if (p !== 'granted') {
+                                    setBrowserNotify(false);
+                                    try {
+                                      localStorage.setItem('mavernote_browser_notify', '0');
+                                    } catch {
+                                      /* ignore */
+                                    }
+                                    return;
+                                  }
+                                }
+                                setBrowserNotify(true);
+                                try {
+                                  localStorage.removeItem('mavernote_browser_notify');
+                                } catch {
+                                  /* ignore */
+                                }
+                              } else {
+                                setBrowserNotify(false);
+                                try {
+                                  localStorage.setItem('mavernote_browser_notify', '0');
+                                } catch {
+                                  /* ignore */
+                                }
+                              }
+                            }}
+                          />
+                          <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-600 peer-checked:bg-[var(--primary)] peer-disabled:opacity-50"></div>
+                        </label>
+                      </div>
+                      <p className="text-[12px] text-mav-tertiary mt-1 mb-2">
+                        Desktop OS notifications (Windows, macOS, Linux) and Android when this tab is open. The backend streams reminder events over SSE; your browser shows them with the system notification UI.
+                      </p>
+                      <p className="text-[11px] text-mav-tertiary leading-relaxed border-t border-[var(--border-color)] pt-2">
+                        <strong className="text-mav-secondary">iPhone / Safari:</strong> works when the site is open or added to Home Screen (Add to Home Screen). True background push on iOS requires Apple Push certificates and a service worker—not wired in this project yet.
+                      </p>
+                      {browserPerm === 'denied' && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-2">
+                          Notifications are blocked for this site. Enable them in your browser site settings, then turn this on again.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  
+                </div>
+
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-4 text-mav-primary font-semibold">
+                    <Activity size={18} className="text-[var(--primary)]" />
+                    Reminder Queue System
+                  </div>
+                  <p className="text-sm text-mav-secondary mb-4 leading-relaxed">
+                    The backend strictly guarantees that <strong className="text-mav-primary">Nagging / Persistent Reminders</strong> won't overwhelm your process queue.
+                    It uses deduplication logic. Set the maximum number of times it can buzz you before auto-snoozing below:
+                  </p>
+                  
+                  <div className="flex items-center justify-between gap-4 flex-wrap">
+                    <span className="text-[13px] font-medium text-mav-primary">Max loops per nagging task</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={maxNagLoops}
+                      disabled={notifLoading}
+                      onChange={(e) => setMaxNagLoops(Number(e.target.value) || 1)}
+                      className="w-20 px-3 py-1.5 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    />
+                  </div>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={notifLoading}
+                      onClick={() => saveReminderLimits()}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity disabled:opacity-50"
+                    >
+                      Save reminder limits
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'integrations' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">Integrations & Hooks</h2>
+                <p className="text-[13px] text-mav-tertiary">Connect external services, chatbots, and APIs.</p>
+              </div>
+
+              <div className="space-y-4">
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-4 text-mav-primary font-semibold">
+                    <Webhook size={18} className="text-pink-500" />
+                    Webhooks Config
+                  </div>
+                  <p className="text-xs text-mav-secondary mb-4">
+                    When a time-based reminder fires (absolute, relative, or nagging), the backend POSTs JSON to this URL. Location-based reminders are handled in the browser and do not hit this webhook unless you add your own automation.
+                  </p>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[12px] font-medium text-mav-secondary block mb-1">Payload Webhook URL</label>
+                      <input
+                        type="url"
+                        value={webhookUrl}
+                        onChange={(e) => setWebhookUrl(e.target.value)}
+                        placeholder="https://your-domain.com/webhook/endpoint"
+                        disabled={notifLoading}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[12px] font-medium text-mav-secondary block mb-1">
+                        Secret Key (HMAC-SHA256, header <code className="text-[10px]">X-Maver-Signature</code>)
+                      </label>
+                      <input
+                        type="password"
+                        value={webhookSecret}
+                        onChange={(e) => setWebhookSecret(e.target.value)}
+                        placeholder={webhookSecretSet ? '•••••••• (leave blank to keep current)' : '••••••••••••••••'}
+                        disabled={notifLoading}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                      />
+                    </div>
+                  </div>
+                  {notifMsg && activeTab === 'integrations' && (
+                    <p className="text-[12px] text-mav-secondary mt-2">{notifMsg}</p>
+                  )}
+                  <div className="mt-4 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={notifLoading}
+                      onClick={() => testWebhook()}
+                      className="px-4 py-2 text-xs font-medium text-mav-secondary bg-[var(--sidebar-hover)] rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+                    >
+                      Send test POST
+                    </button>
+                    <button
+                      type="button"
+                      disabled={notifLoading}
+                      onClick={() => saveWebhook()}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity disabled:opacity-50"
+                    >
+                      Save webhook
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'advanced' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">Advanced Settings</h2>
+                <p className="text-[13px] text-mav-tertiary">Domain setup, database cleanup and hazardous actions.</p>
+              </div>
+
+              <div className="space-y-4">
+                <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  <div className="flex flex-col mb-4">
+                    <span className="text-[14px] font-semibold text-mav-primary">Custom Domain Configuration</span>
+                    <span className="text-[12px] text-mav-tertiary">Map your tasks and share links to your own domain.</span>
+                  </div>
+                  <div className="flex gap-2 mb-4">
+                    <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-[var(--border-color)] bg-[var(--sidebar-hover)] text-[13px] text-mav-secondary">https://</span>
+                    <input 
+                      type="text" 
+                      placeholder="tasks.yourdomain.com"
+                      className="flex-1 px-3 py-2 text-sm rounded-r-lg border border-l border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]" 
+                    />
+                  </div>
+                  <div className="p-3 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 rounded-lg text-xs leading-relaxed border border-blue-100 dark:border-blue-900/50">
+                    <strong>Note:</strong> Custom domains are configured at your hosting / reverse proxy (DNS to the machine that runs this app). This UI is for your reference only.
+                  </div>
+                </div>
+
+                <div className="bg-red-50 dark:bg-[#2a1315] border border-red-200 dark:border-red-900/50 rounded-xl p-5 shadow-sm mt-8">
+                  <h3 className="text-red-700 dark:text-red-400 font-bold mb-1 text-sm">Danger Zone</h3>
+                  <p className="text-red-600/80 dark:text-red-400/80 text-xs mb-4">Proceeding with these actions is irreversible.</p>
+                  
+                  <div className="flex items-center justify-between border-t border-red-200 dark:border-red-900/50 pt-4 gap-4">
+                    <div className="flex flex-col">
+                      <span className="text-[13px] font-semibold text-red-700 dark:text-red-400">Clear all Reminders Queue</span>
+                      <span className="text-[11px] text-red-600/70 dark:text-red-400/70">Clears delivery log so absolute/relative reminders can fire again; webhook history resets.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => clearReminderQueue()}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800 rounded-lg transition-colors shrink-0"
+                    >
+                      Clear queue
+                    </button>
+                  </div>
+                  {notifMsg && activeTab === 'advanced' && (
+                    <p className="text-[12px] text-mav-secondary mt-3">{notifMsg}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

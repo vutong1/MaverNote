@@ -1,0 +1,338 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Eye,
+  Globe,
+  Link2,
+  Lock,
+  Pencil,
+  X,
+  FileStack,
+} from 'lucide-react';
+import { api } from '@/lib/api';
+
+interface ShareEntry {
+  id: string;
+  mode: string;
+  is_public: number;
+}
+
+interface ShareModalProps {
+  open: boolean;
+  onClose: () => void;
+  categoryId: string | null;
+  categoryName: string;
+}
+
+type AccessLevel = 'view' | 'edit';
+
+export default function ShareModal({ open, onClose, categoryId, categoryName }: ShareModalProps) {
+  const [shares, setShares] = useState<ShareEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
+  const [showAccessMenu, setShowAccessMenu] = useState(false);
+
+  const loadShares = useCallback(async () => {
+    if (!open) return;
+    setLoading(true);
+    try {
+      const list: ShareEntry[] = categoryId
+        ? await api.shares.list({ category_id: categoryId })
+        : await api.shares.list({ all_tasks: true });
+      setShares(list);
+    } catch {
+      setShares([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [open, categoryId]);
+
+  useEffect(() => {
+    loadShares();
+  }, [loadShares]);
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    try {
+      const share = await api.shares.create({
+        category_id: categoryId,
+        scope: 'project',
+        mode: accessLevel,
+        is_public: true,
+      });
+      setShares((prev) => [
+        ...prev.filter((s) => !(s.mode === share.mode && s.is_public === share.is_public)),
+        share as ShareEntry,
+      ]);
+    } catch (err) {
+      console.error('Failed to create share:', err);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await api.shares.delete(id);
+      setShares((prev) => prev.filter((s) => s.id !== id));
+    } catch (err) {
+      console.error('Failed to delete share:', err);
+    }
+  };
+
+  const handleCopy = (shareId: string) => {
+    const url = `${window.location.origin}/share/${shareId}`;
+    navigator.clipboard.writeText(url);
+    setCopiedId(shareId);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  if (!open) return null;
+
+  const activeLinks = shares.filter((s) => s.is_public);
+
+  return (
+    <div
+      className="fixed inset-0 z-[210] overflow-y-auto overscroll-contain"
+      style={{ background: 'var(--modal-overlay)' }}
+      onClick={onClose}
+    >
+      <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-14">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-modal-title"
+          className="w-full max-w-[min(480px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col max-h-[min(92dvh,820px)] min-h-0 border border-[var(--border-color)]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 shrink-0 border-b border-[var(--border-color)]">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-[var(--primary)] text-white shadow-sm">
+                <FileStack size={20} strokeWidth={2} />
+              </div>
+              <div className="min-w-0">
+                <h3 id="share-modal-title" className="text-[17px] font-semibold tracking-tight leading-snug" style={{ color: 'var(--text-primary)' }}>
+                  Share
+                </h3>
+                <p className="text-[13px] font-medium truncate mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  {categoryName}
+                </p>
+                <p className="text-[11px] mt-1 uppercase tracking-wider font-medium" style={{ color: 'var(--text-tertiary)' }}>
+                  {categoryId ? 'Project' : 'Master Hub'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="p-2 rounded-xl transition-colors hover:bg-[var(--sidebar-hover)] shrink-0"
+              style={{ color: 'var(--text-tertiary)' }}
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="px-5 sm:px-6 py-4 overflow-y-auto min-h-0 flex-1 space-y-5">
+            <section>
+              <p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
+                General access
+              </p>
+              <div
+                className="rounded-xl p-3.5 flex items-start gap-3 border border-[var(--border-color)]"
+                style={{ background: 'var(--input-bg)' }}
+              >
+                <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[rgba(52,199,89,0.12)]">
+                  <Globe size={17} className="text-[var(--success)]" />
+                </div>
+                <div className="flex-1 min-w-0 pt-0.5">
+                  <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Anyone with the link
+                  </p>
+                  <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    {accessLevel === 'view'
+                      ? 'They can open a read-only dashboard.'
+                      : 'They can open the same editor and change tasks.'}
+                  </p>
+                </div>
+                <div className="relative shrink-0 self-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAccessMenu(!showAccessMenu)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors hover:bg-[var(--sidebar-hover)]"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  >
+                    {accessLevel === 'view' ? (
+                      <>
+                        <Eye size={14} style={{ color: 'var(--primary)' }} /> Viewer
+                      </>
+                    ) : (
+                      <>
+                        <Pencil size={14} style={{ color: 'var(--orange)' }} /> Editor
+                      </>
+                    )}
+                    <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
+                  </button>
+
+                  {showAccessMenu && (
+                    <>
+                      <div className="fixed inset-0 z-[5]" onClick={() => setShowAccessMenu(false)} aria-hidden />
+                      <div
+                        className="absolute right-0 top-full mt-1.5 z-[6] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        style={{ borderColor: 'var(--border-color)' }}
+                      >
+                        <button
+                          type="button"
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-[12px] transition-colors ${
+                            accessLevel === 'view' ? 'bg-[var(--primary-light)]' : 'hover:bg-[var(--sidebar-hover)]'
+                          }`}
+                          onClick={() => { setAccessLevel('view'); setShowAccessMenu(false); }}
+                        >
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-[var(--primary-light)]">
+                            <Eye size={14} style={{ color: 'var(--primary)' }} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>Viewer</div>
+                            <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>View only</div>
+                          </div>
+                          {accessLevel === 'view' && <Check size={14} style={{ color: 'var(--primary)' }} className="shrink-0" />}
+                        </button>
+                        <button
+                          type="button"
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-[12px] transition-colors ${
+                            accessLevel === 'edit' ? 'bg-[rgba(255,149,0,0.12)]' : 'hover:bg-[var(--sidebar-hover)]'
+                          }`}
+                          onClick={() => { setAccessLevel('edit'); setShowAccessMenu(false); }}
+                        >
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-[rgba(255,149,0,0.15)]">
+                            <Pencil size={14} style={{ color: 'var(--orange)' }} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>Editor</div>
+                            <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>View and edit</div>
+                          </div>
+                          {accessLevel === 'edit' && <Check size={14} style={{ color: 'var(--orange)' }} className="shrink-0" />}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {loading ? (
+              <div className="flex justify-center py-8">
+                <div className="w-6 h-6 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : activeLinks.length > 0 ? (
+              <section>
+                <p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
+                  Active links ({activeLinks.length})
+                </p>
+                <div className="space-y-2 max-h-[220px] overflow-y-auto pr-0.5">
+                  {activeLinks.map((share) => {
+                    const url = `${typeof window !== 'undefined' ? window.location.origin : ''}/share/${share.id}`;
+                    const isCopied = copiedId === share.id;
+                    return (
+                      <div
+                        key={share.id}
+                        className="group rounded-xl border p-3 transition-colors border-[var(--border-color)] hover:border-[var(--primary)]/25"
+                        style={{ background: 'var(--card-bg-solid)' }}
+                      >
+                        <div className="flex items-center gap-2 mb-2">
+                          <span
+                            className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-md"
+                            style={
+                              share.mode === 'edit'
+                                ? { background: 'rgba(255,149,0,0.12)', color: 'var(--orange)' }
+                                : { background: 'var(--primary-light)', color: 'var(--primary)' }
+                            }
+                          >
+                            {share.mode}
+                          </span>
+                          <span className="text-[11px] flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
+                            <Lock size={10} /> Link
+                          </span>
+                          <div className="flex-1" />
+                          <button
+                            type="button"
+                            className="text-[11px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => handleDelete(share.id)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <div
+                          className="flex items-center gap-1 rounded-lg border px-2 py-1.5"
+                          style={{ borderColor: 'var(--border-color)', background: 'var(--input-bg)' }}
+                        >
+                          <input
+                            readOnly
+                            value={url}
+                            className="flex-1 text-[11px] bg-transparent outline-none truncate min-w-0"
+                            style={{ color: 'var(--text-primary)' }}
+                          />
+                          <button
+                            type="button"
+                            className={`shrink-0 p-1.5 rounded-lg transition-colors ${
+                              isCopied ? 'text-[var(--success)] bg-[rgba(52,199,89,0.12)]' : 'hover:bg-[var(--sidebar-hover)]'
+                            }`}
+                            style={{ color: isCopied ? undefined : 'var(--text-tertiary)' }}
+                            onClick={() => handleCopy(share.id)}
+                            title="Copy"
+                          >
+                            {isCopied ? <Check size={14} /> : <Copy size={14} />}
+                          </button>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="shrink-0 p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+                            style={{ color: 'var(--text-tertiary)' }}
+                            title="Open"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+          </div>
+
+          <div
+            className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 px-5 sm:px-6 py-4 shrink-0 border-t border-[var(--border-color)]"
+            style={{ background: 'var(--sidebar-hover)' }}
+          >
+            <button
+              type="button"
+              disabled={generating}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold rounded-xl transition-colors disabled:opacity-50 hover:bg-[var(--card-bg-solid)]"
+              style={{ color: 'var(--primary)' }}
+              onClick={handleGenerate}
+            >
+              <Link2 size={16} />
+              {generating ? 'Creating…' : 'Create & copy link'}
+            </button>
+            <button
+              type="button"
+              className="btn-apple-primary px-6 py-2.5 text-[13px] w-full sm:w-auto"
+              onClick={onClose}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,437 @@
+'use client';
+
+import { useEditor, EditorContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
+import TextAlign from '@tiptap/extension-text-align';
+import { Color as TiptapColor } from '@tiptap/extension-color';
+import { TextStyle, FontFamily, FontSize } from '@tiptap/extension-text-style';
+import Highlight from '@tiptap/extension-highlight';
+import Link from '@tiptap/extension-link';
+import Image from '@tiptap/extension-image';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Placeholder from '@tiptap/extension-placeholder';
+import { Table } from '@tiptap/extension-table';
+import { TableRow } from '@tiptap/extension-table-row';
+import { TableCell } from '@tiptap/extension-table-cell';
+import { TableHeader } from '@tiptap/extension-table-header';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { marked } from 'marked';
+
+function stripWrappingTags(html: string): string {
+  return html.replace(/<\/?(?:p|div|span)(?:\s[^>]*)?>/gi, '').trim();
+}
+
+function looksLikeMarkdown(text: string): boolean {
+  if (!text) return false;
+  return /(?:^#{1,6}\s|\*\*|__|\*\s|\-\s|\d+\.\s|\[.+\]\(.+\)|\[.+\]\[.+\]|^\[.+\]:\s*https?:|```|^\s*>)/m.test(text);
+}
+
+function ensureHtml(content: string): string {
+  if (!content) return '';
+  const trimmed = content.trim();
+
+  if (trimmed.startsWith('<')) {
+    const inner = stripWrappingTags(trimmed);
+    if (looksLikeMarkdown(inner)) {
+      return marked.parse(inner, { async: false }) as string;
+    }
+    return content;
+  }
+
+  if (looksLikeMarkdown(trimmed)) {
+    return marked.parse(trimmed, { async: false }) as string;
+  }
+  return content;
+}
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  ChevronDown,
+  Code,
+  Heading1,
+  Heading2,
+  Heading3,
+  Highlighter,
+  ImageIcon,
+  Italic,
+  Link2,
+  List,
+  ListChecks,
+  ListOrdered,
+  Minus,
+  Quote,
+  Redo2,
+  Strikethrough,
+  Table as TableIcon,
+  Type,
+  Underline as UnderlineIcon,
+  Undo2,
+} from 'lucide-react';
+
+interface RichTextEditorProps {
+  content: string;
+  onUpdate: (html: string) => void;
+  editable?: boolean;
+}
+
+const FONT_FAMILIES = [
+  { label: 'Default', value: '' },
+  { label: 'Arial', value: 'Arial, sans-serif' },
+  { label: 'Georgia', value: 'Georgia, serif' },
+  { label: 'Courier New', value: '"Courier New", monospace' },
+  { label: 'Times New Roman', value: '"Times New Roman", serif' },
+  { label: 'Verdana', value: 'Verdana, sans-serif' },
+  { label: 'Trebuchet MS', value: '"Trebuchet MS", sans-serif' },
+];
+
+const FONT_SIZES = ['12px', '14px', '16px', '18px', '20px', '24px', '28px', '32px', '40px', '48px'];
+
+const TEXT_COLORS = [
+  '#000000', '#434343', '#666666', '#999999', '#cccccc',
+  '#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6',
+  '#8b5cf6', '#ec4899', '#14b8a6', '#f59e0b', '#6366f1',
+];
+
+const HIGHLIGHT_COLORS = [
+  'transparent', '#fef08a', '#bbf7d0', '#bfdbfe', '#fecaca',
+  '#e9d5ff', '#fed7aa', '#a7f3d0', '#dbeafe', '#fde68a',
+];
+
+function ToolbarButton({
+  active,
+  onClick,
+  children,
+  title,
+  disabled,
+}: {
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  title: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => { e.preventDefault(); onClick(); }}
+      disabled={disabled}
+      title={title}
+      className={`p-1.5 rounded transition-colors ${
+        active ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-100'
+      } ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ToolbarSep() {
+  return <div className="w-px h-5 bg-gray-200 mx-0.5" />;
+}
+
+export default function RichTextEditor({ content, onUpdate, editable = true }: RichTextEditorProps) {
+  const [showFontFamily, setShowFontFamily] = useState(false);
+  const [showFontSize, setShowFontSize] = useState(false);
+  const [showTextColor, setShowTextColor] = useState(false);
+  const [showHighlight, setShowHighlight] = useState(false);
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
+
+  const htmlContent = useMemo(() => ensureHtml(content), [content]);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+        // These are added manually below to allow custom config
+        // 'link' is not in StarterKit by default, but 'underline' might be in some versions
+      }),
+      Underline,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      TextStyle,
+      FontFamily,
+      FontSize,
+      TiptapColor,
+      Highlight.configure({ multicolor: true }),
+      Link.configure({ openOnClick: false, HTMLAttributes: { class: 'text-blue-600 underline cursor-pointer' } }),
+      Image,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({ placeholder: 'Start writing...' }),
+      Table.configure({ resizable: true }),
+      TableRow,
+      TableCell,
+      TableHeader,
+    ],
+    content: htmlContent,
+    editable,
+    immediatelyRender: false,
+    onUpdate: ({ editor: ed }) => {
+      onUpdateRef.current(ed.getHTML());
+    },
+    editorProps: {
+      attributes: {
+        class: 'prose prose-sm max-w-none focus:outline-none min-h-[400px] px-6 py-4',
+      },
+    },
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    editor.setEditable(editable);
+  }, [editor, editable]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const html = ensureHtml(content);
+    if (editor.getHTML() !== html) {
+      editor.commands.setContent(html, { emitUpdate: false });
+    }
+  }, [content, editor]);
+
+  const addLink = useCallback(() => {
+    if (!editor) return;
+    const url = prompt('Enter URL:');
+    if (url) {
+      editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+    }
+  }, [editor]);
+
+  const addImage = useCallback(() => {
+    if (!editor) return;
+    const url = prompt('Enter image URL:');
+    if (url) {
+      editor.chain().focus().setImage({ src: url }).run();
+    }
+  }, [editor]);
+
+  const addTable = useCallback(() => {
+    if (!editor) return;
+    editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  }, [editor]);
+
+  if (!editor) return null;
+
+  return (
+    <div className="border border-gray-200 rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--card-bg)' }}>
+      {editable && (
+        <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-gray-200 bg-gray-50/80">
+          <ToolbarButton onClick={() => editor.chain().focus().undo().run()} title="Undo" disabled={!editor.can().undo()}>
+            <Undo2 size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().redo().run()} title="Redo" disabled={!editor.can().redo()}>
+            <Redo2 size={14} />
+          </ToolbarButton>
+
+          <ToolbarSep />
+
+          <div className="relative">
+            <button
+              type="button"
+              className="flex items-center gap-1 px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 rounded"
+              onMouseDown={(e) => { e.preventDefault(); setShowFontFamily(!showFontFamily); }}
+            >
+              <Type size={12} /> Font <ChevronDown size={10} />
+            </button>
+            {showFontFamily && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setShowFontFamily(false)} />
+                <div className="absolute top-full left-0 mt-1 z-20 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[160px]">
+                  {FONT_FAMILIES.map((f) => (
+                    <button
+                      key={f.label}
+                      type="button"
+                      className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50"
+                      style={{ fontFamily: f.value || 'inherit' }}
+                      onClick={() => {
+                        if (f.value) editor.chain().focus().setFontFamily(f.value).run();
+                        else editor.chain().focus().unsetFontFamily().run();
+                        setShowFontFamily(false);
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              className="flex items-center gap-1 px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 rounded"
+              onMouseDown={(e) => { e.preventDefault(); setShowFontSize(!showFontSize); }}
+            >
+              16 <ChevronDown size={10} />
+            </button>
+            {showFontSize && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setShowFontSize(false)} />
+                <div className="absolute top-full left-0 mt-1 z-20 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[80px] max-h-[200px] overflow-y-auto">
+                  {FONT_SIZES.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50"
+                      onClick={() => {
+                        editor.chain().focus().setFontSize(s).run();
+                        setShowFontSize(false);
+                      }}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          <ToolbarSep />
+
+          <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title="Bold">
+            <Bold size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} title="Italic">
+            <Italic size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} title="Underline">
+            <UnderlineIcon size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title="Strikethrough">
+            <Strikethrough size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleCode().run()} active={editor.isActive('code')} title="Code">
+            <Code size={14} />
+          </ToolbarButton>
+
+          <ToolbarSep />
+
+          <div className="relative">
+            <button
+              type="button"
+              className="p-1.5 rounded text-gray-600 hover:bg-gray-100 flex items-center gap-0.5"
+              title="Text color"
+              onMouseDown={(e) => { e.preventDefault(); setShowTextColor(!showTextColor); }}
+            >
+              <span className="w-3.5 h-3.5 rounded border border-gray-300" style={{ backgroundColor: editor.getAttributes('textStyle').color || '#000' }} />
+              <ChevronDown size={8} />
+            </button>
+            {showTextColor && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setShowTextColor(false)} />
+                <div className="absolute top-full left-0 mt-1 z-20 bg-white rounded-lg shadow-lg border border-gray-200 p-2">
+                  <div className="grid grid-cols-5 gap-1">
+                    {TEXT_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className="w-5 h-5 rounded border border-gray-200 hover:scale-110 transition-transform"
+                        style={{ backgroundColor: c }}
+                        onClick={() => { editor.chain().focus().setColor(c).run(); setShowTextColor(false); }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              className="p-1.5 rounded text-gray-600 hover:bg-gray-100 flex items-center gap-0.5"
+              title="Highlight"
+              onMouseDown={(e) => { e.preventDefault(); setShowHighlight(!showHighlight); }}
+            >
+              <Highlighter size={14} />
+              <ChevronDown size={8} />
+            </button>
+            {showHighlight && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setShowHighlight(false)} />
+                <div className="absolute top-full left-0 mt-1 z-20 bg-white rounded-lg shadow-lg border border-gray-200 p-2">
+                  <div className="grid grid-cols-5 gap-1">
+                    {HIGHLIGHT_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className="w-5 h-5 rounded border border-gray-200 hover:scale-110 transition-transform"
+                        style={{ backgroundColor: c === 'transparent' ? '#fff' : c }}
+                        onClick={() => {
+                          if (c === 'transparent') editor.chain().focus().unsetHighlight().run();
+                          else editor.chain().focus().toggleHighlight({ color: c }).run();
+                          setShowHighlight(false);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <ToolbarSep />
+
+          <ToolbarButton onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} title="Heading 1">
+            <Heading1 size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} active={editor.isActive('heading', { level: 2 })} title="Heading 2">
+            <Heading2 size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} active={editor.isActive('heading', { level: 3 })} title="Heading 3">
+            <Heading3 size={14} />
+          </ToolbarButton>
+
+          <ToolbarSep />
+
+          <ToolbarButton onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} title="Bullet list">
+            <List size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} title="Numbered list">
+            <ListOrdered size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleTaskList().run()} active={editor.isActive('taskList')} title="Task list">
+            <ListChecks size={14} />
+          </ToolbarButton>
+
+          <ToolbarSep />
+
+          <ToolbarButton onClick={() => editor.chain().focus().setTextAlign('left').run()} active={editor.isActive({ textAlign: 'left' })} title="Align left">
+            <AlignLeft size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().setTextAlign('center').run()} active={editor.isActive({ textAlign: 'center' })} title="Align center">
+            <AlignCenter size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().setTextAlign('right').run()} active={editor.isActive({ textAlign: 'right' })} title="Align right">
+            <AlignRight size={14} />
+          </ToolbarButton>
+
+          <ToolbarSep />
+
+          <ToolbarButton onClick={() => editor.chain().focus().toggleBlockquote().run()} active={editor.isActive('blockquote')} title="Blockquote">
+            <Quote size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Horizontal rule">
+            <Minus size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={addLink} active={editor.isActive('link')} title="Add link">
+            <Link2 size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={addImage} title="Add image">
+            <ImageIcon size={14} />
+          </ToolbarButton>
+          <ToolbarButton onClick={addTable} title="Insert table">
+            <TableIcon size={14} />
+          </ToolbarButton>
+        </div>
+      )}
+
+      <EditorContent editor={editor} />
+    </div>
+  );
+}
