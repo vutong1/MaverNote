@@ -4,7 +4,10 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
-    env_file: .env          # loads AUTH_TOKEN, OPENAI_API_KEY, BACKUP_TOKEN
+    environment:
+      AUTH_TOKEN: ${AUTH_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BACKUP_TOKEN: ${BACKUP_TOKEN:-}
     volumes:
       - backend_data:/data  # persists taskmanager.db + backups/
     networks:
