@@ -44,7 +44,8 @@ export default function NotificationBridge() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const streamUrl = `${API_ORIGIN}/api/notifications/stream`;
+    const token = typeof window !== 'undefined' ? localStorage.getItem('mavernote_token') : null;
+    const streamUrl = `${API_ORIGIN}/api/notifications/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;

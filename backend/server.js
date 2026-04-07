@@ -35,12 +35,16 @@ app.use(express.json({ limit: '10mb' }));
 
 // Optional bearer token authentication
 const AUTH_TOKEN = process.env.AUTH_TOKEN;
+function isPublicPath(path) {
+  if (path.startsWith('/public/')) return true;   // share endpoints
+  if (path.startsWith('/auth/')) return true;      // login/register
+  if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
+  return false;
+}
+
 if (AUTH_TOKEN) {
   app.use('/api', (req, res, next) => {
-    // Public share endpoints don't require auth
-    if (req.path.startsWith('/public/')) return next();
-    // Auth endpoints (login/register) are open
-    if (req.path.startsWith('/auth/')) return next();
+    if (isPublicPath(req.path)) return next();
     const auth = req.headers.authorization;
     if (!auth || auth !== `Bearer ${AUTH_TOKEN}`) {
       // Try JWT validation instead of failing immediately
@@ -52,8 +56,7 @@ if (AUTH_TOKEN) {
 } else {
   // No AUTH_TOKEN — still require JWT for protected routes
   app.use('/api', (req, res, next) => {
-    if (req.path.startsWith('/public/')) return next();
-    if (req.path.startsWith('/auth/')) return next();
+    if (isPublicPath(req.path)) return next();
     return requireAuth(req, res, next);
   });
   console.log('[boot] JWT authentication enabled');
