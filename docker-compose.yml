@@ -27,7 +27,7 @@ services:
         NEXT_PUBLIC_API_TOKEN: ${AUTH_TOKEN:-}
     restart: unless-stopped
     ports:
-      - "3000:3000"          # only this port is public
+      - "3001:3000"          # host:container — đổi 3001 nếu vẫn bị chiếm
     environment:
       BACKEND_URL: http://backend:4000   # used by next.config.ts rewrites
     depends_on:
