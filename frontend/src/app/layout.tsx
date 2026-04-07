@@ -11,8 +11,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Maver Note - All-in-one 2026",
-  description: "A comprehensive task management application",
+  title: "MaverNote",
+  description: "AI-powered task & productivity management",
 };
 
 export default function RootLayout({

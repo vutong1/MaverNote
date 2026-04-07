@@ -435,7 +435,7 @@ function attachNotificationRoutes(app) {
       const body = {
         event: 'test',
         timestamp: new Date().toISOString(),
-        message: 'Maver Note test ping',
+        message: 'MaverNote test ping',
       };
       await postWebhook(url, secret, body);
       res.json({ ok: true });

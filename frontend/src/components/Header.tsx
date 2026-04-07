@@ -90,7 +90,7 @@ export default function Header({
               className="text-[16px] font-bold flex items-center gap-2"
               style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}
             >
-              {categoryName || 'Maver Note'}
+              {categoryName || 'MaverNote'}
             </h1>
           </div>
         </div>

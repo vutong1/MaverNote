@@ -16,6 +16,11 @@ ARG NEXT_PUBLIC_API_TOKEN=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_TOKEN=$NEXT_PUBLIC_API_TOKEN
 
+# BACKEND_URL must be set at build time because Next.js rewrites() is evaluated
+# during `next build` and the destination is baked into the route manifest.
+ARG BACKEND_URL=http://backend:4000
+ENV BACKEND_URL=$BACKEND_URL
+
 RUN npm run build
 
 # ── Stage 2: Run ─────────────────────────────────────────────────────────────

@@ -632,7 +632,7 @@ export default function Home() {
           <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-lg bg-[var(--primary)]">
             <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
           </div>
-          <span className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>Loading Maver Note...</span>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>Loading MaverNote...</span>
         </div>
       </div>
     );

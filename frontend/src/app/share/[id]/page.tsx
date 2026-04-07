@@ -534,7 +534,7 @@ export default function SharePage() {
             <div className="min-w-0">
               <div className="text-[15px] font-semibold truncate flex items-center gap-2 tracking-tight" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
                 {data.categoryName ?? data.doc?.title ?? 'Shared'}
-                <span className="text-[11px] font-medium hidden sm:inline" style={{ color: 'var(--text-tertiary)' }}>· Maver Note</span>
+                <span className="text-[11px] font-medium hidden sm:inline" style={{ color: 'var(--text-tertiary)' }}>· MaverNote</span>
               </div>
               {isEditProjectShare && (
                 <div className="text-[10px] font-medium mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
@@ -578,7 +578,7 @@ export default function SharePage() {
 
       {!isEditProjectShare && (
         <footer className="text-center text-[11px] font-medium py-6 shrink-0" style={{ color: 'var(--text-tertiary)' }}>
-          Maver Note · {isEdit ? 'Collaborative editor' : 'Project dashboard'} · {new Date().getFullYear()}
+          MaverNote · {isEdit ? 'Collaborative editor' : 'Project dashboard'} · {new Date().getFullYear()}
         </footer>
       )}
     </div>
