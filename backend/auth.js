@@ -9,6 +9,75 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
 const JWT_EXPIRES_IN = '7d';
 
+// ── Cookie auth helpers ─────────────────────────────────────────────────────
+const COOKIE_NAME = 'auth_token';
+const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in ms
+// Set COOKIE_SECURE=true in your .env / docker-compose on production (HTTPS) deployments.
+// Defaults to false so that http://localhost testing works out of the box.
+const isSecureContext = process.env.COOKIE_SECURE === 'true';
+
+function cookieOptions() {
+  return {
+    httpOnly: true,
+    secure: isSecureContext,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: COOKIE_MAX_AGE_MS,
+  };
+}
+
+/** Parse the auth cookie value from a raw Cookie header string. */
+function parseCookieToken(cookieHeader) {
+  if (!cookieHeader) return null;
+  for (const part of String(cookieHeader).split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx < 0) continue;
+    const k = part.slice(0, eqIdx).trim();
+    const v = part.slice(eqIdx + 1).trim();
+    if (k === COOKIE_NAME) return decodeURIComponent(v);
+  }
+  return null;
+}
+
+// ── In-memory login rate limiter ────────────────────────────────────────────
+// Tracks failed login attempts per IP. Allows 10 attempts per 15-minute window.
+const loginAttempts = new Map(); // ip -> { count, resetAt }
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+function checkLoginRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(ip, { count: 0, resetAt: now + LOGIN_WINDOW_MS });
+    return true; // allowed
+  }
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) return false; // blocked
+  return true;
+}
+
+function recordFailedLogin(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count++;
+  }
+}
+
+function clearLoginAttempts(ip) {
+  loginAttempts.delete(ip);
+}
+
+// Purge stale entries every 30 minutes to prevent memory leak
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of loginAttempts) {
+    if (now > entry.resetAt) loginAttempts.delete(ip);
+  }
+}, 30 * 60 * 1000);
+
 function signToken(user) {
   return jwt.sign(
     { sub: user.id, email: user.email, role: user.role },
@@ -53,20 +122,29 @@ router.post('/register', (req, res) => {
 // ── POST /api/auth/login ────────────────────────────────────────────────────
 router.post('/login', (req, res) => {
   try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(ip)) {
+      return res.status(429).json({ error: 'Too many login attempts. Please wait 15 minutes before trying again.' });
+    }
+
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
 
     const user = db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(String(email).trim());
     if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
+      recordFailedLogin(ip);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     if (!user.approved && user.role !== 'admin') {
       return res.status(403).json({ error: 'Account pending approval. Please wait for admin to approve your access.' });
     }
+    clearLoginAttempts(ip);
     db.prepare('UPDATE users SET last_login_at = datetime(?) WHERE id = ?').run(new Date().toISOString(), user.id);
 
     const token = signToken(user);
-    res.json({ token, user: sanitizeUser(user) });
+    const payload = jwt.decode(token);
+    res.cookie(COOKIE_NAME, token, cookieOptions());
+    res.json({ user: sanitizeUser(user), tokenExpiresAt: payload.exp });
   } catch (err) {
     console.error('POST /api/auth/login error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -76,10 +154,16 @@ router.post('/login', (req, res) => {
 // ── Auth middleware ──────────────────────────────────────────────────────────
 function requireAuth(req, res, next) {
   const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) {
+  let token = null;
+  if (auth && auth.startsWith('Bearer ')) {
+    token = auth.slice(7);
+  } else {
+    // Fall back to httpOnly cookie
+    token = parseCookieToken(req.headers.cookie);
+  }
+  if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const token = auth.slice(7);
   // Support legacy AUTH_TOKEN (API token)
   if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) {
     req.user = { id: '__api_token__', role: 'admin', email: 'api-token' };
@@ -106,7 +190,39 @@ function requireAdmin(req, res, next) {
 
 // ── GET /api/auth/me ────────────────────────────────────────────────────────
 router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: req.user });
+  // Also return token expiry so frontend can schedule silent refresh
+  const rawToken = parseCookieToken(req.headers.cookie) ||
+    (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+  let tokenExpiresAt = null;
+  if (rawToken && rawToken !== process.env.AUTH_TOKEN) {
+    try { tokenExpiresAt = jwt.decode(rawToken)?.exp ?? null; } catch { /* ignore */ }
+  }
+  res.json({ user: req.user, tokenExpiresAt });
+});
+
+// ── POST /api/auth/refresh ──────────────────────────────────────────────────
+// Silent token renewal: accepts existing (non-expired) cookie JWT, sets a fresh cookie.
+router.post('/refresh', requireAuth, (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') {
+      return res.status(400).json({ error: 'API tokens cannot be refreshed' });
+    }
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user) return res.status(401).json({ error: 'User not found' });
+    const token = signToken(user);
+    const payload = jwt.decode(token);
+    res.cookie(COOKIE_NAME, token, cookieOptions());
+    res.json({ user: sanitizeUser(user), tokenExpiresAt: payload.exp });
+  } catch (err) {
+    console.error('POST /api/auth/refresh error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── POST /api/auth/logout ───────────────────────────────────────────────────
+router.post('/logout', (req, res) => {
+  res.clearCookie(COOKIE_NAME, { path: '/', sameSite: 'strict', secure: isSecureContext, httpOnly: true });
+  res.json({ success: true });
 });
 
 // ── PUT /api/auth/profile ───────────────────────────────────────────────────
@@ -282,4 +398,4 @@ router.get('/admin/stats', requireAuth, requireAdmin, (req, res) => {
   }
 });
 
-module.exports = { authRouter: router, requireAuth, requireAdmin };
+module.exports = { authRouter: router, requireAuth, requireAdmin, parseCookieToken, COOKIE_NAME };

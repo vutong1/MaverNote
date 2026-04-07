@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { API_ORIGIN, api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import type { Reminder } from '@/types';
 
 function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -38,14 +39,18 @@ function showBrowserReminder(title: string, body: string, tag?: string) {
 
 /** SSE (time-based reminders) + light geofence polling (location reminders with lat/lng). */
 export default function NotificationBridge() {
+  const { user } = useAuth();
   const locInsideRef = useRef<Record<string, boolean>>({});
   const locDedupeRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Don't connect SSE when not authenticated (avoids spurious errors on login page)
+    if (!user) return;
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('mavernote_token') : null;
-    const streamUrl = `${API_ORIGIN}/api/notifications/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    // The httpOnly auth cookie is sent automatically for same-origin requests.
+    // No token query param needed (and avoids leaking token in server logs / URLs).
+    const streamUrl = `${API_ORIGIN}/api/notifications/stream`;
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
@@ -102,7 +107,7 @@ export default function NotificationBridge() {
       es?.removeEventListener('error', onError);
       es?.close();
     };
-  }, []);
+  }, [user]); // re-run when auth state changes (login / logout)
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

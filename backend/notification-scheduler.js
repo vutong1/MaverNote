@@ -1,8 +1,41 @@
 const schedule = require('node-schedule');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./database');
 const { parseRemindersJson } = require('./task-parse');
+
+const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
+const COOKIE_NAME = 'auth_token';
+
+/** Parse the auth cookie from a raw Cookie header (mirrors auth.js helper). */
+function parseCookieToken(cookieHeader) {
+  if (!cookieHeader) return null;
+  for (const part of String(cookieHeader).split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx < 0) continue;
+    const k = part.slice(0, eqIdx).trim();
+    const v = part.slice(eqIdx + 1).trim();
+    if (k === COOKIE_NAME) return decodeURIComponent(v);
+  }
+  return null;
+}
+
+function verifySseToken(token) {
+  if (!token) return false;
+  // Support legacy API bearer token
+  if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) return true;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    // Also verify the user still exists and is approved in the DB
+    const user = db.prepare('SELECT id, approved, role FROM users WHERE id = ?').get(decoded.sub);
+    if (!user) return false;
+    if (!user.approved && user.role !== 'admin') return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const VN_TZ = 'Asia/Ho_Chi_Minh';
 
@@ -225,13 +258,14 @@ async function postWebhook(url, secret, body) {
     const sig = crypto.createHmac('sha256', secret).update(raw).digest('hex');
     headers['X-Maver-Signature'] = `sha256=${sig}`;
   }
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 12000);
   try {
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), 12000);
     await fetch(trimmed, { method: 'POST', headers, body: raw, signal: ac.signal });
-    clearTimeout(t);
   } catch (e) {
     console.error('[notifications] Webhook POST failed:', e.message || e);
+  } finally {
+    clearTimeout(t);
   }
 }
 
@@ -358,6 +392,12 @@ function attachNotificationRoutes(app) {
   });
 
   app.get('/api/notifications/stream', (req, res) => {
+    // Accept token from httpOnly cookie (preferred) or query param (legacy / backward compat)
+    const token = parseCookieToken(req.headers.cookie) || req.query.token;
+    if (!verifySseToken(token)) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -563,6 +603,23 @@ function startReminderScheduler() {
       console.error('[notifications] tick error:', e);
     }
   });
+
+  // Prune reminder_delivery_log entries older than 30 days every 6 hours
+  // Prevents unbounded table growth from nagging reminders
+  schedule.scheduleJob({ rule: '0 */6 * * *', tz: VN_TZ }, () => {
+    try {
+      const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const result = db.prepare(
+        'DELETE FROM reminder_delivery_log WHERE fired_at_ms < ?'
+      ).run(cutoffMs);
+      if (result.changes > 0) {
+        console.log(`[notifications] Pruned ${result.changes} old delivery log entries`);
+      }
+    } catch (e) {
+      console.error('[notifications] delivery log pruning error:', e);
+    }
+  });
+
   console.log(`[notifications] node-schedule: every minute (${VN_TZ})`);
 }
 

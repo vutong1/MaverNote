@@ -5,8 +5,8 @@ const nextConfig: NextConfig = {
   output: 'standalone',
 
   // Proxy all /api/* requests to the backend service.
-  // BACKEND_URL is a server-side runtime variable (never baked into the
-  // browser bundle), so changing it only requires a container restart.
+  // BACKEND_URL is resolved at build time and baked into the route manifest.
+  // To change the backend URL, rebuild the Docker image.
   async rewrites() {
     const backendUrl = process.env.BACKEND_URL ?? 'http://localhost:4000';
     return [
