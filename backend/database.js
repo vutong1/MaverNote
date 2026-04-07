@@ -67,6 +67,20 @@ db.exec(`
     FOREIGN KEY (parent_id) REFERENCES docs(id) ON DELETE CASCADE,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
   );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS reminder_delivery_log (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    reminder_id TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    fired_at_ms INTEGER NOT NULL,
+    UNIQUE(task_id, reminder_id, dedupe_key)
+  );
 `);
 
 function seedData() {
@@ -186,21 +200,7 @@ if (!taskCols.includes('reminders')) {
   db.exec("ALTER TABLE tasks ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'");
 }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS app_settings (
-    key TEXT PRIMARY KEY NOT NULL,
-    value TEXT NOT NULL DEFAULT ''
-  );
-
-  CREATE TABLE IF NOT EXISTS reminder_delivery_log (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    reminder_id TEXT NOT NULL,
-    dedupe_key TEXT NOT NULL,
-    fired_at_ms INTEGER NOT NULL,
-    UNIQUE(task_id, reminder_id, dedupe_key)
-  );
-`);
+// app_settings + reminder_delivery_log already created in main schema block above
 
 // Legacy: task-list shares used scope "table"; align naming with UI "Project"
 db.prepare("UPDATE shares SET scope = 'project' WHERE scope = 'table'").run();
