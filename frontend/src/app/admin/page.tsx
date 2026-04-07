@@ -1,0 +1,521 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '@/lib/auth-context';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { api } from '@/lib/api';
+import type { User, AdminStats } from '@/types';
+import {
+  ArrowLeft, Users, Shield, ShieldCheck, ShieldX, Trash2, CheckCircle,
+  XCircle, Clock, HardDrive, Activity, RefreshCw, Search, ChevronDown,
+  UserPlus, Eye, EyeOff, Settings, BarChart3, Database,
+} from 'lucide-react';
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+function timeAgo(dateStr: string | null): string {
+  if (!dateStr) return 'Never';
+  const d = new Date(dateStr + 'Z');
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return d.toLocaleDateString();
+}
+
+type Tab = 'overview' | 'users' | 'pending';
+
+export default function AdminPage() {
+  const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>('overview');
+  const [users, setUsers] = useState<User[]>([]);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+
+  // Edit user modal state
+  const [editUser, setEditUser] = useState<User | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<'admin' | 'user'>('user');
+  const [editPassword, setEditPassword] = useState('');
+  const [editStorageLimit, setEditStorageLimit] = useState('');
+  const [showEditPw, setShowEditPw] = useState(false);
+
+  // Create user modal
+  const [showCreate, setShowCreate] = useState(false);
+  const [createEmail, setCreateEmail] = useState('');
+  const [createName, setCreateName] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
+  const [createRole, setCreateRole] = useState<'admin' | 'user'>('user');
+
+  useEffect(() => {
+    if (!authLoading && (!user || user.role !== 'admin')) {
+      router.replace('/');
+    }
+  }, [authLoading, user, router]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [u, s] = await Promise.all([api.admin.users(), api.admin.stats()]);
+      setUsers(u);
+      setStats(s);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (user?.role === 'admin') loadData(); }, [user, loadData]);
+
+  const handleApprove = async (id: string) => {
+    setActionLoading(id);
+    try {
+      const updated = await api.admin.approveUser(id);
+      setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleRevoke = async (id: string) => {
+    setActionLoading(id);
+    try {
+      const updated = await api.admin.revokeUser(id);
+      setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleDelete = async (id: string, email: string) => {
+    if (!confirm(`Delete user ${email}? This cannot be undone.`)) return;
+    setActionLoading(id);
+    try {
+      await api.admin.deleteUser(id);
+      setUsers((prev) => prev.filter((u) => u.id !== id));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleEditSave = async () => {
+    if (!editUser) return;
+    setActionLoading(editUser.id);
+    try {
+      const body: Record<string, unknown> = { name: editName, role: editRole };
+      if (editPassword) body.password = editPassword;
+      const limitBytes = parseFloat(editStorageLimit) * 1024 * 1024 * 1024;
+      if (!isNaN(limitBytes) && limitBytes >= 0) body.storage_limit_bytes = Math.round(limitBytes);
+      const updated = await api.admin.updateUser(editUser.id, body as Partial<User> & { password?: string });
+      setUsers((prev) => prev.map((u) => (u.id === editUser.id ? updated : u)));
+      setEditUser(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleCreate = async () => {
+    if (!createEmail || !createPassword) { alert('Email and password required'); return; }
+    setActionLoading('__create__');
+    try {
+      await api.auth.register(createEmail, createPassword, createName);
+      // If admin creates user, auto-approve
+      const allUsers = await api.admin.users();
+      const newUser = allUsers.find((u) => u.email.toLowerCase() === createEmail.toLowerCase());
+      if (newUser) {
+        const body: Record<string, unknown> = { approved: true };
+        if (createRole === 'admin') body.role = 'admin';
+        await api.admin.updateUser(newUser.id, body as Partial<User>);
+      }
+      setShowCreate(false);
+      setCreateEmail(''); setCreateName(''); setCreatePassword(''); setCreateRole('user');
+      await loadData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const openEdit = (u: User) => {
+    setEditUser(u);
+    setEditName(u.name);
+    setEditRole(u.role);
+    setEditPassword('');
+    setEditStorageLimit((u.storage_limit_bytes / 1024 / 1024 / 1024).toFixed(1));
+    setShowEditPw(false);
+  };
+
+  const filteredUsers = users.filter((u) => {
+    const q = search.toLowerCase();
+    return u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q);
+  });
+
+  const pendingUsers = users.filter((u) => !u.approved && u.role !== 'admin');
+
+  if (authLoading || !user || user.role !== 'admin') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
+        <div className="w-5 h-5 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
+      {/* Header */}
+      <header className="sticky top-0 z-10 border-b border-[var(--border-color)]" style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}>
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1400px] mx-auto w-full">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
+              <ArrowLeft size={18} />
+            </Link>
+            <div className="flex items-center gap-2">
+              <Shield size={20} className="text-[var(--primary)]" />
+              <h1 className="text-[17px] font-semibold tracking-tight">Admin Dashboard</h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={loadData} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+              <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <Link href="/settings" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+              <Settings size={17} />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Tabs */}
+      <div className="border-b border-[var(--border-color)]">
+        <div className="flex gap-0 max-w-[1400px] mx-auto px-4 sm:px-6">
+          {([['overview', 'Overview', BarChart3], ['users', 'All Users', Users], ['pending', `Pending (${pendingUsers.length})`, Clock]] as [Tab, string, typeof Users][]).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`flex items-center gap-1.5 px-4 py-3 text-[13px] font-medium border-b-2 transition-colors ${
+                tab === key ? 'border-[var(--primary)] text-[var(--primary)]' : 'border-transparent hover:text-[var(--text-secondary)]'
+              }`}
+              style={tab !== key ? { color: 'var(--text-tertiary)' } : undefined}
+            >
+              <Icon size={15} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <main className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 py-6 space-y-6">
+        {error && (
+          <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-[13px] text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        {/* ═══ OVERVIEW TAB ═══ */}
+        {tab === 'overview' && stats && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {[
+                { label: 'Total Users', value: stats.totalUsers, icon: Users },
+                { label: 'Approved', value: stats.approvedUsers, icon: CheckCircle },
+                { label: 'Pending', value: stats.pendingUsers, icon: Clock },
+                { label: 'Admins', value: stats.adminCount, icon: Shield },
+                { label: 'Storage Used', value: formatBytes(stats.totalStorageUsed), icon: HardDrive },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <s.icon size={14} style={{ color: 'var(--text-tertiary)' }} />
+                    <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{s.label}</span>
+                  </div>
+                  <div className="text-[22px] font-semibold tabular-nums">{s.value}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-5">
+                <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2">
+                  <Database size={15} className="text-[var(--primary)]" /> System Resources
+                </h3>
+                <div className="space-y-2.5 text-[13px]">
+                  {[
+                    ['Tasks', stats.totalTasks],
+                    ['Documents', stats.totalDocs],
+                    ['Categories', stats.totalCategories],
+                    ['Share Links', stats.totalShares],
+                  ].map(([label, val]) => (
+                    <div key={String(label)} className="flex justify-between">
+                      <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+                      <span className="font-medium tabular-nums">{val}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-5">
+                <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2">
+                  <Activity size={15} className="text-[var(--primary)]" /> Recent Logins
+                </h3>
+                {stats.recentLogins.length === 0 ? (
+                  <p className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>No logins recorded yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {stats.recentLogins.map((u) => (
+                      <div key={u.id} className="flex items-center justify-between text-[13px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-full bg-[var(--sidebar-hover)] flex items-center justify-center text-[10px] font-semibold shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                            {u.name.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="truncate" style={{ color: 'var(--text-primary)' }}>{u.name}</span>
+                          {u.role === 'admin' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-medium shrink-0">admin</span>}
+                        </div>
+                        <span className="text-[12px] shrink-0 ml-2" style={{ color: 'var(--text-tertiary)' }}>{timeAgo(u.last_login_at)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ═══ USERS TAB ═══ */}
+        {(tab === 'users' || tab === 'pending') && (
+          <>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="relative flex-1 min-w-[200px] max-w-[360px]">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search users..."
+                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] pl-9 pr-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                  style={{ color: 'var(--text-primary)' }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] text-white px-3 py-2 text-[13px] font-medium hover:opacity-90 transition-opacity"
+              >
+                <UserPlus size={15} /> Add User
+              </button>
+            </div>
+
+            {/* User table */}
+            <div className="rounded-xl border border-[var(--border-color)] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="bg-[var(--sidebar-hover)]">
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>User</th>
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Storage</th>
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Last Login</th>
+                      <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Registered</th>
+                      <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-color)]">
+                    {(tab === 'pending' ? pendingUsers : filteredUsers).map((u) => {
+                      const storagePct = u.storage_limit_bytes > 0 ? Math.round((u.storage_used_bytes / u.storage_limit_bytes) * 100) : 0;
+                      const isDisabled = actionLoading === u.id;
+                      return (
+                        <tr key={u.id} className="bg-[var(--card-bg-solid)] hover:bg-[var(--sidebar-hover)] transition-colors">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-full bg-[var(--sidebar-hover)] flex items-center justify-center text-[12px] font-semibold shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                                {u.name.charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-medium truncate">{u.name}</div>
+                                <div className="text-[12px] truncate" style={{ color: 'var(--text-tertiary)' }}>{u.email}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {u.role === 'admin' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-medium">
+                                <ShieldCheck size={12} /> Admin
+                              </span>
+                            ) : (
+                              <span className="text-[11px] px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 font-medium" style={{ color: 'var(--text-secondary)' }}>User</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            {u.approved ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400 font-medium">
+                                <CheckCircle size={12} /> Approved
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 font-medium">
+                                <Clock size={12} /> Pending
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="text-[12px]">
+                              {formatBytes(u.storage_used_bytes)} / {formatBytes(u.storage_limit_bytes)}
+                            </div>
+                            <div className="w-20 h-1.5 rounded-full bg-[var(--border-color)] mt-1 overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{ width: `${Math.min(storagePct, 100)}%`, background: storagePct > 90 ? '#ff3b30' : storagePct > 70 ? '#ff9500' : 'var(--primary)' }}
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>{timeAgo(u.last_login_at)}</td>
+                          <td className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>{new Date(u.created_at + 'Z').toLocaleDateString()}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1">
+                              {!u.approved && u.role !== 'admin' && (
+                                <button disabled={isDisabled} onClick={() => handleApprove(u.id)} className="p-1.5 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/20 transition-colors text-green-600" title="Approve">
+                                  <CheckCircle size={15} />
+                                </button>
+                              )}
+                              {u.approved && u.role !== 'admin' && (
+                                <button disabled={isDisabled} onClick={() => handleRevoke(u.id)} className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/20 transition-colors text-amber-600" title="Revoke">
+                                  <ShieldX size={15} />
+                                </button>
+                              )}
+                              <button onClick={() => openEdit(u)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} title="Edit user">
+                                <Settings size={15} />
+                              </button>
+                              {u.id !== user?.id && (
+                                <button disabled={isDisabled} onClick={() => handleDelete(u.id, u.email)} className="p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/20 transition-colors text-red-500" title="Delete">
+                                  <Trash2 size={15} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {(tab === 'pending' ? pendingUsers : filteredUsers).length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
+                          {tab === 'pending' ? 'No pending users.' : 'No users found.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* ═══ EDIT USER MODAL ═══ */}
+      {editUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'var(--modal-overlay)' }}>
+          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-6 space-y-4" style={{ boxShadow: '0 8px 32px rgba(0,0,0,.15)' }}>
+            <h2 className="text-[16px] font-semibold">Edit User</h2>
+            <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>{editUser.email}</p>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Name</label>
+              <input value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} />
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Role</label>
+              <select value={editRole} onChange={(e) => setEditRole(e.target.value as 'admin' | 'user')} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }}>
+                <option value="user">User</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Storage Limit (GB)</label>
+              <input type="number" step="0.1" min="0" value={editStorageLimit} onChange={(e) => setEditStorageLimit(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} />
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>New Password (leave blank to keep)</label>
+              <div className="relative">
+                <input type={showEditPw ? 'text' : 'password'} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)] pr-9" style={{ color: 'var(--text-primary)' }} placeholder="••••••••" />
+                <button type="button" onClick={() => setShowEditPw(!showEditPw)} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }}>
+                  {showEditPw ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditUser(null)} className="px-4 py-2 rounded-lg text-[13px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>Cancel</button>
+              <button type="button" onClick={handleEditSave} disabled={actionLoading === editUser.id} className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity disabled:opacity-50">
+                {actionLoading === editUser.id ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ CREATE USER MODAL ═══ */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'var(--modal-overlay)' }}>
+          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-6 space-y-4" style={{ boxShadow: '0 8px 32px rgba(0,0,0,.15)' }}>
+            <h2 className="text-[16px] font-semibold">Create User</h2>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Email *</label>
+              <input type="email" value={createEmail} onChange={(e) => setCreateEmail(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} placeholder="user@example.com" />
+            </div>
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Name</label>
+              <input value={createName} onChange={(e) => setCreateName(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} />
+            </div>
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Password *</label>
+              <input type="password" value={createPassword} onChange={(e) => setCreatePassword(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} placeholder="Min. 6 characters" />
+            </div>
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Role</label>
+              <select value={createRole} onChange={(e) => setCreateRole(e.target.value as 'admin' | 'user')} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }}>
+                <option value="user">User</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg text-[13px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>Cancel</button>
+              <button type="button" onClick={handleCreate} disabled={actionLoading === '__create__'} className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity disabled:opacity-50">
+                {actionLoading === '__create__' ? 'Creating...' : 'Create & Approve'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

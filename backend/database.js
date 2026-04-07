@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
+const bcrypt = require('bcryptjs');
 
 const dataDir = process.env.DATA_DIR ?? __dirname;
 const db = new Database(path.join(dataDir, 'taskmanager.db'));
@@ -65,6 +66,20 @@ db.exec(`
     updated_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (parent_id) REFERENCES docs(id) ON DELETE CASCADE,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('admin', 'user')),
+    approved INTEGER NOT NULL DEFAULT 0,
+    storage_used_bytes INTEGER NOT NULL DEFAULT 0,
+    storage_limit_bytes INTEGER NOT NULL DEFAULT 1073741824,
+    last_login_at TEXT,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
   );
 `);
 
@@ -226,6 +241,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_docs_parent_id   ON docs(parent_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_category_sort ON tasks(category_id, sort_order);
   CREATE INDEX IF NOT EXISTS idx_categories_parent_sort ON categories(parent_id, sort_order);
+  CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 `);
+
+// ── Seed admin account ──
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'tongnamtuanvu@gmail.com';
+const ADMIN_PASS = process.env.ADMIN_PASSWORD || '0Fjta2221@';
+const existingAdmin = db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(ADMIN_EMAIL);
+if (!existingAdmin) {
+  const hash = bcrypt.hashSync(ADMIN_PASS, 12);
+  db.prepare(
+    "INSERT INTO users (id, email, password_hash, name, role, approved) VALUES (?, ?, ?, ?, 'admin', 1)"
+  ).run(uuidv4(), ADMIN_EMAIL, hash, 'Admin');
+  console.log(`[boot] Admin account created: ${ADMIN_EMAIL}`);
+}
 
 module.exports = db;

@@ -15,10 +15,15 @@ import {
   Activity
 } from 'lucide-react';
 import { useTheme } from '@/lib/theme-context';
+import AuthGuard from '@/components/AuthGuard';
 
 type TabId = 'general' | 'notifications' | 'integrations' | 'advanced';
 
 export default function SettingsPage() {
+  return <AuthGuard><SettingsInner /></AuthGuard>;
+}
+
+function SettingsInner() {
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const { theme, setTheme } = useTheme();
 

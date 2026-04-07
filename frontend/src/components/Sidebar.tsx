@@ -23,6 +23,8 @@ import {
 import { Category, CategoryDropAction, CategoryTree } from '@/types';
 import { resolveParentForNewItem } from '@/lib/resolve-category-parent';
 import { useTheme } from '@/lib/theme-context';
+import { useAuth } from '@/lib/auth-context';
+import Link from 'next/link';
 
 interface SidebarProps {
   categories: Category[];
@@ -521,6 +523,7 @@ export default function Sidebar({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<SidebarDropHint>(null);
   const { resolvedTheme, toggle: toggleTheme } = useTheme();
+  const { user: authUser, logout } = useAuth();
 
   useEffect(() => {
     const clearDrag = () => {
@@ -895,6 +898,31 @@ export default function Sidebar({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* User account section */}
+      {!collapsed && authUser && (
+        <div className="border-t border-[var(--border-color)] p-2.5" style={{ background: 'var(--sidebar-bg)' }}>
+          <div className="flex items-center gap-2.5 px-1 mb-1.5">
+            <div className="w-7 h-7 rounded-full bg-[var(--primary)] flex items-center justify-center text-[11px] font-semibold text-white shrink-0">
+              {authUser.name.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{authUser.name}</div>
+              <div className="text-[10px] truncate" style={{ color: 'var(--text-tertiary)' }}>{authUser.email}</div>
+            </div>
+          </div>
+          <div className="flex gap-1">
+            {authUser.role === 'admin' && (
+              <Link href="/admin" className="flex-1 text-center rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--primary)' }}>
+                Admin
+              </Link>
+            )}
+            <button type="button" onClick={logout} className="flex-1 text-center rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+              Sign Out
+            </button>
+          </div>
         </div>
       )}
 

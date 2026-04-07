@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import AuthGuard from '@/components/AuthGuard';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
 import Toolbar from '@/components/Toolbar';
@@ -70,6 +71,14 @@ function getPersistedViewMode(): ViewMode {
 }
 
 export default function Home() {
+  return (
+    <AuthGuard>
+      <HomeInner />
+    </AuthGuard>
+  );
+}
+
+function HomeInner() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
