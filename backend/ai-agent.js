@@ -1026,22 +1026,32 @@ async function openaiChat(messages, tools) {
     temperature: 0.2,
   };
 
-  const res = await fetch(OPENAI_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 60000);
+  let res;
+  try {
+    res = await fetch(OPENAI_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: ac.signal,
+    });
+  } finally {
+    clearTimeout(t);
+  }
 
   if (!res.ok) {
-    const errText = await res.text();
-    let detail = errText;
+    let detail;
     try {
+      const errText = await res.text();
       const j = JSON.parse(errText);
       detail = j.error?.message || errText;
-    } catch (_) {}
+    } catch (_) {
+      detail = `status ${res.status}`;
+    }
     throw new Error(`OpenAI error ${res.status}: ${detail}`);
   }
   return res.json();

@@ -12,9 +12,7 @@ COPY . .
 # Leave NEXT_PUBLIC_API_URL empty so API calls use relative paths (/api/*)
 # which are handled by the Next.js rewrite proxy → backend container.
 ARG NEXT_PUBLIC_API_URL=""
-ARG NEXT_PUBLIC_API_TOKEN=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_TOKEN=$NEXT_PUBLIC_API_TOKEN
 
 # BACKEND_URL must be set at build time because Next.js rewrites() is evaluated
 # during `next build` and the destination is baked into the route manifest.
@@ -33,8 +31,8 @@ ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
-# BACKEND_URL is a server-side runtime var — used by next.config.ts rewrites.
-# Override in docker-compose if your backend service has a different name.
+# BACKEND_URL is baked at build time into the route manifest.
+# This line has no effect at runtime but documents the expected value.
 ENV BACKEND_URL=http://backend:4000
 
 # Copy standalone server bundle produced by `output: 'standalone'`

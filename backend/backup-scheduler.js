@@ -67,7 +67,7 @@ function startAutoBackup() {
   console.log(`[boot] Auto-backup scheduler started (interval: 24h, max retention: ${MAX_BACKUPS})`);
   setInterval(() => {
     console.log('[Backup] Running scheduled daily backup...');
-    runBackup().catch(() => {});
+    runBackup().catch((err) => console.error('[Backup] Scheduled backup failed:', err));
   }, BACKUP_INTERVAL_MS);
 }
 

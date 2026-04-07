@@ -2,26 +2,13 @@ export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4
 
 const API_BASE = `${API_ORIGIN}/api`;
 
-function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('mavernote_token');
-}
-
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    // Prefer JWT token from localStorage, fallback to env API token
-    const jwt = getAuthToken();
-    if (jwt) {
-      headers['Authorization'] = `Bearer ${jwt}`;
-    } else {
-      const token = process.env.NEXT_PUBLIC_API_TOKEN;
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
     const res = await fetch(`${API_BASE}${url}`, {
-      headers,
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include', // send httpOnly auth cookie automatically
       signal: controller.signal,
       ...options,
     });
@@ -33,12 +20,13 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
       } catch {
         /* ignore */
       }
-      // Auto-logout on 401 (expired/invalid token) — except for login/register calls
+      // Auto-redirect on 401 (expired/invalid cookie) — except for auth calls
       if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/auth/')) {
-        localStorage.removeItem('mavernote_token');
         window.location.href = '/login';
       }
-      throw new Error(detail || `API error: ${res.status}`);
+      const err = new Error(detail || `API error: ${res.status}`);
+      (err as Error & { httpStatus: number }).httpStatus = res.status;
+      throw err;
     }
     return res.json();
   } finally {
@@ -212,14 +200,16 @@ export const api = {
 
   auth: {
     login: (email: string, password: string) =>
-      fetchJSON<{ token: string; user: import('@/types').User }>('/auth/login', {
+      fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/login', {
         method: 'POST', body: JSON.stringify({ email, password }),
       }),
     register: (email: string, password: string, name?: string) =>
       fetchJSON<{ user: import('@/types').User; message: string }>('/auth/register', {
         method: 'POST', body: JSON.stringify({ email, password, name }),
       }),
-    me: () => fetchJSON<{ user: import('@/types').User }>('/auth/me'),
+    me: () => fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number | null }>('/auth/me'),
+    refresh: () => fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/refresh', { method: 'POST', body: '{}' }),
+    logout: () => fetchJSON<{ success: boolean }>('/auth/logout', { method: 'POST', body: '{}' }),
     updateProfile: (data: { name?: string; password?: string }) =>
       fetchJSON<{ user: import('@/types').User }>('/auth/profile', {
         method: 'PUT', body: JSON.stringify(data),

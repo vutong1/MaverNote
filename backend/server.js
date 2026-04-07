@@ -10,6 +10,15 @@ const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
 
+// Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
+if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
+  console.warn(
+    '[SECURITY WARNING] Neither JWT_SECRET nor AUTH_TOKEN env var is set.\n' +
+    '  Tokens are signed with the default fallback secret — anyone who reads the source can forge tokens.\n' +
+    '  Set JWT_SECRET to a random 32+ character string in your .env / docker-compose.'
+  );
+}
+
 const app = express();
 const PORT = 4000;
 
@@ -27,18 +36,29 @@ const corsOptions = {
     }
     return callback(new Error(`CORS blocked for origin: ${origin}`));
   },
+  credentials: true, // Required so browsers include / accept the httpOnly auth cookie
 };
 
 app.use(cors(corsOptions));
 app.options('/{*path}', cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 
+// Prevent crash on unexpected errors — Docker will restart if process exits
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught exception:', err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[WARN] Unhandled promise rejection:', reason);
+});
+
 // Optional bearer token authentication
 const AUTH_TOKEN = process.env.AUTH_TOKEN;
 function isPublicPath(path) {
   if (path.startsWith('/public/')) return true;   // share endpoints
-  if (path.startsWith('/auth/')) return true;      // login/register
+  if (path.startsWith('/auth/')) return true;      // login/register/logout
   if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
+  if (path === '/health') return true;             // Docker health check
   return false;
 }
 
@@ -66,10 +86,49 @@ if (AUTH_TOKEN) {
 app.use('/api/auth', authRouter);
 app.use('/api', authRouter); // admin routes at /api/admin/*
 
+// ── Health check (used by Docker HEALTHCHECK)
+app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+
 attachNotificationRoutes(app);
 console.log('[boot] /api/notifications/* and reminder settings routes attached');
 
 startAutoBackup();
+
+// ── Storage quota helpers ──────────────────────────────────────────────────
+function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+/**
+ * Check whether adding `estimatedBytes` would exceed the user's storage quota.
+ * Returns { allowed: true } for API-token users (no quota) and for users
+ * where storage_limit_bytes <= 0 (unlimited).
+ */
+function checkStorageQuota(userId, estimatedBytes) {
+  if (userId === '__api_token__') return { allowed: true };
+  const row = db.prepare(
+    'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = ?'
+  ).get(userId);
+  if (!row || row.storage_limit_bytes <= 0) return { allowed: true };
+  const after = row.storage_used_bytes + estimatedBytes;
+  if (after > row.storage_limit_bytes) {
+    return { allowed: false, current: row.storage_used_bytes, limit: row.storage_limit_bytes };
+  }
+  return { allowed: true };
+}
+
+function addStorage(userId, bytes) {
+  if (userId === '__api_token__' || !(bytes > 0)) return;
+  db.prepare('UPDATE users SET storage_used_bytes = storage_used_bytes + ? WHERE id = ?').run(bytes, userId);
+}
+
+function freeStorage(userId, bytes) {
+  if (userId === '__api_token__' || !(bytes > 0)) return;
+  db.prepare('UPDATE users SET storage_used_bytes = MAX(0, storage_used_bytes - ?) WHERE id = ?').run(bytes, userId);
+}
 
 // ── Categories ──
 
@@ -297,6 +356,15 @@ app.post('/api/tasks', (req, res) => {
     const autoStartTime = start_time || vietnamTimeStr();
     const overdueVal = overdue === 'Overdue' ? 'Overdue' : 'Normal';
 
+    // Estimate storage footprint of the new task and enforce per-user quota
+    const estimatedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
+    const quota = checkStorageQuota(req.user.id, estimatedBytes);
+    if (!quota.allowed) {
+      return res.status(413).json({
+        error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
+      });
+    }
+
     const insertTask = db.transaction(() => {
       const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks').get();
       const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks').get();
@@ -306,6 +374,7 @@ app.post('/api/tasks', (req, res) => {
       `).run(id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson);
     });
     insertTask();
+    addStorage(req.user.id, estimatedBytes);
 
     const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
     res.json(parseTaskRow(task));
@@ -374,10 +443,12 @@ app.put('/api/tasks/:id', (req, res) => {
 
 app.delete('/api/tasks/:id', (req, res) => {
   try {
-    const existing = db.prepare('SELECT id FROM tasks WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
+    const taskBytes = Buffer.byteLength(JSON.stringify(existing), 'utf8');
     db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?').run(req.params.id);
     db.prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
+    freeStorage(req.user.id, taskBytes);
     res.json({ success: true });
   } catch (err) {
     console.error('DELETE /api/tasks/:id error:', err);
@@ -505,12 +576,20 @@ app.post('/api/docs', (req, res) => {
       if (!catExists) return res.status(400).json({ error: 'Category not found' });
     }
     const id = uuidv4();
+    const estimatedDocBytes = Buffer.byteLength((title || 'Untitled') + (content || ''), 'utf8') + 200;
+    const docQuota = checkStorageQuota(req.user.id, estimatedDocBytes);
+    if (!docQuota.allowed) {
+      return res.status(413).json({
+        error: `Storage quota exceeded (${formatBytes(docQuota.current)} used of ${formatBytes(docQuota.limit)}). Delete some content or ask an admin to increase your limit.`,
+      });
+    }
     const insertDoc = db.transaction(() => {
       const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS ?').get(parent_id || null);
       db.prepare('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
         .run(id, title || 'Untitled', content || '', parent_id || null, category_id || null, maxOrder.next);
     });
     insertDoc();
+    addStorage(req.user.id, estimatedDocBytes);
     res.json(db.prepare('SELECT * FROM docs WHERE id = ?').get(id));
   } catch (err) {
     console.error('POST /api/docs error:', err);
@@ -520,7 +599,7 @@ app.post('/api/docs', (req, res) => {
 
 app.put('/api/docs/:id', (req, res) => {
   try {
-    const existing = db.prepare('SELECT id FROM docs WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT id, content FROM docs WHERE id = ?').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Document not found' });
 
     if (req.body.title !== undefined && String(req.body.title).length > 500) {
@@ -552,9 +631,27 @@ app.put('/api/docs/:id', (req, res) => {
     }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
 
+    // If content is growing, enforce storage quota for the delta
+    let contentDeltaBytes = 0;
+    if (req.body.content !== undefined) {
+      const oldBytes = Buffer.byteLength(existing.content || '', 'utf8');
+      const newBytes = Buffer.byteLength(req.body.content || '', 'utf8');
+      contentDeltaBytes = newBytes - oldBytes;
+      if (contentDeltaBytes > 0) {
+        const quota = checkStorageQuota(req.user.id, contentDeltaBytes);
+        if (!quota.allowed) {
+          return res.status(413).json({
+            error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
+          });
+        }
+      }
+    }
+
     updates.push("updated_at = datetime('now')");
     params.push(req.params.id);
     db.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    if (contentDeltaBytes > 0) addStorage(req.user.id, contentDeltaBytes);
+    else if (contentDeltaBytes < 0) freeStorage(req.user.id, -contentDeltaBytes);
     res.json(db.prepare('SELECT * FROM docs WHERE id = ?').get(req.params.id));
   } catch (err) {
     console.error('PUT /api/docs/:id error:', err);
@@ -575,14 +672,20 @@ app.delete('/api/docs/:id', (req, res) => {
       )
       SELECT id FROM tree
     `).all(req.params.id).map(r => r.id);
+    // Compute total size of all docs being deleted so we can free storage
+    const ph = allDocIds.map(() => '?').join(',');
+    const docsToDelete = db.prepare(`SELECT title, content FROM docs WHERE id IN (${ph})`).all(...allDocIds);
+    const totalBytes = docsToDelete.reduce(
+      (sum, d) => sum + Buffer.byteLength((d.title || '') + (d.content || ''), 'utf8') + 200, 0
+    );
     const deleteDoc = db.transaction(() => {
-      const ph = allDocIds.map(() => '?').join(',');
       // Delete associated shares
       db.prepare(`DELETE FROM shares WHERE doc_id IN (${ph})`).run(...allDocIds);
       // Delete all docs in the subtree
       db.prepare(`DELETE FROM docs WHERE id IN (${ph})`).run(...allDocIds);
     });
     deleteDoc();
+    freeStorage(req.user.id, totalBytes);
     res.json({ success: true });
   } catch (err) {
     console.error('DELETE /api/docs/:id error:', err);
@@ -745,7 +848,7 @@ app.get('/api/public/share/:id', (req, res) => {
 
 // ── System Backup ──
 
-app.get('/api/system/backup/download', async (req, res) => {
+app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
   try {
     // Require BACKUP_TOKEN env var for download auth
     const backupToken = process.env.BACKUP_TOKEN;
@@ -830,23 +933,31 @@ Rules:
 - IMPORTANT: All dates must strictly be in the year 2026 unless explicitly stated otherwise.
 - IMPORTANT: Always respect the language in the user's prompt. Do not attempt to translate the title/notes.`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.1,
-        max_tokens: 300,
-        response_format: { type: 'json_object' },
-      }),
-    });
+    const ac = new AbortController();
+    const timeoutId = setTimeout(() => ac.abort(), 30000);
+    let response;
+    try {
+      response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.1,
+          max_tokens: 300,
+          response_format: { type: 'json_object' },
+        }),
+        signal: ac.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const err = await response.text();
