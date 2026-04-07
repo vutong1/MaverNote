@@ -33,6 +33,11 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
       } catch {
         /* ignore */
       }
+      // Auto-logout on 401 (expired/invalid token) — except for login/register calls
+      if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/auth/')) {
+        localStorage.removeItem('mavernote_token');
+        window.location.href = '/login';
+      }
       throw new Error(detail || `API error: ${res.status}`);
     }
     return res.json();

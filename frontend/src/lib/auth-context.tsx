@@ -49,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     localStorage.removeItem('mavernote_token');
     setUser(null);
+    window.location.href = '/login';
   }, []);
 
   return (

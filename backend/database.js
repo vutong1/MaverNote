@@ -256,15 +256,19 @@ try {
 }
 
 // ── Seed admin account ──
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '75976558+VuTong869@users.noreply.github.com';
-const ADMIN_PASS = process.env.ADMIN_PASSWORD || 'REDACTED@';
-const existingAdmin = db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(ADMIN_EMAIL);
-if (!existingAdmin) {
-  const hash = bcrypt.hashSync(ADMIN_PASS, 12);
-  db.prepare(
-    "INSERT INTO users (id, email, password_hash, name, role, approved) VALUES (?, ?, ?, ?, 'admin', 1)"
-  ).run(uuidv4(), ADMIN_EMAIL, hash, 'Admin');
-  console.log(`[boot] Admin account created: ${ADMIN_EMAIL}`);
+try {
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '75976558+VuTong869@users.noreply.github.com';
+  const ADMIN_PASS = process.env.ADMIN_PASSWORD || 'REDACTED@';
+  const existingAdmin = db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(ADMIN_EMAIL);
+  if (!existingAdmin) {
+    const hash = bcrypt.hashSync(ADMIN_PASS, 12);
+    db.prepare(
+      "INSERT INTO users (id, email, password_hash, name, role, approved) VALUES (?, ?, ?, ?, 'admin', 1)"
+    ).run(uuidv4(), ADMIN_EMAIL, hash, 'Admin');
+    console.log(`[boot] Admin account created: ${ADMIN_EMAIL}`);
+  }
+} catch (seedErr) {
+  console.error('[boot] Admin seed error (users table may not exist yet):', seedErr.message);
 }
 
 module.exports = db;
