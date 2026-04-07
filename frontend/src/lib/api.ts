@@ -2,13 +2,24 @@ export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4
 
 const API_BASE = `${API_ORIGIN}/api`;
 
+function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem('mavernote_token');
+}
+
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const token = process.env.NEXT_PUBLIC_API_TOKEN;
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    // Prefer JWT token from localStorage, fallback to env API token
+    const jwt = getAuthToken();
+    if (jwt) {
+      headers['Authorization'] = `Bearer ${jwt}`;
+    } else {
+      const token = process.env.NEXT_PUBLIC_API_TOKEN;
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
     const res = await fetch(`${API_BASE}${url}`, {
       headers,
       signal: controller.signal,
@@ -192,5 +203,37 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ prompt, categories }),
       }),
+  },
+
+  auth: {
+    login: (email: string, password: string) =>
+      fetchJSON<{ token: string; user: import('@/types').User }>('/auth/login', {
+        method: 'POST', body: JSON.stringify({ email, password }),
+      }),
+    register: (email: string, password: string, name?: string) =>
+      fetchJSON<{ user: import('@/types').User; message: string }>('/auth/register', {
+        method: 'POST', body: JSON.stringify({ email, password, name }),
+      }),
+    me: () => fetchJSON<{ user: import('@/types').User }>('/auth/me'),
+    updateProfile: (data: { name?: string; password?: string }) =>
+      fetchJSON<{ user: import('@/types').User }>('/auth/profile', {
+        method: 'PUT', body: JSON.stringify(data),
+      }),
+  },
+
+  admin: {
+    users: () => fetchJSON<import('@/types').User[]>('/admin/users'),
+    getUser: (id: string) => fetchJSON<import('@/types').User>(`/admin/users/${id}`),
+    updateUser: (id: string, data: Partial<import('@/types').User> & { password?: string }) =>
+      fetchJSON<import('@/types').User>(`/admin/users/${id}`, {
+        method: 'PUT', body: JSON.stringify(data),
+      }),
+    deleteUser: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/admin/users/${id}`, { method: 'DELETE' }),
+    approveUser: (id: string) =>
+      fetchJSON<import('@/types').User>(`/admin/users/${id}/approve`, { method: 'POST', body: '{}' }),
+    revokeUser: (id: string) =>
+      fetchJSON<import('@/types').User>(`/admin/users/${id}/revoke`, { method: 'POST', body: '{}' }),
+    stats: () => fetchJSON<import('@/types').AdminStats>('/admin/stats'),
   },
 };

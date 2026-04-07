@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { api, API_ORIGIN } from '@/lib/api';
+import AuthGuard from '@/components/AuthGuard';
 
 function formatFireTime(ms: number) {
   try {
@@ -34,6 +35,10 @@ function formatFireTime(ms: number) {
 }
 
 export default function NotificationsAdminPage() {
+  return <AuthGuard><NotificationsInner /></AuthGuard>;
+}
+
+function NotificationsInner() {
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof api.notifications.overview>> | null>(null);
   const [log, setLog] = useState<Awaited<ReturnType<typeof api.notifications.deliveryLog>> | null>(null);
   const [tasks, setTasks] = useState<Awaited<ReturnType<typeof api.notifications.reminderTasks>> | null>(null);

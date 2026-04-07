@@ -25,6 +25,7 @@ import {
   Cell,
 } from 'recharts';
 import { api } from '@/lib/api';
+import AuthGuard from '@/components/AuthGuard';
 import { chartFillByIndex } from '@/lib/chart-palette';
 import type { Category, Task } from '@/types';
 import {
@@ -120,6 +121,10 @@ function SectionCard({
 const STATUS_ORDER: TaskStatus[] = ['Todo', 'In process', 'Stalled', 'Completed'];
 
 export default function DashboardPage() {
+  return <AuthGuard><DashboardInner /></AuthGuard>;
+}
+
+function DashboardInner() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [stats, setStats] = useState<{

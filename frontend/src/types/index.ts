@@ -134,3 +134,35 @@ export interface DocBreadcrumb {
   id: string;
   title: string;
 }
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'user';
+  approved: number;
+  storage_used_bytes: number;
+  storage_limit_bytes: number;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminStats {
+  totalUsers: number;
+  approvedUsers: number;
+  pendingUsers: number;
+  adminCount: number;
+  totalTasks: number;
+  totalDocs: number;
+  totalCategories: number;
+  totalShares: number;
+  totalStorageUsed: number;
+  recentLogins: Array<{
+    id: string;
+    email: string;
+    name: string;
+    role: string;
+    last_login_at: string;
+  }>;
+}

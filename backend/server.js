@@ -8,6 +8,7 @@ const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup } = require('./backup-scheduler');
+const { authRouter, requireAuth, requireAdmin } = require('./auth');
 
 const app = express();
 const PORT = 4000;
@@ -38,14 +39,29 @@ if (AUTH_TOKEN) {
   app.use('/api', (req, res, next) => {
     // Public share endpoints don't require auth
     if (req.path.startsWith('/public/')) return next();
+    // Auth endpoints (login/register) are open
+    if (req.path.startsWith('/auth/')) return next();
     const auth = req.headers.authorization;
     if (!auth || auth !== `Bearer ${AUTH_TOKEN}`) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      // Try JWT validation instead of failing immediately
+      return requireAuth(req, res, next);
     }
     next();
   });
-  console.log('[boot] Bearer token authentication enabled');
+  console.log('[boot] Bearer token authentication enabled (JWT + API token)');
+} else {
+  // No AUTH_TOKEN — still require JWT for protected routes
+  app.use('/api', (req, res, next) => {
+    if (req.path.startsWith('/public/')) return next();
+    if (req.path.startsWith('/auth/')) return next();
+    return requireAuth(req, res, next);
+  });
+  console.log('[boot] JWT authentication enabled');
 }
+
+// Mount auth routes (login, register, me, profile, admin)
+app.use('/api/auth', authRouter);
+app.use('/api', authRouter); // admin routes at /api/admin/*
 
 attachNotificationRoutes(app);
 console.log('[boot] /api/notifications/* and reminder settings routes attached');
