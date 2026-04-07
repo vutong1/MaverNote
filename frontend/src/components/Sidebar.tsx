@@ -715,7 +715,7 @@ export default function Sidebar({
               <Hash size={16} className="text-white" strokeWidth={2.5} />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Maver Note</div>
+              <div className="text-[14px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>MaverNote</div>
               <div className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>All-in-one · 2026</div>
             </div>
             <button

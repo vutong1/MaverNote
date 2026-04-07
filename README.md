@@ -1,6 +1,6 @@
-# Task Manager - Management All-in-one 2026
+# MaverNote
 
-A comprehensive task management application built with **Next.js** (frontend) and **Node.js/Express** (backend) with SQLite database.
+A comprehensive AI-powered task management application built with **Next.js** (frontend) and **Node.js/Express** (backend) with SQLite database.
 
 ## Features
 
@@ -65,7 +65,7 @@ npm run dev
 ## Project Structure
 
 ```
-AIMaver/
+MaverNote/
 ├── backend/
 │   ├── server.js          # Express API server
 │   ├── database.js        # SQLite database setup & seed data

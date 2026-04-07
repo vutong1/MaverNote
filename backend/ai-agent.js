@@ -977,7 +977,7 @@ function buildSystemPrompt(context) {
   const now = new Date();
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
   
-  return `You are an autonomous assistant for the Maver Note task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. The current year is ${vnYear}.
+  return `You are an autonomous assistant for the MaverNote task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. The current year is ${vnYear}.
 
 Rules:
 - Execute the user's intent with tools; prefer tools over guessing.

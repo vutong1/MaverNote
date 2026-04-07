@@ -26,6 +26,8 @@ services:
         NEXT_PUBLIC_API_URL: ""
         # Pass the same token the backend requires (baked into JS bundle).
         NEXT_PUBLIC_API_TOKEN: ${AUTH_TOKEN:-}
+        # BACKEND_URL is baked into the route manifest at build time.
+        BACKEND_URL: http://backend:4000
     restart: unless-stopped
     ports:
       - "3001:3000"          # host:container — đổi 3001 nếu vẫn bị chiếm

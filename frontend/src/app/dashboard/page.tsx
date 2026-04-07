@@ -416,7 +416,7 @@ export default function DashboardPage() {
 
         <SectionCard
           title="Status mix"
-          description={`Four statuses in Maver Note today. Stall rate (stalled ÷ active): ${metrics.stallRatePct}%${
+          description={`Four statuses in MaverNote today. Stall rate (stalled ÷ active): ${metrics.stallRatePct}%${
             metrics.stallRatePct > 15 ? ' — above 15% guidance' : ''
           }.`}
         >
