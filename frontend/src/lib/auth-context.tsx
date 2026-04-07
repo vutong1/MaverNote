@@ -70,6 +70,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [silentRefresh]);
 
   useEffect(() => {
+    // Skip the session check on public auth pages — avoids a guaranteed
+    // 401 console error when the user hasn't logged in yet.
+    if (typeof window !== 'undefined' &&
+        (window.location.pathname === '/login' || window.location.pathname === '/register')) {
+      setLoading(false);
+      return;
+    }
     refresh();
     return () => { cancelRefreshTimer.current(); };
   }, [refresh]);
