@@ -11,12 +11,11 @@ import KanbanView from '@/components/KanbanView';
 import AddTaskModal from '@/components/AddTaskModal';
 import SmartGroupedProjectView from '@/components/SmartGroupedProjectView';
 import TodayFocusView from '@/components/TodayFocusView';
-import QuickCaptureBar from '@/components/QuickCaptureBar';
+import QuickCaptureBar, { buildAiColumnHints, buildAiColumnsSummary } from '@/components/QuickCaptureBar';
 import DocumentView from '@/components/DocumentView';
 import FolderView from '@/components/FolderView';
 import TaskDetailModal from '@/components/TaskDetailModal';
 import ShareModal from '@/components/ShareModal';
-import AiChatWidget, { buildAiColumnHints, buildAiColumnsSummary } from '@/components/AiChatWidget';
 import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
@@ -877,7 +876,10 @@ function HomeInner() {
         categoryName={selectedCatName}
       />
 
-      <AiChatWidget
+      <QuickCaptureBar
+        onSubmit={handleQuickCapture}
+        categories={categories}
+        disabled={!showTaskViews || (viewMode !== 'project' && viewMode !== 'today')}
         context={{
           selectedCategoryId: selectedCategory,
           selectedCategoryName: selectedCatName,
@@ -893,10 +895,6 @@ function HomeInner() {
         }}
         onAfterAgentAction={loadData}
       />
-
-      {showTaskViews && (viewMode === 'project' || viewMode === 'today') && (
-        <QuickCaptureBar onSubmit={handleQuickCapture} categories={categories} />
-      )}
     </div>
   );
 }
