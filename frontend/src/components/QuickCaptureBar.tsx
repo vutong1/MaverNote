@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Plus, Zap, Sparkles, Loader2, MessageSquarePlus, X, Send, RotateCcw } from 'lucide-react';
+import { Plus, Zap, Sparkles, Loader2, MessageSquarePlus, Send, RotateCcw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useTheme } from '@/lib/theme-context';
 import type { Category, ColumnConfig, FilterConfig, SortConfig, Task, ViewMode } from '@/types';
 
 // ---------------------------------------------------------------------------
-// Types (moved here so AiChatWidget.tsx can be removed without breaking imports)
+// Types
 // ---------------------------------------------------------------------------
 export type AiChatContext = {
   selectedCategoryId: string | null;
@@ -25,7 +25,6 @@ export type AiChatContext = {
   columnHints: Array<{ label: string; fieldKey: string }>;
 };
 
-// Helper utilities (formerly in AiChatWidget.tsx)
 export function buildAiColumnHints(columns: ColumnConfig[]): Array<{ label: string; fieldKey: string }> {
   return columns
     .filter((c) => c.isCustom && c.key.startsWith('custom:'))
@@ -93,7 +92,6 @@ export default function QuickCaptureBar({
   const { resolvedTheme } = useTheme();
   const accent = resolvedTheme === 'dark' ? ACCENT_DARK : ACCENT_LIGHT;
 
-  // Capture state
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
@@ -101,7 +99,6 @@ export default function QuickCaptureBar({
   const [isParsing, setIsParsing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Chat state
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
@@ -109,13 +106,13 @@ export default function QuickCaptureBar({
   const [sessionId, setSessionId] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // AI-mode detection (capture only)
+  // AI-mode detection when panel is closed
   useEffect(() => {
     if (chatOpen) return;
     setIsAiMode(value.trim().length > 5 && looksLikeAiPrompt(value));
   }, [value, chatOpen]);
 
-  // Auto-scroll chat to bottom
+  // Auto-scroll chat
   useEffect(() => {
     if (!chatOpen) return;
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
@@ -126,12 +123,11 @@ export default function QuickCaptureBar({
     el.style.height = Math.min(el.scrollHeight, isChatOpen ? 100 : 240) + 'px';
   }, []);
 
-  // Re-resize when chat mode toggles
   useEffect(() => {
     if (textareaRef.current) resizeTextarea(textareaRef.current, chatOpen);
   }, [chatOpen, resizeTextarea]);
 
-  // Capture commit
+  // Quick-add a task (used as a secondary action from chat panel too)
   const commit = useCallback(async () => {
     const t = value.trim();
     if (!t || disabled || busy) return;
@@ -197,7 +193,6 @@ export default function QuickCaptureBar({
     setValue('');
     if (textareaRef.current) textareaRef.current.style.height = '36px';
     setChatLoading(true);
-    // Placeholder for streaming tokens
     setMessages((prev) => [...prev, { role: 'assistant' as const, content: '' }]);
     let accumulated = '';
     try {
@@ -254,12 +249,14 @@ export default function QuickCaptureBar({
     }
   }, []);
 
+  // Left icon is now the unified toggle — clicking it opens/closes the panel
   const toggleChat = useCallback(() => {
+    if (!context) return;
     setChatOpen((v) => {
       if (!v) setTimeout(() => textareaRef.current?.focus(), 50);
       return !v;
     });
-  }, []);
+  }, [context]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -273,6 +270,7 @@ export default function QuickCaptureBar({
     }
   };
 
+  // Icon & colour logic
   const iconColor = justAdded
     ? 'var(--success)'
     : chatOpen
@@ -298,9 +296,21 @@ export default function QuickCaptureBar({
           ? 'var(--primary)'
           : 'var(--border-color)';
 
+  // Action button label / icon
+  const actionLabel = chatOpen
+    ? (chatLoading ? '…' : <Send size={14} strokeWidth={2.5} />)
+    : isParsing ? '…' : busy ? '…' : isAiMode ? 'AI Add' : 'Add';
+
+  const actionDisabled = chatOpen
+    ? chatLoading || isStreaming || !value.trim()
+    : disabled || busy || !value.trim();
+
+  const actionBg = chatOpen ? accent : isAiMode ? 'var(--purple)' : accent;
+
   return (
     <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-[140] flex flex-col items-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 gap-1.5">
-      {/* AI hint label (capture mode only) */}
+
+      {/* AI hint pill (capture mode, panel closed) */}
       {isAiMode && !chatOpen && !justAdded && (
         <div
           className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
@@ -315,12 +325,12 @@ export default function QuickCaptureBar({
         </div>
       )}
 
-      {/* Compact chat panel — slides up attached to the bar */}
+      {/* Chat panel */}
       {chatOpen && (
         <div
           className="pointer-events-auto w-full max-w-lg rounded-[18px] border flex flex-col overflow-hidden animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
           style={{
-            height: 'min(280px, calc(100vh - 12rem))',
+            height: 'min(300px, calc(100vh - 12rem))',
             background: 'var(--surface-elevated)',
             borderColor: `color-mix(in srgb, ${accent} 40%, var(--border-color))`,
             boxShadow: `0 -4px 24px var(--shadow-color), 0 0 0 1px color-mix(in srgb, ${accent} 15%, transparent)`,
@@ -332,33 +342,44 @@ export default function QuickCaptureBar({
             style={{ borderColor: 'var(--border-color)', background: 'color-mix(in srgb, var(--card-bg) 90%, transparent)' }}
           >
             <div className="flex items-center gap-2">
-              <div
-                className="flex h-5 w-5 items-center justify-center rounded-full"
-                style={{ background: accent }}
-              >
+              <div className="flex h-5 w-5 items-center justify-center rounded-full" style={{ background: accent }}>
                 <MessageSquarePlus size={11} strokeWidth={2.5} style={{ color: '#fff' }} />
               </div>
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>Assistant</span>
-              <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>· {MAX_SESSION_MESSAGES} msgs</span>
+              <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>· {messages.filter(m => m.role === 'user').length}/{MAX_SESSION_MESSAGES}</span>
             </div>
-            <button
-              type="button"
-              onClick={newSession}
-              className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-opacity hover:opacity-70"
-              style={{ background: 'var(--sidebar-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}
-              title="New session"
-            >
-              <RotateCcw size={9} strokeWidth={2.5} />
-              New
-            </button>
+            <div className="flex items-center gap-1.5">
+              {/* Quick-add shortcut inside panel */}
+              {value.trim() && !chatLoading && !isStreaming && (
+                <button
+                  type="button"
+                  onClick={() => void commit()}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-opacity hover:opacity-70"
+                  style={{ background: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)' }}
+                  title="Add as task (bypass AI chat)"
+                >
+                  <Plus size={9} strokeWidth={2.5} />
+                  Add Task
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={newSession}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-opacity hover:opacity-70"
+                style={{ background: 'var(--sidebar-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}
+                title="New session"
+              >
+                <RotateCcw size={9} strokeWidth={2.5} />
+                New
+              </button>
+            </div>
           </div>
 
           {/* Messages */}
           <div ref={listRef} className="ai-chat-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
             {messages.length === 0 && (
               <p className="text-[11.5px] leading-relaxed px-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Hỏi về tasks, danh mục, tài liệu… hoặc yêu cầu tạo / cập nhật dữ liệu.
-                Hỗ trợ <strong style={{ color: 'var(--text-primary)' }}>Markdown</strong>.
+                Hỏi về tasks, danh mục, tài liệu… hoặc yêu cầu AI <strong style={{ color: 'var(--text-primary)' }}>tạo / cập nhật</strong> dữ liệu. Hỗ trợ <strong style={{ color: 'var(--text-primary)' }}>Markdown</strong>.
               </p>
             )}
             {messages.map((m, i) => (
@@ -395,7 +416,7 @@ export default function QuickCaptureBar({
         </div>
       )}
 
-      {/* Main bar */}
+      {/* ── Unified bar ── */}
       <div
         className={`pointer-events-auto flex w-full max-w-lg items-end gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-lg backdrop-blur-xl transition-all ${
           justAdded ? 'quick-capture-success' : ''
@@ -406,10 +427,16 @@ export default function QuickCaptureBar({
           borderColor: barBorderColor,
         }}
       >
-        {/* Left icon */}
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all"
+        {/* Left icon — clicking toggles the AI panel (when context available) */}
+        <button
+          type="button"
+          onClick={toggleChat}
+          disabled={!context}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all hover:opacity-80 disabled:cursor-default disabled:hover:opacity-100"
           style={{ background: iconBg, color: iconColor }}
+          title={context ? (chatOpen ? 'Close AI chat' : 'Open AI chat') : undefined}
+          aria-label={context ? (chatOpen ? 'Close AI chat' : 'Open AI chat') : undefined}
+          aria-pressed={chatOpen}
         >
           {isParsing ? (
             <Loader2 size={18} strokeWidth={2} className="animate-spin" />
@@ -422,7 +449,7 @@ export default function QuickCaptureBar({
           ) : (
             <Plus size={18} strokeWidth={2} aria-hidden />
           )}
-        </div>
+        </button>
 
         {/* Textarea */}
         <textarea
@@ -434,13 +461,17 @@ export default function QuickCaptureBar({
           }}
           onKeyDown={onKeyDown}
           disabled={(disabled || busy) && !chatOpen}
-          placeholder={chatOpen ? 'Nhắn tin với Assistant…' : "Capture a thought… hoặc 'Tạo task tên X có độ ưu tiên cao'"}
+          placeholder={
+            chatOpen
+              ? 'Nhắn tin, hoặc giao nhiệm vụ cho AI…'
+              : "Thêm task nhanh, hoặc nhấn icon AI để chat…"
+          }
           className="min-w-0 flex-1 bg-transparent text-[13px] font-medium outline-none placeholder:font-normal placeholder:opacity-50 resize-none py-1.5 overflow-y-hidden"
           style={{ color: 'var(--text-primary)' }}
           aria-label={chatOpen ? 'Chat with AI assistant' : 'Quick add task'}
         />
 
-        {/* Badge / hint (capture mode only) */}
+        {/* Hint badge (capture mode only) */}
         {!chatOpen && (
           isAiMode ? (
             <span
@@ -464,37 +495,18 @@ export default function QuickCaptureBar({
           )
         )}
 
-        {/* Chat toggle */}
-        {context && (
-          <button
-            type="button"
-            onClick={toggleChat}
-            className="shrink-0 flex h-8 w-8 items-center justify-center rounded-xl transition-all hover:opacity-80"
-            style={{
-              background: chatOpen ? accent : 'var(--sidebar-hover)',
-              color: chatOpen ? '#fff' : 'var(--text-secondary)',
-              border: chatOpen ? 'none' : '1px solid var(--border-color)',
-            }}
-            title={chatOpen ? 'Close chat' : 'Open AI chat'}
-            aria-label={chatOpen ? 'Close AI chat' : 'Open AI chat'}
-          >
-            {chatOpen ? <X size={15} strokeWidth={2.5} /> : <MessageSquarePlus size={15} strokeWidth={2} />}
-          </button>
-        )}
-
-        {/* Add / Send button */}
+        {/* Unified action button */}
         <button
           type="button"
           onClick={() => chatOpen ? void sendChat() : void commit()}
-          disabled={chatOpen ? chatLoading || isStreaming || !value.trim() : disabled || busy || !value.trim()}
+          disabled={actionDisabled}
           className="shrink-0 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all disabled:opacity-30 hover:shadow-md active:scale-95"
-          style={{ background: isAiMode && !chatOpen ? 'var(--purple)' : accent, color: '#fff' }}
+          style={{ background: actionBg, color: '#fff' }}
         >
-          {chatOpen
-            ? (chatLoading ? '…' : <Send size={14} strokeWidth={2.5} />)
-            : isParsing ? '…' : busy ? '...' : isAiMode ? 'AI Add' : 'Add'}
+          {actionLabel}
         </button>
       </div>
     </div>
   );
 }
+
