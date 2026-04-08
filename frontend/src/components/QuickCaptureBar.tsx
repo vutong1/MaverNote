@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Plus, Zap, Loader2, MessageSquarePlus, Send, RotateCcw } from 'lucide-react';
+import { Plus, Zap, Loader2, MessageSquarePlus, Send, RotateCcw, ChevronDown } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useTheme } from '@/lib/theme-context';
 import type { Category, ColumnConfig, FilterConfig, SortConfig, Task, ViewMode } from '@/types';
@@ -103,6 +103,7 @@ export default function QuickCaptureBar({
   const [chatLoading, setChatLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [sessionId, setSessionId] = useState(0);
+  const [barVisible, setBarVisible] = useState(true);
   const listRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll chat
@@ -257,6 +258,28 @@ export default function QuickCaptureBar({
     }
   };
 
+  if (!barVisible) {
+    return (
+      <div className="pointer-events-none fixed bottom-0 right-0 z-[140] p-4">
+        <button
+          type="button"
+          onClick={() => setBarVisible(true)}
+          className="pointer-events-auto flex items-center gap-2 rounded-full border px-4 py-2.5 backdrop-blur-xl transition-all hover:scale-105 active:scale-95"
+          style={{
+            background: 'var(--surface-elevated)',
+            borderColor: accent,
+            color: accent,
+            boxShadow: '0 4px 20px var(--shadow-color)',
+          }}
+          title="Open AI assistant"
+        >
+          <MessageSquarePlus size={16} strokeWidth={2} />
+          <span className="text-[12px] font-semibold">AI</span>
+        </button>
+      </div>
+    );
+  }
+
   const barBorderColor = chatOpen
     ? accent
     : justAdded
@@ -289,7 +312,7 @@ export default function QuickCaptureBar({
                 <MessageSquarePlus size={11} strokeWidth={2.5} style={{ color: '#fff' }} />
               </div>
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>Assistant</span>
-              <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>Â· {messages.filter(m => m.role === 'user').length}/{MAX_SESSION_MESSAGES}</span>
+              <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>· {messages.filter(m => m.role === 'user').length}/{MAX_SESSION_MESSAGES}</span>
             </div>
             <div className="flex items-center gap-1.5">
               {/* Quick-add shortcut inside panel */}
@@ -322,7 +345,7 @@ export default function QuickCaptureBar({
           <div ref={listRef} className="ai-chat-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
             {messages.length === 0 && (
               <p className="text-[11.5px] leading-relaxed px-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Há»i vá» tasks, danh má»¥c, tÃ i liá»‡uâ€¦ hoáº·c yÃªu cáº§u AI <strong style={{ color: 'var(--text-primary)' }}>táº¡o / cáº­p nháº­t</strong> dá»¯ liá»‡u. Há»— trá»£ <strong style={{ color: 'var(--text-primary)' }}>Markdown</strong>.
+                Ask about tasks, categories, documents… or ask AI to <strong style={{ color: 'var(--text-primary)' }}>create / update</strong> data. <strong style={{ color: 'var(--text-primary)' }}>Markdown</strong> supported.
               </p>
             )}
             {messages.map((m, i) => (
@@ -405,8 +428,8 @@ export default function QuickCaptureBar({
           disabled={(disabled || busy) && !chatOpen}
           placeholder={
             chatOpen
-              ? 'Nháº¯n tin, hoáº·c giao nhiá»‡m vá»¥ cho AIâ€¦'
-              : 'Nháº­p prompt rá»“i Enter Ä‘á»ƒ chat vá»›i AIâ€¦'
+              ? 'Message or assign a task to AI…'
+              : 'Type a prompt and press Enter to chat with AI…'
           }
           className="min-w-0 flex-1 bg-transparent text-[13px] font-medium outline-none placeholder:font-normal placeholder:opacity-50 resize-none py-1.5 overflow-y-hidden"
           style={{ color: 'var(--text-primary)' }}
@@ -421,7 +444,18 @@ export default function QuickCaptureBar({
           className="shrink-0 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all disabled:opacity-30 hover:shadow-md active:scale-95"
           style={{ background: accent, color: '#fff' }}
         >
-          {chatLoading || isParsing ? 'â€¦' : <Send size={14} strokeWidth={2.5} />}
+          {chatLoading || isParsing ? '…' : <Send size={14} strokeWidth={2.5} />}
+        </button>
+
+        {/* Hide button */}
+        <button
+          type="button"
+          onClick={() => { setBarVisible(false); setChatOpen(false); }}
+          className="shrink-0 p-1.5 rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
+          style={{ color: 'var(--text-tertiary)' }}
+          title="Hide bar"
+        >
+          <ChevronDown size={15} strokeWidth={2} />
         </button>
       </div>
     </div>
