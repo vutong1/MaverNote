@@ -48,29 +48,29 @@ interface UrgencyConfig {
 const URGENCY: Record<UrgencyLevel, UrgencyConfig> = {
   overdue: {
     label: 'Overdue',
-    color: 'var(--error)',
-    bg: 'color-mix(in srgb, var(--error) 10%, var(--bg-secondary))',
-    border: 'color-mix(in srgb, var(--error) 30%, transparent)',
+    color: 'var(--danger)',
+    bg: 'color-mix(in srgb, var(--danger) 10%, var(--sidebar-bg))',
+    border: 'color-mix(in srgb, var(--danger) 30%, transparent)',
     pulse: true,
   },
   danger: {
     label: 'Critical',
-    color: 'var(--error)',
-    bg: 'color-mix(in srgb, var(--error) 7%, var(--bg-secondary))',
-    border: 'color-mix(in srgb, var(--error) 22%, transparent)',
+    color: 'var(--danger)',
+    bg: 'color-mix(in srgb, var(--danger) 7%, var(--sidebar-bg))',
+    border: 'color-mix(in srgb, var(--danger) 22%, transparent)',
     pulse: true,
   },
   warning: {
     label: 'Soon',
     color: 'var(--warning)',
-    bg: 'color-mix(in srgb, var(--warning) 8%, var(--bg-secondary))',
+    bg: 'color-mix(in srgb, var(--warning) 8%, var(--sidebar-bg))',
     border: 'color-mix(in srgb, var(--warning) 25%, transparent)',
     pulse: false,
   },
   info: {
     label: 'Upcoming',
     color: 'var(--primary)',
-    bg: 'color-mix(in srgb, var(--primary) 6%, var(--bg-secondary))',
+    bg: 'color-mix(in srgb, var(--primary) 6%, var(--sidebar-bg))',
     border: 'color-mix(in srgb, var(--primary) 20%, transparent)',
     pulse: false,
   },
@@ -232,7 +232,7 @@ export default function SmartReminder() {
   // Badge color — worst urgency wins
   const criticalCount = alerts.filter(a => a.level === 'overdue' || a.level === 'danger').length;
   const warnCount = alerts.filter(a => a.level === 'warning').length;
-  const badgeColor = criticalCount > 0 ? 'var(--error)' : warnCount > 0 ? 'var(--warning)' : 'var(--primary)';
+  const badgeColor = criticalCount > 0 ? 'var(--danger)' : warnCount > 0 ? 'var(--warning)' : 'var(--primary)';
 
   return (
     <>
@@ -254,7 +254,7 @@ export default function SmartReminder() {
           onClick={() => setShowPanel(p => !p)}
           className="fixed top-[66px] right-4 z-[55] flex items-center gap-2 rounded-xl px-3 py-2 shadow-xl transition-all duration-200 hover:scale-105 active:scale-95"
           style={{
-            background: 'var(--bg-secondary)',
+            background: 'var(--sidebar-bg)',
             border: `1.5px solid ${badgeColor}`,
             boxShadow: `0 0 0 3px color-mix(in srgb, ${badgeColor} 15%, transparent), 0 4px 16px rgba(0,0,0,0.15)`,
           }}
@@ -265,7 +265,7 @@ export default function SmartReminder() {
             {criticalCount > 0 && (
               <span
                 className="absolute -top-1 -right-1 w-2 h-2 rounded-full animate-pulse"
-                style={{ background: 'var(--error)' }}
+                style={{ background: 'var(--danger)' }}
               />
             )}
           </span>
@@ -333,21 +333,21 @@ function ReminderModal({
       {/* Card */}
       <div
         className="relative w-full max-w-md rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 fade-in duration-300"
-        style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}
+        style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}
       >
         {/* Header stripe */}
         <div
           className="px-6 py-5 flex items-start gap-3"
           style={{
             background: criticalTotal > 0
-              ? 'color-mix(in srgb, var(--error) 8%, var(--bg-secondary))'
-              : 'color-mix(in srgb, var(--warning) 6%, var(--bg-secondary))',
+              ? 'color-mix(in srgb, var(--danger) 8%, var(--sidebar-bg))'
+              : 'color-mix(in srgb, var(--warning) 6%, var(--sidebar-bg))',
             borderBottom: '1px solid var(--border-color)',
           }}
         >
           <div
             className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: criticalTotal > 0 ? 'var(--error)' : 'var(--warning)' }}
+            style={{ background: criticalTotal > 0 ? 'var(--danger)' : 'var(--warning)' }}
           >
             <AlarmClock size={18} color="white" />
           </div>
@@ -400,7 +400,7 @@ function ReminderModal({
         {/* Footer actions */}
         <div
           className="px-5 py-4 flex items-center justify-between gap-3 border-t border-[var(--border-color)]"
-          style={{ background: 'var(--bg-secondary)' }}
+          style={{ background: 'var(--sidebar-bg)' }}
         >
           <button
             type="button"
@@ -449,12 +449,12 @@ function ReminderPanel({
       {/* Drawer */}
       <div
         className="fixed right-0 top-0 bottom-0 z-[61] w-full max-w-sm flex flex-col shadow-2xl animate-in slide-in-from-right-4 duration-300"
-        style={{ background: 'var(--bg-primary)', borderLeft: '1px solid var(--border-color)' }}
+        style={{ background: 'var(--card-bg-solid)', borderLeft: '1px solid var(--border-color)' }}
       >
         {/* Panel header */}
         <div
           className="flex items-center gap-3 px-5 py-4 border-b border-[var(--border-color)] shrink-0"
-          style={{ background: 'var(--bg-secondary)' }}
+          style={{ background: 'var(--sidebar-bg)' }}
         >
           <AlarmClock size={16} style={{ color: 'var(--primary)' }} />
           <div className="flex-1 min-w-0">
@@ -493,7 +493,7 @@ function ReminderPanel({
         {alerts.length > 0 && (
           <div
             className="shrink-0 px-4 py-3 border-t border-[var(--border-color)]"
-            style={{ background: 'var(--bg-secondary)' }}
+            style={{ background: 'var(--sidebar-bg)' }}
           >
             <button
               type="button"
