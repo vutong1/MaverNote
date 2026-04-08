@@ -560,7 +560,7 @@ export default function Sidebar({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [rowContextMenu]);
 
-  const tree = buildTree(categories);
+  const tree = useMemo(() => buildTree(categories), [categories]);
 
   const allNodesMap = useMemo(() => {
     const map = new Map<string, CategoryTree>();

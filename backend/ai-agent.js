@@ -9,13 +9,117 @@ const { normalizeShareScope } = require('./share-scope');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
+// --- Pre-compiled prepared statements (hoisted for performance) ---
+// loadTasksForCategory
+const stmtGetCategoryById   = db.prepare('SELECT * FROM categories WHERE id = ?');
+const stmtTasksByWorkFor     = db.prepare('SELECT * FROM tasks WHERE work_for = ? ORDER BY sort_order, task_number');
+const stmtTasksByCatId       = db.prepare('SELECT * FROM tasks WHERE category_id = ? ORDER BY sort_order, task_number');
+const stmtAllTasks           = db.prepare('SELECT * FROM tasks ORDER BY sort_order, task_number');
+// executeTool — list / get
+const stmtListCategories     = db.prepare('SELECT * FROM categories ORDER BY sort_order, name');
+const stmtGetTaskById        = db.prepare('SELECT * FROM tasks WHERE id = ?');
+const stmtCheckCategoryId    = db.prepare('SELECT id FROM categories WHERE id = ?');
+const stmtCheckTaskId        = db.prepare('SELECT id FROM tasks WHERE id = ?');
+// executeTool — create_task
+const stmtNextTaskNum        = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks');
+const stmtNextTaskOrder      = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks');
+const stmtInsertTask         = db.prepare(
+  `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+);
+// executeTool — update_task
+const stmtUpdateCustomFields = db.prepare("UPDATE tasks SET custom_fields = ?, updated_at = datetime('now') WHERE id = ?");
+// executeTool — delete_task / delete_tasks
+const stmtDeleteTaskLogs     = db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?');
+const stmtDeleteTask         = db.prepare('DELETE FROM tasks WHERE id = ?');
+// executeTool — reorder_tasks
+const stmtReorderTask        = db.prepare('UPDATE tasks SET sort_order = ? WHERE id = ?');
+// executeTool — create_category
+const stmtNextCatOrder       = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS ?');
+const stmtInsertCategory     = db.prepare('INSERT INTO categories (id, name, type, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)');
+const stmtDeleteOrphanTaskLogs = db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories)))');
+const stmtDeleteOrphanTasks    = db.prepare('DELETE FROM tasks WHERE work_for = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories))');
+const stmtRenameWorkFor      = db.prepare('UPDATE tasks SET work_for = ? WHERE work_for = ?');
+// executeTool — delete_category (recursive CTE)
+const stmtCatDescendants     = db.prepare(`
+  WITH RECURSIVE tree(id) AS (
+    SELECT id FROM categories WHERE id = ?
+    UNION ALL
+    SELECT c.id FROM categories c INNER JOIN tree t ON c.parent_id = t.id
+  )
+  SELECT id FROM tree
+`);
+// executeTool — docs
+const stmtGetDocById         = db.prepare('SELECT * FROM docs WHERE id = ?');
+const stmtCheckDocId         = db.prepare('SELECT id FROM docs WHERE id = ?');
+const stmtDocChildren        = db.prepare('SELECT * FROM docs WHERE parent_id = ? ORDER BY sort_order, created_at');
+const stmtDocBreadcrumbs     = db.prepare(`
+  WITH RECURSIVE crumbs(id, title, parent_id, depth) AS (
+    SELECT id, title, parent_id, 0 FROM docs WHERE id = ?
+    UNION ALL
+    SELECT d.id, d.title, d.parent_id, crumbs.depth + 1
+    FROM docs d INNER JOIN crumbs ON d.id = crumbs.parent_id
+    WHERE crumbs.depth < 50
+  )
+  SELECT id, title FROM crumbs ORDER BY depth DESC
+`);
+// executeTool — create_doc
+const stmtNextDocOrder       = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS ?');
+const stmtInsertDoc          = db.prepare('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
+// executeTool — delete_doc (recursive CTE)
+const stmtDocDescendants     = db.prepare(`
+  WITH RECURSIVE tree(id) AS (
+    SELECT id FROM docs WHERE id = ?
+    UNION ALL
+    SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
+  )
+  SELECT id FROM tree
+`);
+// executeTool — get_workspace_stats
+const stmtCountAllTasks      = db.prepare('SELECT COUNT(*) as count FROM tasks');
+const stmtCountCompleted     = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'Completed'");
+const stmtCountInProgress    = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'In process'");
+const stmtCountStalled       = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'Stalled'");
+// executeTool — shares
+const stmtGetShareById       = db.prepare('SELECT * FROM shares WHERE id = ?');
+const stmtListSharesByDoc    = db.prepare('SELECT * FROM shares WHERE doc_id = ?');
+const stmtListSharesByCat    = db.prepare('SELECT * FROM shares WHERE category_id = ? AND doc_id IS NULL');
+const stmtListAllTaskShares  = db.prepare('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL');
+const stmtListAllShares      = db.prepare('SELECT * FROM shares');
+const stmtFindShareForDoc    = db.prepare('SELECT * FROM shares WHERE doc_id = ? AND mode = ? AND is_public = ?');
+const stmtFindShareForCat    = db.prepare('SELECT * FROM shares WHERE category_id IS ? AND doc_id IS NULL AND mode = ? AND is_public = ?');
+const stmtInsertShare        = db.prepare('INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public) VALUES (?, ?, ?, ?, ?, ?)');
+const stmtDeleteShare        = db.prepare('DELETE FROM shares WHERE id = ?');
+
+// Module-level Vietnam timezone formatters
+const _vnDateFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+const _vnTimeFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+function vnDateStr() {
+  const parts = _vnDateFmt.formatToParts(new Date());
+  return `${parts.find(p => p.type === 'day').value}/${parts.find(p => p.type === 'month').value}/${parts.find(p => p.type === 'year').value}`;
+}
+function vnTimeStr() {
+  const parts = _vnTimeFmt.formatToParts(new Date());
+  return `${parts.find(p => p.type === 'hour').value}:${parts.find(p => p.type === 'minute').value}`;
+}
+
 /** Same semantics as GET /api/public/share/:id (for agent verification / links). */
 function computeTaskMetrics(tasks) {
   const total = tasks.length;
-  const completed = tasks.filter((t) => t.status === 'Completed').length;
-  const inProgress = tasks.filter((t) => t.status === 'In process').length;
-  const stalled = tasks.filter((t) => t.status === 'Stalled').length;
-  const todo = tasks.filter((t) => t.status === 'Todo').length;
+  const { completed, inProgress, stalled, todo } = tasks.reduce(
+    (acc, t) => {
+      if (t.status === 'Completed') acc.completed++;
+      else if (t.status === 'In process') acc.inProgress++;
+      else if (t.status === 'Stalled') acc.stalled++;
+      else if (t.status === 'Todo') acc.todo++;
+      return acc;
+    },
+    { completed: 0, inProgress: 0, stalled: 0, todo: 0 }
+  );
   const deadlines = tasks
     .map((t) => t.estimate_deadline)
     .filter(Boolean)
@@ -53,23 +157,17 @@ function loadTasksForCategory(categoryId) {
   let tasks = [];
   let categoryName = 'All Tasks';
   if (categoryId) {
-    const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId);
+    const cat = stmtGetCategoryById.get(categoryId);
     if (cat) {
       categoryName = cat.name;
       if (cat.type === 'project') {
-        tasks = db
-          .prepare('SELECT * FROM tasks WHERE work_for = ? ORDER BY sort_order, task_number')
-          .all(cat.name)
-          .map(parseTaskRow);
+        tasks = stmtTasksByWorkFor.all(cat.name).map(parseTaskRow);
       } else {
-        tasks = db
-          .prepare('SELECT * FROM tasks WHERE category_id = ? ORDER BY sort_order, task_number')
-          .all(categoryId)
-          .map(parseTaskRow);
+        tasks = stmtTasksByCatId.all(categoryId).map(parseTaskRow);
       }
     }
   } else {
-    tasks = db.prepare('SELECT * FROM tasks ORDER BY sort_order, task_number').all().map(parseTaskRow);
+    tasks = stmtAllTasks.all().map(parseTaskRow);
   }
   return { tasks, categoryName };
 }
@@ -492,7 +590,7 @@ function executeTool(name, rawArgs, context) {
   try {
     switch (name) {
       case 'list_categories': {
-        const rows = db.prepare('SELECT * FROM categories ORDER BY sort_order, name').all();
+        const rows = stmtListCategories.all();
         return { categories: rows };
       }
       case 'list_tasks': {
@@ -526,7 +624,7 @@ function executeTool(name, rawArgs, context) {
         return { tasks, count: tasks.length };
       }
       case 'get_task': {
-        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(args.task_id);
+        const task = stmtGetTaskById.get(args.task_id);
         if (!task) return { error: 'Task not found' };
         return { task: parseTaskRow(task) };
       }
@@ -539,7 +637,7 @@ function executeTool(name, rawArgs, context) {
         if (b.priority && !VALID_PRIORITIES.includes(b.priority)) return { error: `Invalid priority: ${b.priority}` };
         if (b.status && !VALID_STATUSES.includes(b.status)) return { error: `Invalid status: ${b.status}` };
         if (b.category_id) {
-          const catCheck = db.prepare('SELECT id FROM categories WHERE id = ?').get(b.category_id);
+          const catCheck = stmtCheckCategoryId.get(b.category_id);
           if (!catCheck) return { error: `Category ${b.category_id} not found` };
         }
         const id = uuidv4();
@@ -549,30 +647,13 @@ function executeTool(name, rawArgs, context) {
             cfJson = JSON.stringify(b.custom_fields);
           } catch (_) {}
         }
-        // Vietnam timezone using Intl
-        function vnDateStr() {
-          const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date());
-          const d = parts.find(p => p.type === 'day').value;
-          const m = parts.find(p => p.type === 'month').value;
-          const y = parts.find(p => p.type === 'year').value;
-          return `${d}/${m}/${y}`;
-        }
-        function vnTimeStr() {
-          const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-          const h = parts.find(p => p.type === 'hour').value;
-          const min = parts.find(p => p.type === 'minute').value;
-          return `${h}:${min}`;
-        }
         const autoStartDate = b.start_date || vnDateStr();
         const autoStartTime = b.start_time || vnTimeStr();
 
         const insertTask = db.transaction(() => {
-          const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks').get();
-          const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks').get();
-          db.prepare(
-            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
+          const maxNum = stmtNextTaskNum.get();
+          const maxOrder = stmtNextTaskOrder.get();
+          stmtInsertTask.run(
             id,
             maxNum.next,
             title,
@@ -599,18 +680,18 @@ function executeTool(name, rawArgs, context) {
           );
         });
         insertTask();
-        const task = parseTaskRow(db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
+        const task = parseTaskRow(stmtGetTaskById.get(id));
         return { ok: true, task };
       }
       case 'update_task': {
-        const existing = db.prepare('SELECT id FROM tasks WHERE id = ?').get(args.task_id);
+        const existing = stmtCheckTaskId.get(args.task_id);
         if (!existing) return { error: 'Task not found' };
         const VALID_PRIORITIES_U = ['Important', 'Normal', 'Low'];
         const VALID_STATUSES_U = ['Completed', 'In process', 'Stalled', 'Todo'];
         if (args.priority !== undefined && !VALID_PRIORITIES_U.includes(args.priority)) return { error: `Invalid priority: ${args.priority}` };
         if (args.status !== undefined && !VALID_STATUSES_U.includes(args.status)) return { error: `Invalid status: ${args.status}` };
         if (args.category_id !== undefined && args.category_id !== null) {
-          const catCheck = db.prepare('SELECT id FROM categories WHERE id = ?').get(args.category_id);
+          const catCheck = stmtCheckCategoryId.get(args.category_id);
           if (!catCheck) return { error: `Category ${args.category_id} not found` };
         }
         const fields = [
@@ -661,24 +742,21 @@ function executeTool(name, rawArgs, context) {
         updates.push("updated_at = datetime('now')");
         params.push(args.task_id);
         db.prepare(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-        const task = parseTaskRow(db.prepare('SELECT * FROM tasks WHERE id = ?').get(args.task_id));
+        const task = parseTaskRow(stmtGetTaskById.get(args.task_id));
         return { ok: true, task };
       }
       case 'delete_task': {
-        const existing = db.prepare('SELECT id FROM tasks WHERE id = ?').get(args.task_id);
+        const existing = stmtCheckTaskId.get(args.task_id);
         if (!existing) return { error: 'Task not found' };
-        db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?').run(args.task_id);
-        db.prepare('DELETE FROM tasks WHERE id = ?').run(args.task_id);
+        stmtDeleteTaskLogs.run(args.task_id);
+        stmtDeleteTask.run(args.task_id);
         return { ok: true, deleted: args.task_id };
       }
       case 'delete_tasks': {
-        const del = db.prepare('DELETE FROM tasks WHERE id = ?');
-        const delLog = db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?');
-        const check = db.prepare('SELECT id FROM tasks WHERE id = ?');
         const bulkDelete = db.transaction((ids) => {
           const removed = [];
           for (const tid of ids) {
-            if (check.get(tid)) { delLog.run(tid); del.run(tid); removed.push(tid); }
+            if (stmtCheckTaskId.get(tid)) { stmtDeleteTaskLogs.run(tid); stmtDeleteTask.run(tid); removed.push(tid); }
           }
           return removed;
         });
@@ -686,9 +764,8 @@ function executeTool(name, rawArgs, context) {
         return { ok: true, deleted_ids: removed };
       }
       case 'reorder_tasks': {
-        const update = db.prepare('UPDATE tasks SET sort_order = ? WHERE id = ?');
         const tx = db.transaction(() => {
-          (args.task_ids || []).forEach((id, index) => update.run(index, id));
+          (args.task_ids || []).forEach((id, index) => stmtReorderTask.run(index, id));
         });
         tx();
         return { ok: true };
@@ -700,20 +777,12 @@ function executeTool(name, rawArgs, context) {
         if (!VALID_CAT_TYPES.includes(typeVal)) return { error: `Invalid type: ${typeVal}` };
         const id = uuidv4();
         const pid = args.parent_id || null;
-        const maxOrder = db.prepare(
-          'SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS ?'
-        ).get(pid);
-        db.prepare('INSERT INTO categories (id, name, type, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)').run(
-          id,
-          String(args.name).trim(),
-          typeVal,
-          pid,
-          maxOrder.next
-        );
-        return { category: db.prepare('SELECT * FROM categories WHERE id = ?').get(id) };
+        const maxOrder = stmtNextCatOrder.get(pid);
+        stmtInsertCategory.run(id, String(args.name).trim(), typeVal, pid, maxOrder.next);
+        return { category: stmtGetCategoryById.get(id) };
       }
       case 'update_category': {
-        const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(args.category_id);
+        const existing = stmtGetCategoryById.get(args.category_id);
         if (!existing) return { error: 'Category not found' };
         const fields = ['name', 'type', 'sort_order'];
         const updates = [];
@@ -734,25 +803,18 @@ function executeTool(name, rawArgs, context) {
           db.prepare(`UPDATE categories SET ${updates.join(', ')} WHERE id = ?`).run(...params);
           // Propagate work_for rename if project name changed
           if (args.name !== undefined && existing.type === 'project' && String(args.name).trim() !== existing.name) {
-            db.prepare('UPDATE tasks SET work_for = ? WHERE work_for = ?').run(String(args.name).trim(), existing.name);
+            stmtRenameWorkFor.run(String(args.name).trim(), existing.name);
           }
         });
         updateCat();
-        return { category: db.prepare('SELECT * FROM categories WHERE id = ?').get(args.category_id) };
+        return { category: stmtGetCategoryById.get(args.category_id) };
       }
       case 'delete_category': {
-        const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(args.category_id);
+        const existing = stmtGetCategoryById.get(args.category_id);
         if (!existing) return { error: 'Category not found' };
 
         // Collect this category + all descendants using recursive CTE
-        const allIds = db.prepare(`
-          WITH RECURSIVE tree(id) AS (
-            SELECT id FROM categories WHERE id = ?
-            UNION ALL
-            SELECT c.id FROM categories c INNER JOIN tree t ON c.parent_id = t.id
-          )
-          SELECT id FROM tree
-        `).all(args.category_id).map(r => r.id);
+        const allIds = stmtCatDescendants.all(args.category_id).map(r => r.id);
 
         const deleteCategory = db.transaction(() => {
           const placeholders = allIds.map(() => '?').join(',');
@@ -768,8 +830,8 @@ function executeTool(name, rawArgs, context) {
           db.prepare(`DELETE FROM tasks WHERE category_id IN (${placeholders})`).run(...allIds);
           db.prepare(`DELETE FROM docs WHERE category_id IN (${placeholders})`).run(...allIds);
           for (const name of projectNames) {
-            db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories)))').run(name);
-            db.prepare('DELETE FROM tasks WHERE work_for = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories))').run(name);
+            stmtDeleteOrphanTaskLogs.run(name);
+            stmtDeleteOrphanTasks.run(name);
           }
           db.prepare(`DELETE FROM categories WHERE id IN (${placeholders})`).run(...allIds);
         });
@@ -793,7 +855,7 @@ function executeTool(name, rawArgs, context) {
         return { docs: db.prepare(query).all(...params) };
       }
       case 'get_doc': {
-        const doc = db.prepare('SELECT * FROM docs WHERE id = ?').get(args.doc_id);
+        const doc = stmtGetDocById.get(args.doc_id);
         if (!doc) return { error: 'Document not found' };
         return { doc };
       }
@@ -809,35 +871,23 @@ function executeTool(name, rawArgs, context) {
         return { docs: db.prepare(query).all(...params) };
       }
       case 'get_doc_children': {
-        const children = db
-          .prepare('SELECT * FROM docs WHERE parent_id = ? ORDER BY sort_order, created_at')
-          .all(args.parent_doc_id);
+        const children = stmtDocChildren.all(args.parent_doc_id);
         return { children };
       }
       case 'get_doc_breadcrumbs': {
-        const breadcrumbs = [];
-        let current = db.prepare('SELECT id, title, parent_id FROM docs WHERE id = ?').get(args.doc_id);
-        let depth = 0;
-        while (current && depth < 50) {
-          breadcrumbs.unshift({ id: current.id, title: current.title });
-          if (current.parent_id) {
-            current = db.prepare('SELECT id, title, parent_id FROM docs WHERE id = ?').get(current.parent_id);
-          } else {
-            current = null;
-          }
-          depth++;
-        }
+        const breadcrumbs = stmtDocBreadcrumbs.all(args.doc_id).map(r => ({ id: r.id, title: r.title }));
         return { breadcrumbs };
       }
       case 'get_workspace_stats': {
-        const total = db.prepare('SELECT COUNT(*) as count FROM tasks').get().count;
-        const completed = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'Completed'").get().count;
-        const inProgress = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'In process'").get().count;
-        const stalled = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE status = 'Stalled'").get().count;
-        return { total, completed, inProgress, stalled };
+        return {
+          total: stmtCountAllTasks.get().count,
+          completed: stmtCountCompleted.get().count,
+          inProgress: stmtCountInProgress.get().count,
+          stalled: stmtCountStalled.get().count,
+        };
       }
       case 'merge_task_custom_fields': {
-        const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(args.task_id);
+        const row = stmtGetTaskById.get(args.task_id);
         if (!row) return { error: 'Task not found' };
         const parsed = parseTaskRow({ ...row });
         const prev = parsed.custom_fields || {};
@@ -847,15 +897,15 @@ function executeTool(name, rawArgs, context) {
         try {
           cfJson = JSON.stringify(next);
         } catch (_) {}
-        db.prepare("UPDATE tasks SET custom_fields = ?, updated_at = datetime('now') WHERE id = ?").run(cfJson, args.task_id);
-        const task = parseTaskRow(db.prepare('SELECT * FROM tasks WHERE id = ?').get(args.task_id));
+        stmtUpdateCustomFields.run(cfJson, args.task_id);
+        const task = parseTaskRow(stmtGetTaskById.get(args.task_id));
         return { ok: true, task };
       }
       case 'preview_public_share': {
-        const share = db.prepare('SELECT * FROM shares WHERE id = ?').get(args.share_id);
+        const share = stmtGetShareById.get(args.share_id);
         if (!share) return { error: 'Share not found' };
         if (share.doc_id) {
-          const doc = db.prepare('SELECT * FROM docs WHERE id = ?').get(share.doc_id);
+          const doc = stmtGetDocById.get(share.doc_id);
           if (!doc) return { error: 'Document not found' };
           return { share, doc, type: 'document' };
         }
@@ -875,13 +925,9 @@ function executeTool(name, rawArgs, context) {
       case 'create_doc': {
         const id = uuidv4();
         const parent_id = args.parent_id || null;
-        const maxOrder = db.prepare(
-          'SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS ?'
-        ).get(parent_id);
-        db.prepare(
-          'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next);
-        return { doc: db.prepare('SELECT * FROM docs WHERE id = ?').get(id) };
+        const maxOrder = stmtNextDocOrder.get(parent_id);
+        stmtInsertDoc.run(id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next);
+        return { doc: stmtGetDocById.get(id) };
       }
       case 'update_doc': {
         const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
@@ -897,19 +943,12 @@ function executeTool(name, rawArgs, context) {
         updates.push("updated_at = datetime('now')");
         params.push(args.doc_id);
         db.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-        return { doc: db.prepare('SELECT * FROM docs WHERE id = ?').get(args.doc_id) };
+        return { doc: stmtGetDocById.get(args.doc_id) };
       }
       case 'delete_doc': {
-        const existing = db.prepare('SELECT id FROM docs WHERE id = ?').get(args.doc_id);
+        const existing = stmtCheckDocId.get(args.doc_id);
         if (!existing) return { error: 'Document not found' };
-        const allDocIds = db.prepare(`
-          WITH RECURSIVE tree(id) AS (
-            SELECT id FROM docs WHERE id = ?
-            UNION ALL
-            SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
-          )
-          SELECT id FROM tree
-        `).all(args.doc_id).map(r => r.id);
+        const allDocIds = stmtDocDescendants.all(args.doc_id).map(r => r.id);
         const deleteTx = db.transaction(() => {
           const ph = allDocIds.map(() => '?').join(',');
           db.prepare(`DELETE FROM shares WHERE doc_id IN (${ph})`).run(...allDocIds);
@@ -920,17 +959,15 @@ function executeTool(name, rawArgs, context) {
       }
       case 'list_shares': {
         if (args.doc_id) {
-          return { shares: db.prepare('SELECT * FROM shares WHERE doc_id = ?').all(args.doc_id) };
+          return { shares: stmtListSharesByDoc.all(args.doc_id) };
         }
         if (args.category_id) {
-          return {
-            shares: db.prepare('SELECT * FROM shares WHERE category_id = ? AND doc_id IS NULL').all(args.category_id),
-          };
+          return { shares: stmtListSharesByCat.all(args.category_id) };
         }
         if (args.all_tasks) {
-          return { shares: db.prepare('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL').all() };
+          return { shares: stmtListAllTaskShares.all() };
         }
-        return { shares: db.prepare('SELECT * FROM shares').all() };
+        return { shares: stmtListAllShares.all() };
       }
       case 'create_share': {
         const modeVal = ['view', 'edit'].includes(args.mode) ? args.mode : 'view';
@@ -938,25 +975,17 @@ function executeTool(name, rawArgs, context) {
         const isPublicVal = args.is_public !== undefined ? (args.is_public ? 1 : 0) : 1;
         let existing;
         if (args.doc_id) {
-          existing = db.prepare('SELECT * FROM shares WHERE doc_id = ? AND mode = ? AND is_public = ?').get(
-            args.doc_id,
-            modeVal,
-            isPublicVal
-          );
+          existing = stmtFindShareForDoc.get(args.doc_id, modeVal, isPublicVal);
         } else {
-          existing = db
-            .prepare('SELECT * FROM shares WHERE category_id IS ? AND doc_id IS NULL AND mode = ? AND is_public = ?')
-            .get(args.category_id || null, modeVal, isPublicVal);
+          existing = stmtFindShareForCat.get(args.category_id || null, modeVal, isPublicVal);
         }
         if (existing) return { share: existing, note: 'Existing share returned' };
         const id = uuidv4();
-        db.prepare(
-          'INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(id, args.category_id || null, args.doc_id || null, scopeVal, modeVal, isPublicVal);
-        return { share: db.prepare('SELECT * FROM shares WHERE id = ?').get(id) };
+        stmtInsertShare.run(id, args.category_id || null, args.doc_id || null, scopeVal, modeVal, isPublicVal);
+        return { share: stmtGetShareById.get(id) };
       }
       case 'delete_share': {
-        db.prepare('DELETE FROM shares WHERE id = ?').run(args.share_id);
+        stmtDeleteShare.run(args.share_id);
         return { ok: true };
       }
       default:
