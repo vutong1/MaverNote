@@ -192,6 +192,7 @@ const AI_CONFIG_DEFAULTS = {
   max_rounds_stream: 8,
   system_prompt_extra: '',
   tools_disabled: [],
+  openai_api_key: '',
 };
 
 function getAiConfig() {
@@ -229,6 +230,9 @@ function setAiConfig(patch) {
     next.tools_disabled = Array.isArray(patch.tools_disabled)
       ? patch.tools_disabled.filter(s => typeof s === 'string')
       : [];
+  }
+  if (patch.openai_api_key !== undefined) {
+    next.openai_api_key = String(patch.openai_api_key).trim();
   }
   stmtSetAiSetting.run('ai_config', JSON.stringify(next));
   return next;
@@ -1314,8 +1318,8 @@ ${hintLines}
 ${cfg?.system_prompt_extra ? ('\nCustom workspace instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
 }
 
-async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt } = {}) {
-  const apiKey = process.env.OPENAI_API_KEY;
+async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt, apiKey: apiKeyOpt } = {}) {
+  const apiKey = apiKeyOpt || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
 
   const model = modelOpt || process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -1360,6 +1364,8 @@ async function openaiChat(messages, tools, { model: modelOpt, temperature: tempO
 
 async function runAiChat(history, context) {
   const cfg = getAiConfig();
+  const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+  if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
   const tools = getTools(cfg.tools_disabled);
   const systemContent = buildSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
@@ -1372,7 +1378,7 @@ async function runAiChat(history, context) {
 
   const maxRounds = cfg.max_rounds;
   for (let round = 0; round < maxRounds; round++) {
-    const completion = await openaiChat(apiMessages, tools, { model: cfg.model, temperature: cfg.temperature });
+    const completion = await openaiChat(apiMessages, tools, { model: cfg.model, temperature: cfg.temperature, apiKey: resolvedApiKey });
     const choice = completion.choices && completion.choices[0];
     if (!choice || !choice.message) {
       throw new Error('Invalid OpenAI response');
@@ -1454,9 +1460,9 @@ async function parseOpenAiStream(streamResponse, onToken) {
 }
 
 async function runAiChatStream(history, context, onToken) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
   const cfg = getAiConfig();
+  const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
   const model = cfg.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
   const tools = getTools(cfg.tools_disabled);
   const systemContent = buildSystemPrompt(context, cfg);

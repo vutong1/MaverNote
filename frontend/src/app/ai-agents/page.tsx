@@ -10,7 +10,10 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Eye,
+  EyeOff,
   FileText,
+  KeyRound,
   Play,
   RefreshCw,
   Save,
@@ -40,6 +43,8 @@ interface AiConfig {
   max_rounds_stream: number;
   system_prompt_extra: string;
   tools_disabled: string[];
+  openai_api_key_set?: boolean;
+  openai_api_key_hint?: string;
   base_prompt_preview?: string;
   all_tools?: ToolDef[];
 }
@@ -53,6 +58,7 @@ const POPULAR_MODELS = [
   'gpt-4-turbo',
   'gpt-4.1',
   'gpt-4.1-mini',
+  'gpt-5.4-mini',
   'gpt-3.5-turbo',
 ];
 
@@ -85,6 +91,10 @@ function AiAgentsInner() {
   const [cfgTemp, setCfgTemp] = useState(0.2);
   const [cfgMaxRounds, setCfgMaxRounds] = useState(14);
   const [cfgMaxRoundsStream, setCfgMaxRoundsStream] = useState(8);
+  const [cfgApiKey, setCfgApiKey] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeySet, setApiKeySet] = useState(false);
+  const [apiKeyHint, setApiKeyHint] = useState('');
 
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -96,6 +106,9 @@ function AiAgentsInner() {
     setCfgTemp(cfg.temperature ?? 0.2);
     setCfgMaxRounds(cfg.max_rounds ?? 14);
     setCfgMaxRoundsStream(cfg.max_rounds_stream ?? 8);
+    setApiKeySet(!!cfg.openai_api_key_set);
+    setApiKeyHint(cfg.openai_api_key_hint || '');
+    setCfgApiKey(''); // never pre-fill with real key
   };
 
   const loadAll = useCallback(async () => {
@@ -272,12 +285,20 @@ function AiAgentsInner() {
             onMaxRoundsChange={setCfgMaxRounds}
             maxRoundsStream={cfgMaxRoundsStream}
             onMaxRoundsStreamChange={setCfgMaxRoundsStream}
+            apiKey={cfgApiKey}
+            onApiKeyChange={setCfgApiKey}
+            showApiKey={showApiKey}
+            onToggleShowApiKey={() => setShowApiKey(v => !v)}
+            apiKeySet={apiKeySet}
+            apiKeyHint={apiKeyHint}
             onSave={() => save({
               model: cfgModel,
               temperature: cfgTemp,
               max_rounds: cfgMaxRounds,
               max_rounds_stream: cfgMaxRoundsStream,
+              ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
             }, 'Config saved')}
+            onClearApiKey={() => save({ openai_api_key: '' }, 'API key cleared')}
             saving={saving}
           />
         )}
@@ -540,11 +561,18 @@ interface ConfigTabProps {
   onMaxRoundsChange: (v: number) => void;
   maxRoundsStream: number;
   onMaxRoundsStreamChange: (v: number) => void;
+  apiKey: string;
+  onApiKeyChange: (v: string) => void;
+  showApiKey: boolean;
+  onToggleShowApiKey: () => void;
+  apiKeySet: boolean;
+  apiKeyHint: string;
   onSave: () => void;
+  onClearApiKey: () => void;
   saving: boolean;
 }
 
-function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, onSave, saving }: ConfigTabProps) {
+function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, apiKey, onApiKeyChange, showApiKey, onToggleShowApiKey, apiKeySet, apiKeyHint, onSave, onClearApiKey, saving }: ConfigTabProps) {
   return (
     <div className="space-y-8">
       <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
@@ -583,6 +611,53 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
             The OPENAI_API_KEY env var must be valid for the selected model.
+          </p>
+        </div>
+
+        {/* API Key */}
+        <div className="space-y-2">
+          <label className="text-[13px] font-semibold flex items-center gap-1.5" htmlFor="cfg-apikey">
+            <KeyRound size={13} style={{ color: 'var(--primary)' }} />
+            OpenAI API Key
+          </label>
+          {apiKeySet && (
+            <div className="flex items-center justify-between rounded-xl px-3.5 py-2.5 border border-[var(--border-color)]" style={{ background: 'color-mix(in srgb, var(--success) 6%, var(--bg-secondary))' }}>
+              <span className="text-[12px] font-mono" style={{ color: 'var(--success)' }}>Key stored: {apiKeyHint}</span>
+              <button
+                type="button"
+                onClick={onClearApiKey}
+                disabled={saving}
+                className="text-[11px] px-2 py-1 rounded-lg border transition-colors hover:bg-[var(--sidebar-hover)] disabled:opacity-50"
+                style={{ color: 'var(--error)', borderColor: 'color-mix(in srgb, var(--error) 30%, transparent)' }}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+          <div className="relative">
+            <input
+              id="cfg-apikey"
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={e => onApiKeyChange(e.target.value)}
+              placeholder={apiKeySet ? 'Enter new key to replace current' : 'sk-... (leave blank to use OPENAI_API_KEY env var)'}
+              className="w-full rounded-xl px-4 py-2.5 pr-10 text-[13px] font-mono outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
+              style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              onClick={onToggleShowApiKey}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded transition-colors hover:bg-[var(--sidebar-hover)]"
+              style={{ color: 'var(--text-tertiary)' }}
+              aria-label={showApiKey ? 'Hide key' : 'Show key'}
+            >
+              {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+          <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+            Stored in the database. Takes precedence over the <code className="font-mono">OPENAI_API_KEY</code> environment variable. Leave blank to keep current setting.
           </p>
         </div>
 
