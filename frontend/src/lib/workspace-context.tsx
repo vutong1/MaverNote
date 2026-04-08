@@ -45,8 +45,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (selected) {
         localStorage.setItem(LAST_WORKSPACE_KEY, selected.id);
       }
-    } catch {
-      // user may not be authenticated yet — silently ignore
+    } catch (err: unknown) {
+      // Silently swallow 401/403 (user not logged in yet) but log other errors
+      // so network issues and server errors are visible in the console.
+      const status = (err as { httpStatus?: number })?.httpStatus;
+      if (status !== 401 && status !== 403) {
+        console.error('[workspace] Failed to fetch workspaces:', err);
+      }
     } finally {
       setLoading(false);
     }
