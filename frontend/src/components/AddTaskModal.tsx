@@ -109,7 +109,7 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
       style={{ background: 'var(--modal-overlay)' }}
       onClick={onClose}
     >
-      <div className="flex min-h-full items-start justify-center px-3 py-8 sm:px-4 sm:py-12">
+      <div className="flex min-h-full items-center justify-center px-3 py-4 sm:px-4">
         <div
           className="w-full sm:w-[560px] max-w-[min(560px,calc(100vw-1.5rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong max-h-[min(92dvh,880px)] flex flex-col min-h-0"
           onClick={(e) => e.stopPropagation()}

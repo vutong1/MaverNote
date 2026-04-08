@@ -105,6 +105,7 @@ export default function QuickCaptureBar({
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [sessionId, setSessionId] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -122,7 +123,7 @@ export default function QuickCaptureBar({
 
   const resizeTextarea = useCallback((el: HTMLTextAreaElement, isChatOpen: boolean) => {
     el.style.height = '0';
-    el.style.height = Math.min(el.scrollHeight, isChatOpen ? 80 : 120) + 'px';
+    el.style.height = Math.min(el.scrollHeight, isChatOpen ? 100 : 240) + 'px';
   }, []);
 
   // Re-resize when chat mode toggles
@@ -187,33 +188,61 @@ export default function QuickCaptureBar({
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Chat send
+  // Chat send (streaming)
   const sendChat = useCallback(async () => {
     const text = value.trim();
-    if (!text || chatLoading || !context) return;
+    if (!text || chatLoading || isStreaming || !context) return;
     const historyForApi = [...messages, { role: 'user' as const, content: text }].slice(-MAX_SESSION_MESSAGES);
     setMessages(historyForApi);
     setValue('');
     if (textareaRef.current) textareaRef.current.style.height = '36px';
     setChatLoading(true);
+    // Placeholder for streaming tokens
+    setMessages((prev) => [...prev, { role: 'assistant' as const, content: '' }]);
+    let accumulated = '';
     try {
-      const { reply } = await api.ai.chat({
-        messages: historyForApi,
-        context: context as unknown as Record<string, unknown>,
-      });
-      setMessages((prev) => [...prev, { role: 'assistant' as const, content: reply }].slice(-MAX_SESSION_MESSAGES));
+      await api.ai.chatStream(
+        { messages: historyForApi, context: context as unknown as Record<string, unknown> },
+        (token) => {
+          if (!accumulated) { setChatLoading(false); setIsStreaming(true); }
+          accumulated += token;
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated.length - 1;
+            if (last >= 0 && updated[last].role === 'assistant') {
+              updated[last] = { role: 'assistant', content: accumulated };
+            }
+            return updated.slice(-MAX_SESSION_MESSAGES);
+          });
+        },
+        (err) => {
+          setChatLoading(false);
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated.length - 1;
+            if (last >= 0 && updated[last].role === 'assistant') {
+              updated[last] = { role: 'assistant', content: `**Error**\n\n${err}` };
+            }
+            return updated;
+          });
+        },
+      );
       if (onAfterAgentAction) await onAfterAgentAction();
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Request failed';
-      setMessages((prev) =>
-        [...prev, { role: 'assistant' as const, content: `**Error**
-
-${msg}` }].slice(-MAX_SESSION_MESSAGES)
-      );
+      setMessages((prev) => {
+        const updated = [...prev];
+        const last = updated.length - 1;
+        if (last >= 0 && updated[last].role === 'assistant') {
+          updated[last] = { role: 'assistant', content: `**Error**\n\n${msg}` };
+        }
+        return updated;
+      });
     } finally {
       setChatLoading(false);
+      setIsStreaming(false);
     }
-  }, [value, chatLoading, messages, context, onAfterAgentAction]);
+  }, [value, chatLoading, isStreaming, messages, context, onAfterAgentAction]);
 
   const newSession = useCallback(() => {
     setMessages([]);
@@ -350,7 +379,7 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
                 </div>
               </div>
             ))}
-            {chatLoading && (
+            {chatLoading && !(messages.at(-1)?.role === 'assistant' && messages.at(-1)?.content) && (
               <div className="flex justify-start">
                 <div
                   className="rounded-[12px] px-3.5 py-3 flex items-center gap-1"
@@ -368,7 +397,7 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
 
       {/* Main bar */}
       <div
-        className={`pointer-events-auto flex w-full max-w-lg items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-lg backdrop-blur-xl transition-all ${
+        className={`pointer-events-auto flex w-full max-w-lg items-end gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-lg backdrop-blur-xl transition-all ${
           justAdded ? 'quick-capture-success' : ''
         }`}
         style={{
@@ -406,8 +435,8 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
           onKeyDown={onKeyDown}
           disabled={(disabled || busy) && !chatOpen}
           placeholder={chatOpen ? 'Nhắn tin với Assistant…' : "Capture a thought… hoặc 'Tạo task tên X có độ ưu tiên cao'"}
-          className="min-w-0 flex-1 bg-transparent text-[13px] font-medium outline-none placeholder:font-normal placeholder:opacity-50 resize-none py-1.5 overflow-y-auto"
-          style={{ color: 'var(--text-primary)', maxHeight: chatOpen ? '80px' : '120px' }}
+          className="min-w-0 flex-1 bg-transparent text-[13px] font-medium outline-none placeholder:font-normal placeholder:opacity-50 resize-none py-1.5 overflow-y-hidden"
+          style={{ color: 'var(--text-primary)' }}
           aria-label={chatOpen ? 'Chat with AI assistant' : 'Quick add task'}
         />
 
@@ -457,7 +486,7 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
         <button
           type="button"
           onClick={() => chatOpen ? void sendChat() : void commit()}
-          disabled={chatOpen ? chatLoading || !value.trim() : disabled || busy || !value.trim()}
+          disabled={chatOpen ? chatLoading || isStreaming || !value.trim() : disabled || busy || !value.trim()}
           className="shrink-0 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all disabled:opacity-30 hover:shadow-md active:scale-95"
           style={{ background: isAiMode && !chatOpen ? 'var(--purple)' : accent, color: '#fff' }}
         >

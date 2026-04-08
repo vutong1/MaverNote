@@ -1023,9 +1023,7 @@ export default function Sidebar({
             style={{ background: 'var(--modal-overlay)' }}
             onClick={() => !deleteBusy && setDeleteModal(null)}
           >
-            <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-16">
-              <div
-                className="w-full max-w-[min(400px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong"
+            <div className="flex min-h-full items-center justify-center px-4 py-4 sm:py-6">
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="border-b border-[var(--border-color)] px-5 py-4">
@@ -1084,9 +1082,7 @@ export default function Sidebar({
             style={{ background: 'var(--modal-overlay)' }}
             onClick={() => closeModal()}
           >
-            <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-16">
-              <div
-                className="w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong max-h-[min(92dvh,720px)] flex flex-col min-h-0"
+            <div className="flex min-h-full items-center justify-center px-4 py-4 sm:py-6">
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">

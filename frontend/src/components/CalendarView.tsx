@@ -400,7 +400,7 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
           style={{ background: 'var(--modal-overlay)' }}
           onClick={() => setDayPopup(null)}
         >
-          <div className="flex min-h-full items-start justify-center px-3 py-10 sm:py-14">
+          <div className="flex min-h-full items-center justify-center px-3 py-4">
             <div
               role="dialog"
               aria-modal="true"
