@@ -90,6 +90,13 @@ const stmtFindShareForDoc    = db.prepare('SELECT * FROM shares WHERE doc_id = ?
 const stmtFindShareForCat    = db.prepare('SELECT * FROM shares WHERE category_id IS ? AND doc_id IS NULL AND mode = ? AND is_public = ?');
 const stmtInsertShare        = db.prepare('INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public) VALUES (?, ?, ?, ?, ?, ?)');
 const stmtDeleteShare        = db.prepare('DELETE FROM shares WHERE id = ?');
+// executeTool — set_task_reminders
+const stmtUpdateTaskReminders    = db.prepare("UPDATE tasks SET reminders = ?, updated_at = datetime('now') WHERE id = ?");
+// executeTool — bulk_move_tasks
+const stmtBulkMoveTask           = db.prepare("UPDATE tasks SET category_id = ?, work_for = ?, updated_at = datetime('now') WHERE id = ?");
+// executeTool — execute_task
+const stmtSearchTasksByTitle     = db.prepare('SELECT * FROM tasks WHERE title LIKE ? ORDER BY sort_order, task_number LIMIT 10');
+const stmtUpdateTaskStatusResult = db.prepare("UPDATE tasks SET status = ?, result = ?, updated_at = datetime('now') WHERE id = ?");
 
 // Module-level Vietnam timezone formatters
 const _vnDateFmt = new Intl.DateTimeFormat('en-GB', {
@@ -559,6 +566,111 @@ function getTools() {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'duplicate_task',
+        description: 'Duplicate an existing task, creating a copy with a new ID. Optionally supply a new title.',
+        parameters: {
+          type: 'object',
+          properties: {
+            task_id: { type: 'string' },
+            new_title: { type: 'string', description: 'Title for the copy; defaults to original title + " (copy)"' },
+          },
+          required: ['task_id'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'set_task_reminders',
+        description: 'Replace the reminders array on a task. Pass an empty array to clear all reminders.',
+        parameters: {
+          type: 'object',
+          properties: {
+            task_id: { type: 'string' },
+            reminders: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  type: { type: 'string', enum: ['time', 'deadline'] },
+                  time: { type: 'string', description: 'HH:mm for time-based reminders' },
+                  value: { type: 'integer', description: 'Minutes before deadline for deadline-based' },
+                  message: { type: 'string' },
+                },
+              },
+            },
+          },
+          required: ['task_id', 'reminders'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'bulk_move_tasks',
+        description: 'Move many tasks to a new category_id and/or work_for in one call.',
+        parameters: {
+          type: 'object',
+          properties: {
+            task_ids: { type: 'array', items: { type: 'string' }, description: 'IDs of tasks to move' },
+            category_id: { type: 'string', description: 'Target folder/section category id; omit to leave unchanged' },
+            work_for: { type: 'string', description: 'Target project name; omit to leave unchanged' },
+          },
+          required: ['task_ids'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'bulk_import_tasks',
+        description: 'Create multiple tasks at once from an array. Each item follows the same schema as create_task.',
+        parameters: {
+          type: 'object',
+          properties: {
+            tasks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  priority: { type: 'string', enum: ['Important', 'Normal', 'Low'] },
+                  status: { type: 'string', enum: ['Completed', 'In process', 'Stalled', 'Todo'] },
+                  work_for: { type: 'string' },
+                  category_id: { type: 'string' },
+                  estimate_deadline: { type: 'string', description: 'DD/MM/YYYY' },
+                  notes: { type: 'string' },
+                  assignees: { type: 'string' },
+                  description: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['tasks'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'execute_task',
+        description:
+          'Find a task by id or title substring, create an execution result document, complete the actual intellectual work required by the task (research, writing, analysis, drafting, etc.), write full Markdown findings to the doc via update_doc, and mark the task Completed via update_task. Returns task details and the new doc id.',
+        parameters: {
+          type: 'object',
+          properties: {
+            task_id_or_title: { type: 'string', description: 'Task UUID or a title substring to search' },
+            instructions: { type: 'string', description: 'Optional extra instructions for executing the task' },
+          },
+          required: ['task_id_or_title'],
+        },
+      },
+    },
   ];
 }
 
@@ -988,6 +1100,106 @@ function executeTool(name, rawArgs, context) {
         stmtDeleteShare.run(args.share_id);
         return { ok: true };
       }
+      case 'duplicate_task': {
+        const { task_id, new_title } = args;
+        const existing = stmtGetTaskById.get(task_id);
+        if (!existing) return { error: `Task not found: ${task_id}` };
+        const src = parseTaskRow(existing);
+        const newId = uuidv4();
+        const num = stmtNextTaskNum.get().next;
+        const order = stmtNextTaskOrder.get().next;
+        const titleStr = new_title ? String(new_title).slice(0, 500) : `${src.title} (copy)`;
+        stmtInsertTask.run(
+          newId, num, titleStr,
+          src.priority ?? 'Normal', src.status ?? 'Todo',
+          src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
+          src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
+          src.overdue ?? null, src.documents ?? null, null, // clear result on duplicate
+          src.external_links ?? null, src.description ?? null, src.category_id ?? null,
+          order,
+          src.custom_fields ? JSON.stringify(src.custom_fields) : null,
+          src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
+          src.reminders ? JSON.stringify(src.reminders) : null
+        );
+        return { task: parseTaskRow(stmtGetTaskById.get(newId)) };
+      }
+      case 'set_task_reminders': {
+        const { task_id, reminders } = args;
+        if (!stmtCheckTaskId.get(task_id)) return { error: `Task not found: ${task_id}` };
+        const stored = normalizeRemindersForStore(Array.isArray(reminders) ? reminders : []);
+        stmtUpdateTaskReminders.run(stored.length > 0 ? JSON.stringify(stored) : null, task_id);
+        return { task: parseTaskRow(stmtGetTaskById.get(task_id)) };
+      }
+      case 'bulk_move_tasks': {
+        const { task_ids, category_id, work_for } = args;
+        if (!Array.isArray(task_ids) || task_ids.length === 0) return { error: 'task_ids array required' };
+        const moved = [];
+        const failed = [];
+        for (const id of task_ids) {
+          if (!stmtCheckTaskId.get(id)) { failed.push(id); continue; }
+          const cur = parseTaskRow(stmtGetTaskById.get(id));
+          stmtBulkMoveTask.run(
+            category_id !== undefined ? (category_id || null) : cur.category_id,
+            work_for !== undefined ? (work_for || null) : cur.work_for,
+            id
+          );
+          moved.push(id);
+        }
+        return { moved: moved.length, failed: failed.length, movedIds: moved, failedIds: failed };
+      }
+      case 'bulk_import_tasks': {
+        const { tasks: inputTasks } = args;
+        if (!Array.isArray(inputTasks) || inputTasks.length === 0) return { error: 'tasks array required' };
+        const created = [];
+        for (const t of inputTasks) {
+          if (!t.title) continue;
+          const id = uuidv4();
+          const num = stmtNextTaskNum.get().next;
+          const order = stmtNextTaskOrder.get().next;
+          const defaults = applyCreateTaskDefaults(t, context);
+          stmtInsertTask.run(
+            id, num, String(t.title).slice(0, 500),
+            defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
+            t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
+            t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
+            t.overdue ?? null, t.documents ?? null, t.result ?? null,
+            t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
+            order,
+            t.custom_fields ? JSON.stringify(t.custom_fields) : null,
+            defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
+            t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null
+          );
+          created.push({ id, title: t.title });
+        }
+        return { created: created.length, tasks: created };
+      }
+      case 'execute_task': {
+        const { task_id_or_title, instructions } = args;
+        let taskRow;
+        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (uuidRe.test(String(task_id_or_title))) {
+          taskRow = stmtGetTaskById.get(task_id_or_title);
+        } else {
+          const rows = stmtSearchTasksByTitle.all(`%${task_id_or_title}%`);
+          taskRow = rows[0] ?? null;
+        }
+        if (!taskRow) return { error: `No task found matching: ${task_id_or_title}` };
+        const task = parseTaskRow(taskRow);
+        // Create a result document for execution output
+        const docId = uuidv4();
+        const docTitle = `AI Result: ${task.title}`;
+        const docOrder = stmtNextDocOrder.get(null).next;
+        const placeholderContent = `# ${docTitle}\n\n*Execution in progress...*\n`;
+        stmtInsertDoc.run(docId, docTitle, placeholderContent, null, task.category_id ?? null, docOrder);
+        // Mark task In process immediately
+        stmtUpdateTaskStatusResult.run('In process', `Execution doc: ${docId}`, task.id);
+        return {
+          task,
+          execution_doc_id: docId,
+          execution_doc_title: docTitle,
+          next_steps: `You have the task details above. Now: (1) Read task.description, task.notes, and any task.documents carefully to understand what needs to be done. ${instructions ? `Additional instructions: ${instructions}. ` : ''}(2) Perform the actual intellectual work (research, draft, analyse, compute, etc.) in your reasoning. (3) Call update_doc with doc_id="${docId}" and your complete, detailed Markdown result. (4) Call update_task with task_id="${task.id}", status="Completed", result="Execution doc: ${docId}". (5) Inform the user the task is done and provide the doc id.`,
+        };
+      }
       default:
         return { error: `Unknown tool: ${name}` };
     }
@@ -1017,6 +1229,8 @@ Rules:
 - If the user does not specify a field, omit it or leave it empty — do not invent data.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
+- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user).
+- execute_task: when you call it, you will receive the task object and an execution_doc_id. Read the task content, perform the real intellectual work in your own reasoning, call update_doc with the full Markdown result, call update_task to mark Completed, then tell the user the task is done and give them the doc id.
 - After actions, reply briefly in the user's language confirming what you did (task titles, ids if helpful). Use Markdown in replies (headings, lists, bold) when it improves clarity.
 
 UI context (client state is read-only for you; task list filters/sorts are not stored server-side — user changes them in the app):

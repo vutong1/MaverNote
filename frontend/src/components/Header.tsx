@@ -3,6 +3,7 @@
 import { ViewMode } from '@/types';
 import {
   Bell,
+  Bot,
   CalendarDays,
   Check,
   Eye,
@@ -178,6 +179,14 @@ export default function Header({
             aria-label="Notifications"
           >
             <Bell size={17} />
+          </Link>
+          <Link
+            href="/ai-agents"
+            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
+            style={{ color: 'var(--text-tertiary)' }}
+            aria-label="AI Agents"
+          >
+            <Bot size={17} />
           </Link>
         </div>
       </div>
