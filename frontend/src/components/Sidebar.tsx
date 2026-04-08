@@ -1024,9 +1024,10 @@ export default function Sidebar({
             onClick={() => !deleteBusy && setDeleteModal(null)}
           >
             <div className="flex min-h-full items-center justify-center px-4 py-4 sm:py-6">
+              <div
+                className="w-full max-w-[min(400px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="border-b border-[var(--border-color)] px-5 py-4">
                   <h3 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>Delete permanently</h3>
                   <p className="mt-1.5 text-[13px]" style={{ color: 'var(--text-secondary)' }}>
                     <span className="font-medium" style={{ color: 'var(--text-primary)' }}>&quot;{deleteModal.name}&quot;</span> and any child items will be removed. This cannot be undone.
@@ -1083,9 +1084,10 @@ export default function Sidebar({
             onClick={() => closeModal()}
           >
             <div className="flex min-h-full items-center justify-center px-4 py-4 sm:py-6">
+              <div
+                className="w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong max-h-[min(92dvh,720px)] flex flex-col min-h-0"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">
                   <h3 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>
                     {modal.mode === 'project' && 'New Project'}
                     {modal.mode === 'document' && 'New Document'}
