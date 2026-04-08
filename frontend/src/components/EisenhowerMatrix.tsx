@@ -320,7 +320,7 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask }: Eis
 
   return (
     <>
-      <div className="flex-1 overflow-auto p-3 sm:p-5">
+      <div className="flex-1 overflow-auto p-3 sm:p-5 pb-28">
         {/* Axis labels */}
         <div className="flex items-center justify-center mb-4 gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full" style={{ background: 'rgba(255,59,48,0.08)', color: '#ff3b30' }}>

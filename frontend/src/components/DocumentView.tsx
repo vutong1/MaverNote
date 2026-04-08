@@ -231,7 +231,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
             <Plus size={14} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-1.5">
+        <div className="flex-1 overflow-y-auto p-1.5 pb-28">
           {rootDocs.length === 0 && (
             <div className="text-center text-xs text-[var(--text-tertiary)] py-8">
               No documents yet.
@@ -343,7 +343,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
             </div>
 
             {/* Content orientation fix for dark mode */}
-            <div className="flex-1 overflow-y-auto px-6 py-4 bg-[var(--background)]">
+            <div className="flex-1 overflow-y-auto px-6 py-4 pb-28 bg-[var(--background)]">
               <Suspense fallback={<div className="text-sm text-[var(--text-tertiary)]">Loading editor...</div>}>
                 <RichTextEditor
                   content={editContent}

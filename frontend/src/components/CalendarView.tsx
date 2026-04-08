@@ -277,7 +277,7 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
   };
 
   return (
-    <div className="flex-1 overflow-auto p-3 sm:p-5">
+    <div className="flex-1 overflow-auto p-3 sm:p-5 pb-28">
       {/* ── header ── */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 sm:gap-3">

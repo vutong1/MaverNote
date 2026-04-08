@@ -1770,7 +1770,7 @@ export default function ProjectTaskTable({
   const frozenLeftForTitle = checkboxW;
 
   return (
-    <div className={scrollMode === 'content' ? 'overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)]' : 'flex-1 overflow-auto'}>
+    <div className={scrollMode === 'content' ? 'overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)]' : 'flex-1 overflow-auto pb-28'}>
       {/* Bulk selection bar */}
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 px-4 py-2 bg-[var(--sidebar-active)] border-b border-[var(--border-color)] sticky top-0 z-30">
