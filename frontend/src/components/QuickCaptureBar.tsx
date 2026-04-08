@@ -384,7 +384,7 @@ export default function QuickCaptureBar({
 
       {/* â”€â”€ Unified bar â”€â”€ */}
       <div
-        className={`pointer-events-auto flex w-full max-w-lg items-end gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-lg backdrop-blur-xl transition-all ${
+        className={`pointer-events-auto flex w-full max-w-lg items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-lg backdrop-blur-xl transition-all ${
           justAdded ? 'quick-capture-success' : ''
         }`}
         style={{
