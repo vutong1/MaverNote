@@ -107,11 +107,20 @@ function formatBytes(n) {
  * Returns { allowed: true } for API-token users (no quota) and for users
  * where storage_limit_bytes <= 0 (unlimited).
  */
+// Pre-compiled statements for hot storage accounting paths (called on every create/delete)
+const stmtGetUserStorage = db.prepare(
+  'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = ?'
+);
+const stmtAddStorageBytes = db.prepare(
+  'UPDATE users SET storage_used_bytes = storage_used_bytes + ? WHERE id = ?'
+);
+const stmtFreeStorageBytes = db.prepare(
+  'UPDATE users SET storage_used_bytes = MAX(0, storage_used_bytes - ?) WHERE id = ?'
+);
+
 function checkStorageQuota(userId, estimatedBytes) {
   if (userId === '__api_token__') return { allowed: true };
-  const row = db.prepare(
-    'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = ?'
-  ).get(userId);
+  const row = stmtGetUserStorage.get(userId);
   if (!row || row.storage_limit_bytes <= 0) return { allowed: true };
   const after = row.storage_used_bytes + estimatedBytes;
   if (after > row.storage_limit_bytes) {
@@ -122,12 +131,12 @@ function checkStorageQuota(userId, estimatedBytes) {
 
 function addStorage(userId, bytes) {
   if (userId === '__api_token__' || !(bytes > 0)) return;
-  db.prepare('UPDATE users SET storage_used_bytes = storage_used_bytes + ? WHERE id = ?').run(bytes, userId);
+  stmtAddStorageBytes.run(bytes, userId);
 }
 
 function freeStorage(userId, bytes) {
   if (userId === '__api_token__' || !(bytes > 0)) return;
-  db.prepare('UPDATE users SET storage_used_bytes = MAX(0, storage_used_bytes - ?) WHERE id = ?').run(bytes, userId);
+  stmtFreeStorageBytes.run(bytes, userId);
 }
 
 // ── Categories ──
@@ -308,20 +317,24 @@ app.get('/api/tasks/:id', (req, res) => {
   }
 });
 
+// Module-level Intl formatters — created once, reused on every request (Intl instantiation is expensive)
+const vnDateFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit', month: '2-digit', year: 'numeric',
+});
+const vnTimeFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
 /** Current date/time in Vietnam timezone using Intl (works regardless of server TZ). */
 function vietnamDateStr() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    day: '2-digit', month: '2-digit', year: 'numeric',
-  }).formatToParts(new Date());
+  const parts = vnDateFmt.formatToParts(new Date());
   const g = (t) => parts.find((p) => p.type === t)?.value ?? '';
   return `${g('day')}/${g('month')}/${g('year')}`;
 }
 function vietnamTimeStr() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date());
+  const parts = vnTimeFmt.formatToParts(new Date());
   const g = (t) => parts.find((p) => p.type === t)?.value ?? '';
   return `${g('hour')}:${g('minute')}`;
 }
@@ -541,19 +554,21 @@ app.get('/api/docs/:id/children', (req, res) => {
   }
 });
 
+// Single recursive CTE replaces the old N+1 while-loop (one DB round-trip regardless of depth)
+const stmtDocBreadcrumbs = db.prepare(`
+  WITH RECURSIVE tree(id, title, parent_id, depth) AS (
+    SELECT id, title, parent_id, 0 FROM docs WHERE id = ?
+    UNION ALL
+    SELECT d.id, d.title, d.parent_id, t.depth + 1
+    FROM docs d INNER JOIN tree t ON d.id = t.parent_id
+  )
+  SELECT id, title FROM tree ORDER BY depth DESC
+`);
+
 app.get('/api/docs/:id/breadcrumbs', (req, res) => {
   try {
-    const breadcrumbs = [];
-    let current = db.prepare('SELECT id, title, parent_id FROM docs WHERE id = ?').get(req.params.id);
-    if (!current) return res.status(404).json({ error: 'Document not found' });
-    let depth = 0;
-    while (current && depth < 50) { // guard against circular refs
-      breadcrumbs.unshift({ id: current.id, title: current.title });
-      current = current.parent_id
-        ? db.prepare('SELECT id, title, parent_id FROM docs WHERE id = ?').get(current.parent_id)
-        : null;
-      depth++;
-    }
+    const breadcrumbs = stmtDocBreadcrumbs.all(req.params.id);
+    if (breadcrumbs.length === 0) return res.status(404).json({ error: 'Document not found' });
     res.json(breadcrumbs);
   } catch (err) {
     console.error('GET /api/docs/:id/breadcrumbs error:', err);
