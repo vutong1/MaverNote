@@ -34,6 +34,10 @@
   --vibrancy: saturate(180%) blur(20px);
   --ring-color: rgba(0, 122, 255, 0.30);
   --surface-elevated: rgba(255, 255, 255, 0.90);
+  /* Aliases used by feature components */
+  --bg-primary: #ffffff;
+  --bg-secondary: rgba(246, 246, 248, 0.85);
+  --error: #ff3b30;
 }
 
 [data-theme="dark"] {
@@ -70,6 +74,10 @@
   --vibrancy: saturate(180%) blur(20px);
   --ring-color: rgba(10, 132, 255, 0.40);
   --surface-elevated: rgba(58, 58, 60, 0.80);
+  /* Aliases used by feature components */
+  --bg-primary: #1c1c1e;
+  --bg-secondary: rgba(44, 44, 46, 0.85);
+  --error: #ff453a;
 }
 
 @theme inline {
