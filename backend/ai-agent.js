@@ -97,6 +97,9 @@ const stmtBulkMoveTask           = db.prepare("UPDATE tasks SET category_id = ?,
 // executeTool — execute_task
 const stmtSearchTasksByTitle     = db.prepare('SELECT * FROM tasks WHERE title LIKE ? ORDER BY sort_order, task_number LIMIT 10');
 const stmtUpdateTaskStatusResult = db.prepare("UPDATE tasks SET status = ?, result = ?, updated_at = datetime('now') WHERE id = ?");
+// ai_config stored in app_settings table
+const stmtGetAiSetting     = db.prepare("SELECT value FROM app_settings WHERE key = ?");
+const stmtSetAiSetting     = db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)");
 
 // Module-level Vietnam timezone formatters
 const _vnDateFmt = new Intl.DateTimeFormat('en-GB', {
@@ -179,8 +182,60 @@ function loadTasksForCategory(categoryId) {
   return { tasks, categoryName };
 }
 
-function getTools() {
-  return [
+// ---------------------------------------------------------------------------
+// AI config — persisted in app_settings as JSON under key 'ai_config'
+// ---------------------------------------------------------------------------
+const AI_CONFIG_DEFAULTS = {
+  model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  temperature: 0.2,
+  max_rounds: 14,
+  max_rounds_stream: 8,
+  system_prompt_extra: '',
+  tools_disabled: [],
+};
+
+function getAiConfig() {
+  const row = stmtGetAiSetting.get('ai_config');
+  if (!row) return { ...AI_CONFIG_DEFAULTS };
+  try {
+    return { ...AI_CONFIG_DEFAULTS, ...JSON.parse(row.value) };
+  } catch {
+    return { ...AI_CONFIG_DEFAULTS };
+  }
+}
+
+function setAiConfig(patch) {
+  const current = getAiConfig();
+  const next = { ...current };
+  if (patch.model !== undefined) {
+    next.model = String(patch.model).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.temperature !== undefined) {
+    const t = Number(patch.temperature);
+    next.temperature = isNaN(t) ? AI_CONFIG_DEFAULTS.temperature : Math.max(0, Math.min(2, t));
+  }
+  if (patch.max_rounds !== undefined) {
+    const r = Math.floor(Number(patch.max_rounds));
+    next.max_rounds = isNaN(r) ? AI_CONFIG_DEFAULTS.max_rounds : Math.max(1, Math.min(30, r));
+  }
+  if (patch.max_rounds_stream !== undefined) {
+    const r = Math.floor(Number(patch.max_rounds_stream));
+    next.max_rounds_stream = isNaN(r) ? AI_CONFIG_DEFAULTS.max_rounds_stream : Math.max(1, Math.min(20, r));
+  }
+  if (patch.system_prompt_extra !== undefined) {
+    next.system_prompt_extra = String(patch.system_prompt_extra);
+  }
+  if (patch.tools_disabled !== undefined) {
+    next.tools_disabled = Array.isArray(patch.tools_disabled)
+      ? patch.tools_disabled.filter(s => typeof s === 'string')
+      : [];
+  }
+  stmtSetAiSetting.run('ai_config', JSON.stringify(next));
+  return next;
+}
+
+function getTools(toolsDisabled = []) {
+  const all = [
     {
       type: 'function',
       function: {
@@ -672,6 +727,9 @@ function getTools() {
       },
     },
   ];
+  if (!toolsDisabled || toolsDisabled.length === 0) return all;
+  const disabledSet = new Set(toolsDisabled);
+  return all.filter(t => !disabledSet.has(t.function.name));
 }
 
 function applyCreateTaskDefaults(body, context) {
@@ -1208,7 +1266,7 @@ function executeTool(name, rawArgs, context) {
   }
 }
 
-function buildSystemPrompt(context) {
+function buildSystemPrompt(context, cfg) {
   const ctx = typeof context === 'object' && context ? context : {};
   const hints = Array.isArray(ctx.columnHints) ? ctx.columnHints : [];
   const hintLines = hints.length
@@ -1253,20 +1311,20 @@ ${JSON.stringify(
 
 Custom columns → custom_fields UUID keys:
 ${hintLines}
-`;
+${cfg?.system_prompt_extra ? ('\nCustom workspace instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
 }
 
-async function openaiChat(messages, tools) {
+async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt } = {}) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
 
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const model = modelOpt || process.env.OPENAI_MODEL || 'gpt-4o-mini';
   const body = {
     model,
     messages,
     tools,
     tool_choice: 'auto',
-    temperature: 0.2,
+    temperature: tempOpt !== undefined ? tempOpt : 0.2,
   };
 
   const ac = new AbortController();
@@ -1301,8 +1359,9 @@ async function openaiChat(messages, tools) {
 }
 
 async function runAiChat(history, context) {
-  const tools = getTools();
-  const systemContent = buildSystemPrompt(context);
+  const cfg = getAiConfig();
+  const tools = getTools(cfg.tools_disabled);
+  const systemContent = buildSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
 
   for (const m of history) {
@@ -1311,9 +1370,9 @@ async function runAiChat(history, context) {
     apiMessages.push({ role: m.role, content: m.content });
   }
 
-  const maxRounds = 14;
+  const maxRounds = cfg.max_rounds;
   for (let round = 0; round < maxRounds; round++) {
-    const completion = await openaiChat(apiMessages, tools);
+    const completion = await openaiChat(apiMessages, tools, { model: cfg.model, temperature: cfg.temperature });
     const choice = completion.choices && completion.choices[0];
     if (!choice || !choice.message) {
       throw new Error('Invalid OpenAI response');
@@ -1397,18 +1456,19 @@ async function parseOpenAiStream(streamResponse, onToken) {
 async function runAiChatStream(history, context, onToken) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
-  const tools = getTools();
-  const systemContent = buildSystemPrompt(context);
+  const cfg = getAiConfig();
+  const model = cfg.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const tools = getTools(cfg.tools_disabled);
+  const systemContent = buildSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
   for (const m of history) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
     if (typeof m.content !== 'string') continue;
     apiMessages.push({ role: m.role, content: m.content });
   }
-  const maxRounds = 8;
+  const maxRounds = cfg.max_rounds_stream;
   for (let round = 0; round < maxRounds; round++) {
-    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: 0.2, stream: true };
+    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: cfg.temperature, stream: true };
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), 60000);
     let streamRes;
@@ -1443,4 +1503,4 @@ async function runAiChatStream(history, context, onToken) {
   onToken('Stopped after maximum tool rounds; please try a simpler request.');
 }
 
-module.exports = { runAiChat, runAiChatStream, executeTool, getTools };
+module.exports = { runAiChat, runAiChatStream, executeTool, getTools, getAiConfig, setAiConfig, buildSystemPrompt };

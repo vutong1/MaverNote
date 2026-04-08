@@ -186,6 +186,9 @@ export const api = {
   },
 
   ai: {
+    getConfig: () => fetchJSON<Record<string, unknown>>('/ai/config'),
+    updateConfig: (data: Record<string, unknown>) =>
+      fetchJSON<Record<string, unknown>>('/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
     chat: (body: {
       messages: Array<{ role: 'user' | 'assistant'; content: string }>;
       context: Record<string, unknown>;
