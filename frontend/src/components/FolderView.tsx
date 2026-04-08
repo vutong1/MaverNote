@@ -70,7 +70,7 @@ export default function FolderView({
   );
 
   return (
-    <div className="flex-1 overflow-auto p-6 sm:p-8">
+    <div className="flex-1 overflow-auto p-6 sm:p-8 pb-28">
       <div className="max-w-3xl mx-auto">
         <div className="flex items-center gap-3.5 mb-8">
           <div

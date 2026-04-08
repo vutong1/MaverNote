@@ -279,7 +279,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask }: KanbanVie
 
   return (
     <>
-      <div className="flex-1 overflow-auto p-3 sm:p-5">
+      <div className="flex-1 overflow-auto p-3 sm:p-5 pb-28">
         <div className="flex gap-3 sm:gap-4 min-h-full items-start overflow-x-auto pb-4">
           {columns.map((col) => {
             const colTasks = tasks.filter((t) => t.status === col.key);
