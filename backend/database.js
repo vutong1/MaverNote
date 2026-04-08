@@ -200,6 +200,9 @@ if (!taskCols.includes('reminders')) {
   db.exec("ALTER TABLE tasks ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'");
 }
 
+// Index for fast time-based pruning of the reminder delivery log (runs every 6 hours)
+db.exec('CREATE INDEX IF NOT EXISTS idx_rdl_fired_at ON reminder_delivery_log (fired_at_ms)');
+
 // app_settings + reminder_delivery_log already created in main schema block above
 
 // Legacy: task-list shares used scope "table"; align naming with UI "Project"

@@ -111,6 +111,7 @@ export default function NotificationBridge() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (!user) return; // don't poll when logged out — interval would make unauthenticated API calls
     if (!('geolocation' in navigator)) return;
 
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -179,7 +180,7 @@ export default function NotificationBridge() {
       cancelled = true;
       if (interval) clearInterval(interval);
     };
-  }, []);
+  }, [user]); // restart (and clean up) when auth state changes
 
   return null;
 }

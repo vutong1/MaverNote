@@ -606,12 +606,12 @@ function startReminderScheduler() {
 
   // Prune reminder_delivery_log entries older than 30 days every 6 hours
   // Prevents unbounded table growth from nagging reminders
+  // The statement is pre-compiled outside the callback to avoid repeated prepare() overhead
+  const stmtPruneLog = db.prepare('DELETE FROM reminder_delivery_log WHERE fired_at_ms < ?');
   schedule.scheduleJob({ rule: '0 */6 * * *', tz: VN_TZ }, () => {
     try {
       const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
-      const result = db.prepare(
-        'DELETE FROM reminder_delivery_log WHERE fired_at_ms < ?'
-      ).run(cutoffMs);
+      const result = stmtPruneLog.run(cutoffMs);
       if (result.changes > 0) {
         console.log(`[notifications] Pruned ${result.changes} old delivery log entries`);
       }
