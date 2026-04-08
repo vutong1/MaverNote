@@ -38,6 +38,9 @@
   --bg-primary: #ffffff;
   --bg-secondary: rgba(246, 246, 248, 0.85);
   --error: #ff3b30;
+  --bg-card: var(--card-bg);
+  --border-light: var(--border-color);
+  --bg-hover: var(--sidebar-hover);
 }
 
 [data-theme="dark"] {
@@ -78,6 +81,9 @@
   --bg-primary: #1c1c1e;
   --bg-secondary: rgba(44, 44, 46, 0.85);
   --error: #ff453a;
+  --bg-card: var(--card-bg);
+  --border-light: var(--border-color);
+  --bg-hover: var(--sidebar-hover);
 }
 
 @theme inline {

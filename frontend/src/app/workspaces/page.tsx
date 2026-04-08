@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Workspace } from '@/types';
-import { Plus, Settings, LogOut, Trash2, Users, RefreshCw } from 'lucide-react';
+import { Plus, Settings, LogOut, Trash2, Users, RefreshCw, X } from 'lucide-react';
 
 const WORKSPACE_COLORS = [
   '#007aff', '#34c759', '#ff9500', '#ff3b30', '#af52de',
@@ -258,66 +258,95 @@ export default function WorkspacesPage() {
 
       {/* ── Create workspace modal ── */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowCreate(false)}>
-          <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--bg-card)' }} onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-semibold mb-4">Create workspace</h2>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Name *</label>
-                <input
-                  className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  placeholder="My workspace"
-                  value={newName}
-                  onChange={e => setNewName(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleCreate()}
-                  autoFocus
-                />
+        <div
+          className="fixed inset-0 z-[220] overflow-y-auto overscroll-contain fade-in"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => { setShowCreate(false); setError(''); }}
+        >
+          <div className="flex min-h-full items-center justify-center px-4 py-6">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-ws-title"
+              className="w-full max-w-[min(440px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col max-h-[min(92dvh,640px)] min-h-0 border border-[var(--border-color)]"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">
+                <h2 id="create-ws-title" className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>New Workspace</h2>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] transition-colors"
+                  onClick={() => { setShowCreate(false); setError(''); }}
+                >
+                  <X size={16} style={{ color: 'var(--text-tertiary)' }} />
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Description</label>
-                <input
-                  className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  placeholder="Optional description"
-                  value={newDesc}
-                  onChange={e => setNewDesc(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Color</label>
-                <div className="flex gap-2 flex-wrap">
-                  {WORKSPACE_COLORS.map(c => (
-                    <button
-                      key={c}
-                      className="w-6 h-6 rounded-full transition"
-                      style={{
-                        background: c,
-                        outline: newColor === c ? `3px solid ${c}` : undefined,
-                        outlineOffset: '2px',
-                      }}
-                      onClick={() => setNewColor(c)}
-                    />
-                  ))}
+              {/* Body */}
+              <div className="space-y-4 p-5 overflow-y-auto min-h-0 flex-1">
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Name <span className="text-red-500">*</span></label>
+                  <input
+                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                    placeholder="My workspace"
+                    value={newName}
+                    onChange={e => setNewName(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleCreate()}
+                    autoFocus
+                  />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Description</label>
+                  <input
+                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                    placeholder="Optional description"
+                    value={newDesc}
+                    onChange={e => setNewDesc(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Color</label>
+                  <div className="flex gap-2.5 flex-wrap">
+                    {WORKSPACE_COLORS.map(c => (
+                      <button
+                        key={c}
+                        type="button"
+                        className="w-7 h-7 rounded-full transition-transform hover:scale-110 focus:outline-none"
+                        style={{
+                          background: c,
+                          outline: newColor === c ? `3px solid ${c}` : undefined,
+                          outlineOffset: '2px',
+                          boxShadow: newColor === c ? '0 0 0 1px white' : undefined,
+                        }}
+                        onClick={() => setNewColor(c)}
+                      />
+                    ))}
+                  </div>
+                </div>
+                {error && <p className="text-xs text-red-500">{error}</p>}
               </div>
-            </div>
-            {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition"
-                onClick={() => { setShowCreate(false); setError(''); }}
-              >
-                Cancel
-              </button>
-              <button
-                className="px-4 py-2 text-sm rounded-lg font-medium text-white transition"
-                style={{ background: newColor }}
-                disabled={creating}
-                onClick={handleCreate}
-              >
-                {creating ? 'Creating…' : 'Create'}
-              </button>
+              {/* Footer */}
+              <div className="flex justify-end gap-2 px-5 py-4 border-t border-[var(--border-color)] shrink-0">
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition"
+                  style={{ color: 'var(--text-primary)' }}
+                  onClick={() => { setShowCreate(false); setError(''); }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg font-medium text-white transition disabled:opacity-50"
+                  style={{ background: newColor }}
+                  disabled={creating}
+                  onClick={handleCreate}
+                >
+                  {creating ? 'Creating…' : 'Create'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -325,53 +354,91 @@ export default function WorkspacesPage() {
 
       {/* ── Edit workspace modal ── */}
       {editId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setEditId(null)}>
-          <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--bg-card)' }} onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-semibold mb-4">Edit workspace</h2>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Name</label>
-                <input
-                  className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  value={editName}
-                  onChange={e => setEditName(e.target.value)}
-                  autoFocus
-                />
+        <div
+          className="fixed inset-0 z-[220] overflow-y-auto overscroll-contain fade-in"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => setEditId(null)}
+        >
+          <div className="flex min-h-full items-center justify-center px-4 py-6">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-ws-title"
+              className="w-full max-w-[min(440px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col max-h-[min(92dvh,620px)] min-h-0 border border-[var(--border-color)]"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">
+                <h2 id="edit-ws-title" className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>Edit Workspace</h2>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] transition-colors"
+                  onClick={() => setEditId(null)}
+                >
+                  <X size={16} style={{ color: 'var(--text-tertiary)' }} />
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Description</label>
-                <input
-                  className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  value={editDesc}
-                  onChange={e => setEditDesc(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Color</label>
-                <div className="flex gap-2 flex-wrap">
-                  {WORKSPACE_COLORS.map(c => (
-                    <button
-                      key={c}
-                      className="w-6 h-6 rounded-full transition"
-                      style={{ background: c, outline: editColor === c ? `3px solid ${c}` : undefined, outlineOffset: '2px' }}
-                      onClick={() => setEditColor(c)}
-                    />
-                  ))}
+              {/* Body */}
+              <div className="space-y-4 p-5 overflow-y-auto min-h-0 flex-1">
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Name</label>
+                  <input
+                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Description</label>
+                  <input
+                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                    value={editDesc}
+                    onChange={e => setEditDesc(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Color</label>
+                  <div className="flex gap-2.5 flex-wrap">
+                    {WORKSPACE_COLORS.map(c => (
+                      <button
+                        key={c}
+                        type="button"
+                        className="w-7 h-7 rounded-full transition-transform hover:scale-110 focus:outline-none"
+                        style={{
+                          background: c,
+                          outline: editColor === c ? `3px solid ${c}` : undefined,
+                          outlineOffset: '2px',
+                          boxShadow: editColor === c ? '0 0 0 1px white' : undefined,
+                        }}
+                        onClick={() => setEditColor(c)}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex justify-end gap-2 mt-5">
-              <button className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition" onClick={() => setEditId(null)}>Cancel</button>
-              <button
-                className="px-4 py-2 text-sm rounded-lg font-medium text-white transition"
-                style={{ background: editColor }}
-                disabled={editSaving}
-                onClick={handleSaveEdit}
-              >
-                {editSaving ? 'Saving…' : 'Save'}
-              </button>
+              {/* Footer */}
+              <div className="flex justify-end gap-2 px-5 py-4 border-t border-[var(--border-color)] shrink-0">
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition"
+                  style={{ color: 'var(--text-primary)' }}
+                  onClick={() => setEditId(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg font-medium text-white transition disabled:opacity-50"
+                  style={{ background: editColor }}
+                  disabled={editSaving}
+                  onClick={handleSaveEdit}
+                >
+                  {editSaving ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -379,21 +446,48 @@ export default function WorkspacesPage() {
 
       {/* ── Delete confirm modal ── */}
       {deleteId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setDeleteId(null)}>
-          <div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--bg-card)' }} onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-semibold mb-2">Delete workspace?</h2>
-            <p className="text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
-              This will permanently delete all tasks, categories, and documents in this workspace. This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition" onClick={() => setDeleteId(null)}>Cancel</button>
-              <button
-                className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-red-500 hover:bg-red-600 transition"
-                disabled={deleting}
-                onClick={handleDelete}
-              >
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
+        <div
+          className="fixed inset-0 z-[220] overflow-y-auto overscroll-contain fade-in"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => setDeleteId(null)}
+        >
+          <div className="flex min-h-full items-center justify-center px-4 py-6">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-ws-title"
+              className="w-full max-w-[min(400px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col min-h-0 border border-[var(--border-color)]"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="border-b border-[var(--border-color)] px-5 py-4 shrink-0">
+                <h2 id="delete-ws-title" className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>Delete workspace?</h2>
+              </div>
+              {/* Body */}
+              <div className="p-5">
+                <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  This will permanently delete all tasks, categories, and documents in this workspace. This action cannot be undone.
+                </p>
+              </div>
+              {/* Footer */}
+              <div className="flex justify-end gap-2 px-5 py-4 border-t border-[var(--border-color)] shrink-0">
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg hover:bg-[var(--bg-hover)] transition"
+                  style={{ color: 'var(--text-primary)' }}
+                  onClick={() => setDeleteId(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-red-500 hover:bg-red-600 transition disabled:opacity-50"
+                  disabled={deleting}
+                  onClick={handleDelete}
+                >
+                  {deleting ? 'Deleting…' : 'Delete'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -401,65 +495,94 @@ export default function WorkspacesPage() {
 
       {/* ── Members panel ── */}
       {membersWsId && membersWs && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setMembersWsId(null)}>
-          <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" style={{ background: 'var(--bg-card)' }} onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">Members — {membersWs.name}</h2>
-              <button className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition" onClick={() => setMembersWsId(null)}>✕</button>
-            </div>
-
-            {/* Invite form */}
-            {(membersWs.role === 'owner' || membersWs.role === 'admin') && (
-              <div className="flex gap-2 mb-4">
-                <input
-                  className="flex-1 px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  placeholder="Email address"
-                  value={inviteEmail}
-                  onChange={e => setInviteEmail(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleInvite()}
-                />
-                <select
-                  className="px-2 py-2 rounded-lg border text-sm outline-none bg-transparent"
-                  style={{ borderColor: 'var(--border)' }}
-                  value={inviteRole}
-                  onChange={e => setInviteRole(e.target.value as 'member' | 'admin')}
-                >
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
-                </select>
+        <div
+          className="fixed inset-0 z-[220] overflow-y-auto overscroll-contain fade-in"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => setMembersWsId(null)}
+        >
+          <div className="flex min-h-full items-center justify-center px-4 py-6">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="members-ws-title"
+              className="w-full max-w-[min(480px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col max-h-[min(88dvh,640px)] min-h-0 border border-[var(--border-color)]"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white text-xs font-bold" style={{ background: membersWs.color }}>
+                    {membersWs.name.charAt(0).toUpperCase()}
+                  </div>
+                  <h2 id="members-ws-title" className="text-[15px] font-semibold truncate" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>Members — {membersWs.name}</h2>
+                </div>
                 <button
-                  className="px-3 py-2 rounded-lg text-sm font-medium text-white transition"
-                  style={{ background: 'var(--primary)' }}
-                  disabled={inviting}
-                  onClick={handleInvite}
+                  type="button"
+                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] transition-colors shrink-0"
+                  onClick={() => setMembersWsId(null)}
                 >
-                  {inviting ? '…' : 'Invite'}
+                  <X size={16} style={{ color: 'var(--text-tertiary)' }} />
                 </button>
               </div>
-            )}
-            {inviteError && <p className="text-xs text-red-500 mb-2">{inviteError}</p>}
 
-            {/* Members list */}
-            <div className="overflow-y-auto flex-1 space-y-1">
-              {membersLoading ? (
-                <div className="text-sm text-center py-4" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
-              ) : members.map(m => (
-                <div key={m.user_id} className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[var(--bg-hover)] transition">
-                  <div>
-                    <div className="text-sm font-medium">{m.name || m.email}</div>
-                    <div className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{m.email} · {m.role}</div>
-                  </div>
-                  {membersWs.role === 'owner' && m.user_id !== user?.id && (
-                    <button
-                      className="p-1.5 rounded hover:bg-red-100 hover:text-red-600 transition"
-                      onClick={() => handleRemoveMember(membersWsId, m.user_id)}
+              {/* Invite form */}
+              {(membersWs.role === 'owner' || membersWs.role === 'admin') && (
+                <div className="px-5 py-4 border-b border-[var(--border-color)] shrink-0">
+                  <p className="text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Invite member</p>
+                  <div className="flex gap-2">
+                    <input
+                      className="flex-1 px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent min-w-0"
+                      style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                      placeholder="Email address"
+                      value={inviteEmail}
+                      onChange={e => setInviteEmail(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleInvite()}
+                    />
+                    <select
+                      className="px-2 py-2 rounded-lg border text-sm outline-none bg-transparent shrink-0"
+                      style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                      value={inviteRole}
+                      onChange={e => setInviteRole(e.target.value as 'member' | 'admin')}
                     >
-                      <Trash2 size={12} />
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 shrink-0"
+                      style={{ background: 'var(--primary)' }}
+                      disabled={inviting}
+                      onClick={handleInvite}
+                    >
+                      {inviting ? '…' : 'Invite'}
                     </button>
-                  )}
+                  </div>
+                  {inviteError && <p className="text-xs text-red-500 mt-1.5">{inviteError}</p>}
                 </div>
-              ))}
+              )}
+
+              {/* Members list */}
+              <div className="overflow-y-auto flex-1 p-3">
+                {membersLoading ? (
+                  <div className="text-[13px] text-center py-6" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
+                ) : members.map(m => (
+                  <div key={m.user_id} className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] transition">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{m.name || m.email}</div>
+                      <div className="text-xs truncate" style={{ color: 'var(--text-tertiary)' }}>{m.email} · {m.role}</div>
+                    </div>
+                    {membersWs.role === 'owner' && m.user_id !== user?.id && (
+                      <button
+                        type="button"
+                        className="p-1.5 rounded-lg hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-900/30 transition shrink-0 ml-2"
+                        onClick={() => handleRemoveMember(membersWsId, m.user_id)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
