@@ -198,6 +198,7 @@ export const api = {
       body: { messages: Array<{ role: 'user' | 'assistant'; content: string }>; context: Record<string, unknown> },
       onToken: (token: string) => void,
       onError: (err: string) => void,
+      onDone?: (meta: { model?: string }) => void,
     ): Promise<void> => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 90000);
@@ -224,8 +225,9 @@ export const api = {
             const raw = line.slice(6).trim();
             if (raw === '[DONE]') break outer;
             try {
-              const parsed = JSON.parse(raw) as { token?: string; error?: string };
+              const parsed = JSON.parse(raw) as { token?: string; error?: string; model?: string };
               if (parsed.error) { onError(parsed.error); return; }
+              if (parsed.model) { onDone?.({ model: parsed.model }); }
               if (parsed.token) onToken(parsed.token);
             } catch { /* ignore malformed chunk */ }
           }

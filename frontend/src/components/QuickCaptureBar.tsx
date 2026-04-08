@@ -41,7 +41,7 @@ const MAX_SESSION_MESSAGES = 10;
 const ACCENT_LIGHT = '#007aff';
 const ACCENT_DARK = '#0a84ff';
 
-type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type ChatMessage = { role: 'user' | 'assistant'; content: string; model?: string };
 
 function AssistantMarkdown({ content }: { content: string }) {
   return (
@@ -191,6 +191,7 @@ export default function QuickCaptureBar({
     setChatLoading(true);
     setMessages((prev) => [...prev, { role: 'assistant' as const, content: '' }]);
     let accumulated = '';
+    let streamedModel = '';
     try {
       await api.ai.chatStream(
         { messages: historyForApi, context: context as unknown as Record<string, unknown> },
@@ -217,7 +218,19 @@ export default function QuickCaptureBar({
             return updated;
           });
         },
+        (meta) => { if (meta.model) streamedModel = meta.model; },
       );
+      // Attach model label to last assistant message
+      if (streamedModel) {
+        setMessages((prev) => {
+          const updated = [...prev];
+          const last = updated.length - 1;
+          if (last >= 0 && updated[last].role === 'assistant') {
+            updated[last] = { ...updated[last], model: streamedModel };
+          }
+          return updated;
+        });
+      }
       if (onAfterAgentAction) await onAfterAgentAction();
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Request failed';
@@ -363,6 +376,16 @@ export default function QuickCaptureBar({
                   {m.role === 'assistant'
                     ? <AssistantMarkdown content={m.content} />
                     : <span className="whitespace-pre-wrap">{m.content}</span>}
+                  {m.role === 'assistant' && m.model && (
+                    <div className="mt-1.5 flex items-center gap-1">
+                      <span
+                        className="text-[9.5px] px-1.5 py-[1px] rounded font-mono"
+                        style={{ color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)' }}
+                      >
+                        {m.model}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

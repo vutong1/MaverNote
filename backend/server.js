@@ -1012,9 +1012,10 @@ Rules:
 
 app.post('/api/ai/chat', async (req, res) => {
   try {
-    if (!process.env.OPENAI_API_KEY) {
+    const chatCfg = getAiConfig();
+    if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
       return res.status(503).json({
-        error: 'AI is not configured. Set OPENAI_API_KEY on the backend environment.',
+        error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.',
       });
     }
     const { messages, context } = req.body || {};
@@ -1039,8 +1040,9 @@ app.post('/api/ai/chat', async (req, res) => {
 // ── AI agent chat – streaming (SSE) ──
 
 app.post('/api/ai/chat/stream', async (req, res) => {
-  if (!process.env.OPENAI_API_KEY) {
-    return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY on the backend environment.' });
+  const streamCfg = getAiConfig();
+  if (!streamCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
+    return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.' });
   }
   const { messages, context } = req.body || {};
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -1063,6 +1065,7 @@ app.post('/api/ai/chat/stream', async (req, res) => {
       context && typeof context === 'object' ? context : {},
       (token) => { res.write(`data: ${JSON.stringify({ token })}\n\n`); },
     );
+    res.write(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
   } catch (err) {
     console.error('AI chat stream error:', err);
     res.write(`data: ${JSON.stringify({ error: err.message || 'AI chat failed' })}\n\n`);
@@ -1076,10 +1079,13 @@ app.post('/api/ai/chat/stream', async (req, res) => {
 app.get('/api/ai/config', (req, res) => {
   try {
     const cfg = getAiConfig();
+    const { openai_api_key, ...safeCfg } = cfg;
     const allTools = getTools([]);
     const preview = buildSystemPrompt({}, cfg);
     res.json({
-      ...cfg,
+      ...safeCfg,
+      openai_api_key_set: !!openai_api_key,
+      openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
       all_tools: allTools.map(t => ({
         name: t.function.name,
         description: t.function.description,
@@ -1096,10 +1102,13 @@ app.put('/api/ai/config', (req, res) => {
   try {
     const patch = req.body || {};
     const updated = setAiConfig(patch);
+    const { openai_api_key, ...safeUpdated } = updated;
     const allTools = getTools([]);
     const preview = buildSystemPrompt({}, updated);
     res.json({
-      ...updated,
+      ...safeUpdated,
+      openai_api_key_set: !!openai_api_key,
+      openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
       all_tools: allTools.map(t => ({
         name: t.function.name,
         description: t.function.description,
