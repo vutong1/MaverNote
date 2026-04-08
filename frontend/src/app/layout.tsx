@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/lib/theme-context";
@@ -16,8 +16,11 @@ export const metadata: Metadata = {
   title: "MaverNote",
   description: "AI-powered task & productivity management",
   manifest: '/manifest.json',
-  themeColor: '#007aff',
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'AIMaver' },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#007aff',
 };
 
 export default function RootLayout({

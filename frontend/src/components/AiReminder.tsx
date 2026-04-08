@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, AlarmClock, X } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 import type { Task } from '@/types';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -108,15 +109,18 @@ function buildAlerts(tasks: Task[]): Alert[] {
 export default function AiReminder() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
 
   const check = useCallback(async () => {
+    if (!workspaceId) return;
     try {
-      const tasks = await api.tasks.list();
+      const tasks = await api.tasks.list(workspaceId);
       setAlerts(buildAlerts(tasks));
     } catch {
       // Silent: don't surface polling errors to the user
     }
-  }, []);
+  }, [workspaceId]);
 
   // Initial check + polling every 60 s
   useEffect(() => {
