@@ -12,6 +12,7 @@ import AddTaskModal from '@/components/AddTaskModal';
 import SmartGroupedProjectView from '@/components/SmartGroupedProjectView';
 import TodayFocusView from '@/components/TodayFocusView';
 import QuickCaptureBar, { buildAiColumnHints, buildAiColumnsSummary } from '@/components/QuickCaptureBar';
+import AiReminder from '@/components/AiReminder';
 import DocumentView from '@/components/DocumentView';
 import FolderView from '@/components/FolderView';
 import TaskDetailModal from '@/components/TaskDetailModal';
@@ -895,6 +896,7 @@ function HomeInner() {
         }}
         onAfterAgentAction={loadData}
       />
+      <AiReminder />
     </div>
   );
 }
