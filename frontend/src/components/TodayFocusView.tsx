@@ -516,10 +516,14 @@ export default function TodayFocusView({ tasks, onUpdateTask, onOpenDetail, onCr
               <circle cx="4" cy="20" r="2" />
             </svg>
             <p
-              className="text-[16px] font-bold"
+              className="text-[16px] font-bold flex items-center justify-center gap-2"
               style={{ color: 'var(--success)' }}
             >
-              All caught up! 🎉
+              All caught up!
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+              </svg>
             </p>
             <p
               className="text-[13px] mt-1.5 max-w-xs mx-auto leading-relaxed"
