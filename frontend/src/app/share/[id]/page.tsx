@@ -24,7 +24,7 @@ import { lazy, Suspense } from 'react';
 
 const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
 
-const API = 'http://localhost:4000/api';
+const API = '/api';
 
 interface ShareInfo { id: string; mode: string; is_public: number; category_id: string | null; doc_id: string | null }
 interface ShareMetrics { total: number; completed: number; inProgress: number; stalled: number; todo: number; completionRate: number; startDate: string | null; endDate: string | null; totalWorkloadDays: number }
