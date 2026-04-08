@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import { useWorkspace } from '@/lib/workspace-context';
 import { chartFillByIndex } from '@/lib/chart-palette';
 import type { Category, Task } from '@/types';
 import {
@@ -125,6 +126,8 @@ export default function DashboardPage() {
 }
 
 function DashboardInner() {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [tasks, setTasks] = useState<Task[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [stats, setStats] = useState<{
@@ -140,7 +143,7 @@ function DashboardInner() {
     setLoading(true);
     setError(null);
     try {
-      const [t, c, s] = await Promise.all([api.tasks.list(), api.categories.list(), api.stats()]);
+      const [t, c, s] = await Promise.all([api.tasks.list(workspaceId), api.categories.list(workspaceId), api.stats(workspaceId)]);
       setTasks(t);
       setCategories(c);
       setStats(s);
@@ -150,7 +153,7 @@ function DashboardInner() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [workspaceId]);
 
   useEffect(() => {
     load();

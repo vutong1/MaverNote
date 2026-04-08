@@ -1,20 +1,36 @@
 'use client';
 
 import { useAuth } from '@/lib/auth-context';
-import { useRouter } from 'next/navigation';
+import { useWorkspace } from '@/lib/workspace-context';
+import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 
-export default function AuthGuard({ children }: { children: ReactNode }) {
+interface AuthGuardProps {
+  children: ReactNode;
+  /** When true, skip the workspace-selection redirect (e.g. on /workspaces itself). */
+  skipWorkspaceCheck?: boolean;
+}
+
+export default function AuthGuard({ children, skipWorkspaceCheck = false }: AuthGuardProps) {
   const { user, loading } = useAuth();
+  const { currentWorkspace, loading: wsLoading } = useWorkspace();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (!loading && !user) {
+    if (loading) return;
+    if (!user) {
       router.replace('/login');
+      return;
     }
-  }, [loading, user, router]);
+    if (skipWorkspaceCheck) return;
+    if (wsLoading) return;
+    if (!currentWorkspace && pathname !== '/workspaces') {
+      router.replace('/workspaces');
+    }
+  }, [loading, wsLoading, user, currentWorkspace, router, skipWorkspaceCheck, pathname]);
 
-  if (loading) {
+  if (loading || wsLoading) {
     return (
       <div className="flex h-screen items-center justify-center" style={{ background: 'var(--background)' }}>
         <div className="flex flex-col items-center gap-4">
@@ -28,6 +44,8 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   if (!user) return null;
+  if (!skipWorkspaceCheck && !currentWorkspace) return null;
 
   return <>{children}</>;
 }
+

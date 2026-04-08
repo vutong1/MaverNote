@@ -274,4 +274,198 @@ try {
   console.error('[boot] Admin seed error (users table may not exist yet):', seedErr.message);
 }
 
+// ── Workspaces ──
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workspaces (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT '#007aff',
+      icon TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS workspace_members (
+      workspace_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('owner', 'admin', 'member')),
+      joined_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (workspace_id, user_id)
+    );
+  `);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id);
+    CREATE INDEX IF NOT EXISTS idx_workspace_members_ws   ON workspace_members(workspace_id);
+  `);
+} catch (wsErr) {
+  console.error('[boot] workspace tables migration error:', wsErr.message);
+}
+
+// ── Add workspace_id column to data tables (migration for existing databases) ──
+const catMeta   = db.prepare('PRAGMA table_info(categories)').all().map(c => c.name);
+const taskMeta  = db.prepare('PRAGMA table_info(tasks)').all().map(c => c.name);
+const docMeta   = db.prepare('PRAGMA table_info(docs)').all().map(c => c.name);
+const shareMeta = db.prepare('PRAGMA table_info(shares)').all().map(c => c.name);
+
+if (!catMeta.includes('workspace_id')) {
+  db.exec("ALTER TABLE categories ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
+}
+if (!taskMeta.includes('workspace_id')) {
+  db.exec("ALTER TABLE tasks ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
+}
+if (!docMeta.includes('workspace_id')) {
+  db.exec("ALTER TABLE docs ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
+}
+if (!shareMeta.includes('workspace_id')) {
+  db.exec("ALTER TABLE shares ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
+}
+
+// Workspace-scoped data indexes
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_categories_workspace ON categories(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_tasks_workspace      ON tasks(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_docs_workspace       ON docs(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_shares_workspace     ON shares(workspace_id);
+`);
+
+// ── New feature tables ──
+
+// Subtasks: parent_task_id on tasks
+try {
+  const taskColsNew = db.prepare('PRAGMA table_info(tasks)').all().map(c => c.name);
+  if (!taskColsNew.includes('parent_task_id')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN parent_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE");
+    db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id)');
+  }
+  if (!taskColsNew.includes('recurrence')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN recurrence TEXT NOT NULL DEFAULT ''");
+  }
+} catch (e) { console.error('[boot] tasks new cols:', e.message); }
+
+// User extra columns
+try {
+  const userColsNew = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+  if (!userColsNew.includes('timezone')) {
+    db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh'");
+  }
+  if (!userColsNew.includes('email_notify')) {
+    db.exec("ALTER TABLE users ADD COLUMN email_notify TEXT NOT NULL DEFAULT ''");
+  }
+} catch(e) { console.error('[boot] users new cols:', e.message); }
+
+// Task comments
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_comments (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      workspace_id TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id);
+    CREATE INDEX IF NOT EXISTS idx_task_comments_ws ON task_comments(workspace_id);
+  `);
+} catch(e) { console.error('[boot] task_comments table:', e.message); }
+
+// Tags
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#007aff',
+      workspace_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(workspace_id, name)
+    );
+    CREATE TABLE IF NOT EXISTS task_tags (
+      task_id TEXT NOT NULL,
+      tag_id TEXT NOT NULL,
+      workspace_id TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (task_id, tag_id),
+      FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_tags_workspace ON tags(workspace_id);
+    CREATE INDEX IF NOT EXISTS idx_task_tags_task ON task_tags(task_id);
+    CREATE INDEX IF NOT EXISTS idx_task_tags_tag ON task_tags(tag_id);
+  `);
+} catch(e) { console.error('[boot] tags tables:', e.message); }
+
+// Time entries
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS time_entries (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      duration_minutes INTEGER,
+      note TEXT NOT NULL DEFAULT '',
+      workspace_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id);
+    CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
+    CREATE INDEX IF NOT EXISTS idx_time_entries_ws ON time_entries(workspace_id);
+  `);
+} catch(e) { console.error('[boot] time_entries table:', e.message); }
+
+// Activity log
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT '',
+      user_id TEXT NOT NULL DEFAULT '',
+      user_name TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL DEFAULT '',
+      entity_type TEXT NOT NULL DEFAULT '',
+      entity_id TEXT NOT NULL DEFAULT '',
+      entity_title TEXT NOT NULL DEFAULT '',
+      meta TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_ws ON activity_log(workspace_id);
+    CREATE INDEX IF NOT EXISTS idx_activity_entity ON activity_log(entity_id);
+    CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at);
+  `);
+} catch(e) { console.error('[boot] activity_log table:', e.message); }
+
+// FTS5 virtual table for full-text task search
+try {
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS tasks_fts USING fts5(
+      title, notes, description, work_for, assignees,
+      content='tasks', content_rowid='rowid',
+      tokenize='porter unicode61'
+    );
+    CREATE TRIGGER IF NOT EXISTS tasks_fts_ai AFTER INSERT ON tasks BEGIN
+      INSERT INTO tasks_fts(rowid, title, notes, description, work_for, assignees)
+      VALUES (new.rowid, new.title, COALESCE(new.notes,''), COALESCE(new.description,''), COALESCE(new.work_for,''), COALESCE(new.assignees,''));
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_fts_ad AFTER DELETE ON tasks BEGIN
+      INSERT INTO tasks_fts(tasks_fts, rowid, title, notes, description, work_for, assignees)
+      VALUES ('delete', old.rowid, old.title, COALESCE(old.notes,''), COALESCE(old.description,''), COALESCE(old.work_for,''), COALESCE(old.assignees,''));
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_fts_au AFTER UPDATE ON tasks BEGIN
+      INSERT INTO tasks_fts(tasks_fts, rowid, title, notes, description, work_for, assignees)
+      VALUES ('delete', old.rowid, old.title, COALESCE(old.notes,''), COALESCE(old.description,''), COALESCE(old.work_for,''), COALESCE(old.assignees,''));
+      INSERT INTO tasks_fts(rowid, title, notes, description, work_for, assignees)
+      VALUES (new.rowid, new.title, COALESCE(new.notes,''), COALESCE(new.description,''), COALESCE(new.work_for,''), COALESCE(new.assignees,''));
+    END;
+  `);
+  // Rebuild FTS index from existing data (idempotent)
+  db.exec("INSERT OR IGNORE INTO tasks_fts(tasks_fts) VALUES('rebuild')");
+} catch(e) { console.error('[boot] FTS5 setup:', e.message); }
+
 module.exports = db;

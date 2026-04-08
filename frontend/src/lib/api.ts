@@ -35,9 +35,31 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  workspaces: {
+    list: () => fetchJSON<import('@/types').Workspace[]>('/workspaces'),
+    create: (data: { name: string; description?: string; color?: string; icon?: string }) =>
+      fetchJSON<import('@/types').Workspace>('/workspaces', { method: 'POST', body: JSON.stringify(data) }),
+    get: (id: string) => fetchJSON<import('@/types').Workspace>(`/workspaces/${id}`),
+    update: (id: string, data: Partial<import('@/types').Workspace>) =>
+      fetchJSON<import('@/types').Workspace>(`/workspaces/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) => fetchJSON<{ success: boolean }>(`/workspaces/${id}`, { method: 'DELETE' }),
+    listMembers: (id: string) =>
+      fetchJSON<import('@/types').WorkspaceMember[]>(`/workspaces/${id}/members`),
+    inviteMember: (id: string, email: string, role: string = 'member') =>
+      fetchJSON<{ success: boolean; user_id: string; role: string }>(`/workspaces/${id}/members`, {
+        method: 'POST', body: JSON.stringify({ email, role }),
+      }),
+    updateMember: (id: string, userId: string, role: string) =>
+      fetchJSON<{ success: boolean }>(`/workspaces/${id}/members/${userId}`, {
+        method: 'PUT', body: JSON.stringify({ role }),
+      }),
+    removeMember: (id: string, userId: string) =>
+      fetchJSON<{ success: boolean }>(`/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
+  },
+
   categories: {
-    list: () => fetchJSON<import('@/types').Category[]>('/categories'),
-    create: (data: Partial<import('@/types').Category>) =>
+    list: (workspaceId: string) => fetchJSON<import('@/types').Category[]>(`/categories?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (data: Partial<import('@/types').Category> & { workspace_id: string }) =>
       fetchJSON<import('@/types').Category>('/categories', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<import('@/types').Category>) =>
       fetchJSON<import('@/types').Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -46,34 +68,35 @@ export const api = {
   },
 
   tasks: {
-    list: (params?: Record<string, string>) => {
-      const query = params ? '?' + new URLSearchParams(params).toString() : '';
-      return fetchJSON<import('@/types').Task[]>(`/tasks${query}`);
+    list: (workspaceId: string, params?: Record<string, string>) => {
+      const qp = new URLSearchParams({ workspace_id: workspaceId, ...params });
+      return fetchJSON<import('@/types').Task[]>(`/tasks?${qp.toString()}`);
     },
     get: (id: string) => fetchJSON<import('@/types').Task>(`/tasks/${id}`),
-    create: (data: Partial<import('@/types').Task>) =>
+    create: (data: Partial<import('@/types').Task> & { workspace_id: string }) =>
       fetchJSON<import('@/types').Task>('/tasks', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<import('@/types').Task>) =>
       fetchJSON<import('@/types').Task>(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) =>
       fetchJSON<{ success: boolean }>(`/tasks/${id}`, { method: 'DELETE' }),
-    reorder: (taskIds: string[]) =>
-      fetchJSON<{ success: boolean }>('/tasks/reorder', { method: 'POST', body: JSON.stringify({ taskIds }) }),
+    reorder: (taskIds: string[], workspaceId?: string) =>
+      fetchJSON<{ success: boolean }>('/tasks/reorder', { method: 'POST', body: JSON.stringify({ taskIds, workspace_id: workspaceId }) }),
   },
 
   docs: {
-    list: (params?: Record<string, string>) => {
-      const query = params ? '?' + new URLSearchParams(params).toString() : '';
-      return fetchJSON<import('@/types').Doc[]>(`/docs${query}`);
+    list: (workspaceId: string, params?: Record<string, string>) => {
+      const qp = new URLSearchParams({ workspace_id: workspaceId, ...params });
+      return fetchJSON<import('@/types').Doc[]>(`/docs?${qp.toString()}`);
     },
-    tree: (categoryId?: string) => {
-      const query = categoryId ? `?category_id=${categoryId}` : '';
-      return fetchJSON<import('@/types').Doc[]>(`/docs/tree${query}`);
+    tree: (workspaceId: string, categoryId?: string) => {
+      const qp = new URLSearchParams({ workspace_id: workspaceId });
+      if (categoryId) qp.set('category_id', categoryId);
+      return fetchJSON<import('@/types').Doc[]>(`/docs/tree?${qp.toString()}`);
     },
     get: (id: string) => fetchJSON<import('@/types').Doc>(`/docs/${id}`),
     children: (id: string) => fetchJSON<import('@/types').Doc[]>(`/docs/${id}/children`),
     breadcrumbs: (id: string) => fetchJSON<import('@/types').DocBreadcrumb[]>(`/docs/${id}/breadcrumbs`),
-    create: (data: Partial<import('@/types').Doc>) =>
+    create: (data: Partial<import('@/types').Doc> & { workspace_id: string }) =>
       fetchJSON<import('@/types').Doc>('/docs', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<import('@/types').Doc>) =>
       fetchJSON<import('@/types').Doc>(`/docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -82,10 +105,10 @@ export const api = {
   },
 
   shares: {
-    create: (data: { category_id?: string | null; doc_id?: string | null; scope?: string; mode?: string; is_public?: boolean }) =>
+    create: (data: { category_id?: string | null; doc_id?: string | null; scope?: string; mode?: string; is_public?: boolean; workspace_id: string }) =>
       fetchJSON<{ id: string; category_id: string | null; doc_id: string | null; scope: string; mode: string; is_public: number; created_at: string }>('/shares', { method: 'POST', body: JSON.stringify(data) }),
-    list: (params: { category_id?: string | null; doc_id?: string; all_tasks?: boolean }) => {
-      const qp = new URLSearchParams();
+    list: (params: { workspace_id: string; category_id?: string | null; doc_id?: string; all_tasks?: boolean }) => {
+      const qp = new URLSearchParams({ workspace_id: params.workspace_id });
       if (params.doc_id) qp.set('doc_id', params.doc_id);
       else if (params.category_id) qp.set('category_id', params.category_id);
       else if (params.all_tasks) qp.set('all_tasks', '1');
@@ -97,7 +120,7 @@ export const api = {
       fetchJSON<unknown>(`/public/share/${shareId}`),
   },
 
-  stats: () => fetchJSON<{ total: number; completed: number; inProgress: number; stalled: number }>('/stats'),
+  stats: (workspaceId: string) => fetchJSON<{ total: number; completed: number; inProgress: number; stalled: number }>(`/stats?workspace_id=${encodeURIComponent(workspaceId)}`),
 
   settings: {
     notifications: {
@@ -275,5 +298,82 @@ export const api = {
     revokeUser: (id: string) =>
       fetchJSON<import('@/types').User>(`/admin/users/${id}/revoke`, { method: 'POST', body: '{}' }),
     stats: () => fetchJSON<import('@/types').AdminStats>('/admin/stats'),
+  },
+
+  comments: {
+    list: (taskId: string) =>
+      fetchJSON<import('@/types').TaskComment[]>(`/tasks/${taskId}/comments`),
+    create: (taskId: string, content: string) =>
+      fetchJSON<import('@/types').TaskComment>(`/tasks/${taskId}/comments`, {
+        method: 'POST', body: JSON.stringify({ content }),
+      }),
+    delete: (commentId: string) =>
+      fetchJSON<{ success: boolean }>(`/comments/${commentId}`, { method: 'DELETE' }),
+  },
+
+  tags: {
+    list: (workspaceId: string) =>
+      fetchJSON<import('@/types').Tag[]>(`/tags?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (data: { name: string; color?: string; workspace_id: string }) =>
+      fetchJSON<import('@/types').Tag>('/tags', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: { name?: string; color?: string }) =>
+      fetchJSON<import('@/types').Tag>(`/tags/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/tags/${id}`, { method: 'DELETE' }),
+    getTaskTags: (taskId: string) =>
+      fetchJSON<import('@/types').Tag[]>(`/tasks/${taskId}/tags`),
+    setTaskTags: (taskId: string, tagIds: string[]) =>
+      fetchJSON<import('@/types').Tag[]>(`/tasks/${taskId}/tags`, {
+        method: 'PUT', body: JSON.stringify({ tagIds }),
+      }),
+  },
+
+  timeEntries: {
+    list: (taskId: string) =>
+      fetchJSON<{ entries: import('@/types').TimeEntry[]; total_minutes: number }>(`/tasks/${taskId}/time-entries`),
+    create: (taskId: string, data: { started_at: string; ended_at?: string; duration_minutes?: number; note?: string }) =>
+      fetchJSON<import('@/types').TimeEntry>(`/tasks/${taskId}/time-entries`, {
+        method: 'POST', body: JSON.stringify(data),
+      }),
+    delete: (entryId: string) =>
+      fetchJSON<{ success: boolean }>(`/time-entries/${entryId}`, { method: 'DELETE' }),
+  },
+
+  subtasks: {
+    list: (taskId: string) =>
+      fetchJSON<import('@/types').Task[]>(`/tasks/${taskId}/subtasks`),
+  },
+
+  activity: {
+    list: (workspaceId: string, params?: { entity_id?: string; limit?: number; offset?: number }) => {
+      const qp = new URLSearchParams({ workspace_id: workspaceId });
+      if (params?.entity_id) qp.set('entity_id', params.entity_id);
+      if (params?.limit) qp.set('limit', String(params.limit));
+      if (params?.offset) qp.set('offset', String(params.offset));
+      return fetchJSON<{ rows: import('@/types').ActivityEntry[]; limit: number; offset: number }>(
+        `/activity?${qp.toString()}`
+      );
+    },
+  },
+
+  exportTasks: (workspaceId: string, format: 'json' | 'csv' = 'json') => {
+    const url = `${API_BASE}/export/tasks?workspace_id=${encodeURIComponent(workspaceId)}&format=${format}`;
+    window.open(url, '_blank');
+  },
+
+  importTasks: (workspaceId: string, tasks: Array<Partial<import('@/types').Task>>) =>
+    fetchJSON<{ success: boolean; imported: number; ids: string[] }>('/import/tasks', {
+      method: 'POST', body: JSON.stringify({ workspace_id: workspaceId, tasks }),
+    }),
+
+  profileSettings: {
+    get: () =>
+      fetchJSON<import('@/types').UserProfileSettings>('/auth/profile/settings'),
+    update: (data: Partial<import('@/types').UserProfileSettings>) =>
+      fetchJSON<import('@/types').UserProfileSettings>('/auth/profile/settings', {
+        method: 'PUT', body: JSON.stringify(data),
+      }),
+    testEmail: () =>
+      fetchJSON<{ ok: boolean; to: string }>('/notifications/test-email', { method: 'POST', body: '{}' }),
   },
 };

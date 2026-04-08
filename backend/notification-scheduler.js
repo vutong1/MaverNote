@@ -621,6 +621,59 @@ function startReminderScheduler() {
   });
 
   console.log(`[notifications] node-schedule: every minute (${VN_TZ})`);
+
+  // ── Recurring tasks: run daily at midnight VN time ──────────────────────
+  schedule.scheduleJob({ rule: '0 0 * * *', tz: VN_TZ }, () => {
+    try {
+      const now = new Date();
+      const vnNow = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+      const recurringTasks = db.prepare(
+        `SELECT * FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed'`
+      ).all();
+
+      for (const task of recurringTasks) {
+        let rule;
+        try { rule = JSON.parse(task.recurrence); } catch { continue; }
+        if (!rule || !rule.frequency) continue;
+
+        // Determine if today we should spawn a copy
+        const dayOfWeek = now.toLocaleDateString('en-US', { timeZone: VN_TZ, weekday: 'long' }).toLowerCase();
+        const dayOfMonth = parseInt(now.toLocaleDateString('en-CA', { timeZone: VN_TZ, day: '2-digit' }), 10);
+        let shouldCreate = false;
+
+        if (rule.frequency === 'daily') shouldCreate = true;
+        else if (rule.frequency === 'weekly' && rule.day && rule.day.toLowerCase() === dayOfWeek) shouldCreate = true;
+        else if (rule.frequency === 'monthly' && rule.dayOfMonth && rule.dayOfMonth === dayOfMonth) shouldCreate = true;
+        else if (rule.frequency === 'weekdays' && !['saturday','sunday'].includes(dayOfWeek)) shouldCreate = true;
+
+        if (!shouldCreate) continue;
+
+        // Don't duplicate if a copy was already created today
+        const [dd, mm, yyyy] = vnNow.split('-');
+        const todayDMY = `${dd}/${mm}/${yyyy}`;
+        const already = db.prepare(
+          `SELECT id FROM tasks WHERE parent_task_id = ? AND start_date = ?`
+        ).get(task.id, todayDMY);
+        if (already) continue;
+
+        const { v4: uid } = require('uuid');
+        const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(task.workspace_id);
+        const maxOrd = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(task.workspace_id);
+        const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+
+        db.prepare(`INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, recurrence)
+          VALUES (?, ?, ?, ?, 'Todo', ?, ?, ?, ?, ?, '', ?, ?, ?, '{}', ?, ?, '', '[]', ?, ?, '')`)
+          .run(uid(), maxNum.next, task.title, task.priority, task.time_to_do || '', task.work_for || '',
+               task.assignees || '', task.notes || '', task.estimate_deadline || '',
+               task.description || '', task.category_id, maxOrd.next, todayDMY, vnTime,
+               task.workspace_id, task.id);
+        console.log(`[recurring] Spawned copy of task "${task.title}" for ${todayDMY}`);
+      }
+    } catch (e) {
+      console.error('[recurring] scheduler error:', e);
+    }
+  });
+  console.log(`[notifications] recurring task scheduler: daily midnight (${VN_TZ})`);
 }
 
 module.exports = {

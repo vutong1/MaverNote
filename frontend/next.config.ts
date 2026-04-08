@@ -1,4 +1,11 @@
 import type { NextConfig } from "next";
+// @ts-ignore — next-pwa doesn't ship types for the CJS entry
+const withPWA = require('next-pwa')({
+  dest: 'public',
+  disable: process.env.NODE_ENV === 'development',
+  register: true,
+  skipWaiting: true,
+});
 
 const nextConfig: NextConfig = {
   // Produces a minimal self-contained server bundle for Docker
@@ -18,4 +25,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withPWA(nextConfig);

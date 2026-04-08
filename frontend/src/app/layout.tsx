@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/lib/theme-context";
 import { AuthProvider } from "@/lib/auth-context";
+import { WorkspaceProvider } from "@/lib/workspace-context";
 import NotificationBridge from "@/components/NotificationBridge";
 
 const inter = Inter({
@@ -14,6 +15,9 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "MaverNote",
   description: "AI-powered task & productivity management",
+  manifest: '/manifest.json',
+  themeColor: '#007aff',
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'AIMaver' },
 };
 
 export default function RootLayout({
@@ -30,8 +34,10 @@ export default function RootLayout({
       <body className="h-full antialiased" style={{ fontFamily: "var(--font-inter), -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif" }}>
         <ThemeProvider>
           <AuthProvider>
-            <NotificationBridge />
-            {children}
+            <WorkspaceProvider>
+              <NotificationBridge />
+              {children}
+            </WorkspaceProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

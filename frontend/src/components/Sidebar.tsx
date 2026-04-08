@@ -11,7 +11,6 @@ import {
   Search,
   Plus,
   LayoutGrid,
-  Hash,
   X,
   Pencil,
   Trash2,
@@ -24,6 +23,8 @@ import { Category, CategoryDropAction, CategoryTree } from '@/types';
 import { resolveParentForNewItem } from '@/lib/resolve-category-parent';
 import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 interface SidebarProps {
@@ -524,6 +525,22 @@ export default function Sidebar({
   const [dropHint, setDropHint] = useState<SidebarDropHint>(null);
   const { resolvedTheme, toggle: toggleTheme } = useTheme();
   const { user: authUser, logout } = useAuth();
+  const { workspaces, currentWorkspace, switchWorkspace } = useWorkspace();
+  const router = useRouter();
+  const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const wsDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close workspace dropdown on outside click
+  useEffect(() => {
+    if (!wsDropdownOpen) return;
+    const handler = (e: PointerEvent) => {
+      if (wsDropdownRef.current && !wsDropdownRef.current.contains(e.target as Node)) {
+        setWsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handler);
+    return () => document.removeEventListener('pointerdown', handler);
+  }, [wsDropdownOpen]);
 
   useEffect(() => {
     const clearDrag = () => {
@@ -713,13 +730,79 @@ export default function Sidebar({
     >
       <div className="p-3 pb-2.5">
         {!collapsed && (
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-sm bg-[var(--primary)]">
-              <Hash size={16} className="text-white" strokeWidth={2.5} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>MaverNote</div>
-              <div className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>All-in-one · 2026</div>
+          <div className="flex items-center gap-1.5 mb-3">
+            {/* Workspace switcher button */}
+            <div ref={wsDropdownRef} className="relative flex-1 min-w-0">
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-[var(--sidebar-hover)] transition-colors group"
+                onClick={() => setWsDropdownOpen(v => !v)}
+                title="Switch workspace"
+              >
+                <div
+                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white font-bold text-[13px] select-none shadow-sm"
+                  style={{ background: currentWorkspace?.color ?? 'var(--primary)' }}
+                >
+                  {currentWorkspace ? currentWorkspace.name.charAt(0).toUpperCase() : 'W'}
+                </div>
+                <div className="min-w-0 flex-1 text-left">
+                  <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                    {currentWorkspace?.name ?? 'No workspace'}
+                  </div>
+                  <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                    {currentWorkspace?.role ?? ''}
+                  </div>
+                </div>
+                <ChevronDown size={13} className="shrink-0 transition-transform" style={{ color: 'var(--text-tertiary)', transform: wsDropdownOpen ? 'rotate(180deg)' : '' }} />
+              </button>
+              {/* Workspace dropdown portal */}
+              {wsDropdownOpen && typeof document !== 'undefined' && createPortal(
+                <div
+                  data-ws-dropdown
+                  className="fixed z-[200] min-w-[220px] max-w-[280px] rounded-xl shadow-2xl py-1.5 border"
+                  style={{
+                    background: 'var(--bg-card)',
+                    borderColor: 'var(--border-light)',
+                    top: (() => {
+                      const rect = wsDropdownRef.current?.querySelector('button')?.getBoundingClientRect();
+                      return rect ? `${rect.bottom + 6}px` : '60px';
+                    })(),
+                    left: (() => {
+                      const rect = wsDropdownRef.current?.querySelector('button')?.getBoundingClientRect();
+                      return rect ? `${rect.left}px` : '8px';
+                    })(),
+                  }}
+                >
+                  {workspaces.map(ws => (
+                    <button
+                      key={ws.id}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-[var(--bg-hover)] transition-colors text-left"
+                      style={{ color: currentWorkspace?.id === ws.id ? 'var(--primary)' : 'var(--text-primary)' }}
+                      onClick={() => { switchWorkspace(ws); setWsDropdownOpen(false); }}
+                    >
+                      <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-white text-[11px] font-bold" style={{ background: ws.color }}>
+                        {ws.name.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="truncate flex-1">{ws.name}</span>
+                      {currentWorkspace?.id === ws.id && (
+                        <span className="text-[10px] font-medium text-[var(--primary)]">✓</span>
+                      )}
+                    </button>
+                  ))}
+                  <div className="border-t my-1" style={{ borderColor: 'var(--border-light)' }} />
+                  <button
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-[var(--bg-hover)] transition-colors text-left"
+                    style={{ color: 'var(--text-secondary)' }}
+                    onClick={() => { setWsDropdownOpen(false); router.push('/workspaces'); }}
+                  >
+                    <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 bg-[var(--bg-hover)]">
+                      <Plus size={13} style={{ color: 'var(--text-secondary)' }} />
+                    </div>
+                    Manage workspaces
+                  </button>
+                </div>,
+                document.body
+              )}
             </div>
             <button
               type="button"

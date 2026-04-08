@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 import { Doc, DocBreadcrumb } from '@/types';
 
 const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
@@ -101,6 +102,8 @@ function DocTreeItem({
 }
 
 export default function DocumentView({ categoryId, categoryName }: DocumentViewProps) {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [allDocs, setAllDocs] = useState<Doc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
@@ -116,7 +119,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   activeDocIdRef.current = activeDocId;
 
   const loadTree = useCallback(async () => {
-    const docs = await api.docs.tree(categoryId);
+    const docs = await api.docs.tree(workspaceId, categoryId);
     setAllDocs(docs);
   }, [categoryId]);
 
@@ -189,6 +192,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       content: '',
       parent_id: parentId,
       category_id: categoryId,
+      workspace_id: workspaceId,
     });
     await loadTree();
     setActiveDocId(doc.id);
