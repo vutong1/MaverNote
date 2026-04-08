@@ -99,7 +99,7 @@ export default function QuickCaptureBar({
   const [justAdded, setJustAdded] = useState(false);
   const [isAiMode, setIsAiMode] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Chat state
   const [chatOpen, setChatOpen] = useState(false);
@@ -120,10 +120,15 @@ export default function QuickCaptureBar({
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, chatOpen, chatLoading]);
 
-  const resizeTextarea = useCallback((el: HTMLTextAreaElement) => {
+  const resizeTextarea = useCallback((el: HTMLTextAreaElement, isChatOpen: boolean) => {
     el.style.height = '0';
-    el.style.height = Math.min(el.scrollHeight, chatOpen ? 80 : 120) + 'px';
-  }, [chatOpen]);
+    el.style.height = Math.min(el.scrollHeight, isChatOpen ? 80 : 120) + 'px';
+  }, []);
+
+  // Re-resize when chat mode toggles
+  useEffect(() => {
+    if (textareaRef.current) resizeTextarea(textareaRef.current, chatOpen);
+  }, [chatOpen, resizeTextarea]);
 
   // Capture commit
   const commit = useCallback(async () => {
@@ -157,6 +162,7 @@ export default function QuickCaptureBar({
       }
       await onSubmit(taskData);
       setValue('');
+      if (textareaRef.current) textareaRef.current.style.height = '36px';
       setJustAdded(true);
     } finally {
       setBusy(false);
@@ -213,6 +219,10 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
     setMessages([]);
     setSessionId((s) => s + 1);
     setValue('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '36px';
+      textareaRef.current.focus();
+    }
   }, []);
 
   const toggleChat = useCallback(() => {
@@ -234,12 +244,20 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
     }
   };
 
-  const iconColor = justAdded ? 'var(--success)' : isAiMode ? 'var(--purple)' : 'var(--primary)';
+  const iconColor = justAdded
+    ? 'var(--success)'
+    : chatOpen
+      ? accent
+      : isAiMode
+        ? 'var(--purple)'
+        : 'var(--primary)';
   const iconBg = justAdded
     ? 'color-mix(in srgb, var(--success) 15%, transparent)'
-    : isAiMode
-      ? 'color-mix(in srgb, var(--purple) 15%, transparent)'
-      : 'var(--primary-light)';
+    : chatOpen
+      ? `color-mix(in srgb, ${accent} 15%, transparent)`
+      : isAiMode
+        ? 'color-mix(in srgb, var(--purple) 15%, transparent)'
+        : 'var(--primary-light)';
 
   const barBorderColor = chatOpen
     ? accent
@@ -379,14 +397,11 @@ ${msg}` }].slice(-MAX_SESSION_MESSAGES)
 
         {/* Textarea */}
         <textarea
-          ref={(el) => {
-            (textareaRef as React.MutableRefObject<HTMLTextAreaElement | null>).current = el;
-            if (el) resizeTextarea(el);
-          }}
+          ref={textareaRef}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
-            resizeTextarea(e.target);
+            resizeTextarea(e.target, chatOpen);
           }}
           onKeyDown={onKeyDown}
           disabled={(disabled || busy) && !chatOpen}
