@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlarmClock, ChevronRight, Clock, X } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 import type { Task } from '@/types';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -173,10 +174,13 @@ export default function SmartReminder() {
   const [toasts, setToasts] = useState<Alert[]>([]);
   const prevKeysRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
 
   const runCheck = useCallback(async () => {
+    if (!workspaceId) return;
     try {
-      const tasks = await api.tasks.list();
+      const tasks = await api.tasks.list(workspaceId);
       const next = buildAlerts(tasks);
       setAlerts(next);
 
@@ -199,7 +203,7 @@ export default function SmartReminder() {
     } catch {
       // Silent — never surface polling errors
     }
-  }, []);
+  }, [workspaceId]);
 
   // Polling: check immediately + every 60 s
   useEffect(() => {

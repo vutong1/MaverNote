@@ -101,7 +101,8 @@ function EditableDetailField({
 }
 
 export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDetailModalProps) {
-  const { workspaceId } = useWorkspace();
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
 
   const [description, setDescription] = useState(task.description || '');
   const [isEditingDesc, setIsEditingDesc] = useState(false);
@@ -158,6 +159,9 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     setTaskTagIds(next);
     await api.tags.setTaskTags(task.id, next).catch(() => {});
   }, [taskTagIds, task.id]);
+
+  // Load tab data on demand
+  useEffect(() => {
     if (activeTab === 'comments' && !commentsLoaded) {
       api.comments.list(task.id).then(data => { setComments(data); setCommentsLoaded(true); }).catch(() => setCommentsLoaded(true));
     }

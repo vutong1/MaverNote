@@ -19,7 +19,7 @@ import {
   Upload,
   Clock
 } from 'lucide-react';
-import { useWorkspace } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
 import type { ActivityEntry, UserProfileSettings } from '@/types';
 import { useTheme } from '@/lib/theme-context';
 import AuthGuard from '@/components/AuthGuard';
@@ -34,7 +34,8 @@ function SettingsInner() {
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const { theme, setTheme } = useTheme();
 
-  const { workspaceId } = useWorkspace();
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
 
   // Profile settings state
   const [profileSettings, setProfileSettings] = useState<UserProfileSettings>({ timezone: '', email_notify: '' });
@@ -96,7 +97,7 @@ function SettingsInner() {
   useEffect(() => {
     if (activeTab !== 'data' || !workspaceId) return;
     setActivityLoading(true);
-    api.activity.list(workspaceId, { limit: 50 }).then(data => setActivityLog(data)).catch(() => {}).finally(() => setActivityLoading(false));
+    api.activity.list(workspaceId, { limit: 50 }).then(data => setActivityLog(Array.isArray(data) ? data : (data.rows ?? []))).catch(() => {}).finally(() => setActivityLoading(false));
   }, [activeTab, workspaceId]);
 
   const saveProfile = useCallback(async () => {
