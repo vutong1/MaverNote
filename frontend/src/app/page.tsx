@@ -20,7 +20,9 @@ import ShareModal from '@/components/ShareModal';
 import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
+import GanttView from '@/components/GanttView';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortConfig, ViewMode } from '@/types';
 import {
   NATIVE_TASK_FIELDS,
@@ -66,7 +68,7 @@ function getPersistedViewMode(): ViewMode {
     }
   }
   const stored = raw as ViewMode | null;
-  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix'].includes(stored)) return stored;
+  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix', 'deadline', 'gantt'].includes(stored)) return stored;
   return 'today';
 }
 
@@ -79,6 +81,8 @@ export default function Home() {
 }
 
 function HomeInner() {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [tasks, setTasks] = useState<Task[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -170,25 +174,25 @@ function HomeInner() {
     const epoch = ++loadEpoch.current;
     try {
       const [catsData, statsData] = await Promise.all([
-        api.categories.list(),
-        api.stats(),
+        api.categories.list(workspaceId),
+        api.stats(workspaceId),
       ]);
       if (epoch !== loadEpoch.current) return; // stale – a newer load started
       setCategories(catsData);
       setStats(statsData);
 
       if (isAllTasks) {
-        const allTasks = await api.tasks.list();
+        const allTasks = await api.tasks.list(workspaceId);
         if (epoch !== loadEpoch.current) return;
         setTasks(allTasks);
       } else if (selectedCategory) {
         const cat = catsData.find((c) => c.id === selectedCategory);
         if (cat && cat.type === 'project') {
-          const projectTasks = await api.tasks.list({ work_for: cat.name });
+          const projectTasks = await api.tasks.list(workspaceId, { work_for: cat.name });
           if (epoch !== loadEpoch.current) return;
           setTasks(projectTasks);
         } else if (cat && (cat.type === 'folder' || cat.type === 'section')) {
-          const folderTasks = await api.tasks.list({ category_id: selectedCategory });
+          const folderTasks = await api.tasks.list(workspaceId, { category_id: selectedCategory });
           if (epoch !== loadEpoch.current) return;
           setTasks(folderTasks);
         } else {
@@ -200,7 +204,7 @@ function HomeInner() {
     } finally {
       if (epoch === loadEpoch.current) setLoading(false);
     }
-  }, [selectedCategory, isAllTasks]);
+  }, [selectedCategory, isAllTasks, workspaceId]);
 
   useEffect(() => {
     loadData();
@@ -239,7 +243,7 @@ function HomeInner() {
     try {
       const updated = await api.tasks.update(id, data);
       setTasks((list) => list.map((t) => (t.id === id ? updated : t)));
-      const statsData = await api.stats();
+      const statsData = await api.stats(workspaceId);
       setStats(statsData);
       if (prev) {
         const inverseData: Partial<Task> = {};
@@ -267,7 +271,7 @@ function HomeInner() {
     try {
       await api.tasks.delete(id);
       setTasks((prev) => prev.filter((t) => t.id !== id));
-      const statsData = await api.stats();
+      const statsData = await api.stats(workspaceId);
       setStats(statsData);
       if (snapshot) {
         pushUndo(`Delete task "${snapshot.title}"`, async () => {
@@ -288,6 +292,7 @@ function HomeInner() {
             description: snapshot.description,
             category_id: snapshot.category_id,
             custom_fields: snapshot.custom_fields,
+            workspace_id: workspaceId,
           });
         });
       }
@@ -300,7 +305,7 @@ function HomeInner() {
     try {
       await Promise.all(ids.map((id) => api.tasks.delete(id)));
       setTasks((prev) => prev.filter((t) => !ids.includes(t.id)));
-      const statsData = await api.stats();
+      const statsData = await api.stats(workspaceId);
       setStats(statsData);
     } catch (err) {
       console.error('Failed to bulk delete:', err);
@@ -328,10 +333,10 @@ function HomeInner() {
 
   const handleAddTask = async (data: Partial<Task>) => {
     try {
-      const newTask = await api.tasks.create(data);
+      const newTask = await api.tasks.create({ ...data, workspace_id: workspaceId });
       setTasks((prev) => [...prev, newTask]);
       setShowAddTask(false);
-      const statsData = await api.stats();
+      const statsData = await api.stats(workspaceId);
       setStats(statsData);
       pushUndo(`Create task "${newTask.title}"`, () => api.tasks.delete(newTask.id).then(() => {}));
     } catch (err) {
@@ -349,8 +354,9 @@ function HomeInner() {
         name: params.name,
         type: params.type,
         parent_id: params.parent_id,
+        workspace_id: workspaceId,
       });
-      const [catsData, statsData] = await Promise.all([api.categories.list(), api.stats()]);
+      const [catsData, statsData] = await Promise.all([api.categories.list(workspaceId), api.stats(workspaceId)]);
       setCategories(catsData);
       setStats(statsData);
       setSelectedCategory(created.id);
@@ -383,7 +389,7 @@ function HomeInner() {
 
   const handleCategoryTreeDrop = async (dragId: string, action: CategoryDropAction) => {
     try {
-      const all = await api.categories.list();
+      const all = await api.categories.list(workspaceId);
       const drag = all.find((c) => c.id === dragId);
       if (!drag) return;
 
@@ -473,13 +479,13 @@ function HomeInner() {
         return;
       }
 
-      const scoped = await api.tasks.list(listParams);
-      const newTask = await api.tasks.create(createPayload);
+      const scoped = await api.tasks.list(workspaceId, listParams);
+      const newTask = await api.tasks.create({ ...createPayload, workspace_id: workspaceId });
       const ids = scoped.map((t) => t.id);
       const idx = ids.indexOf(afterTaskId);
       if (idx >= 0) ids.splice(idx + 1, 0, newTask.id);
       else ids.push(newTask.id);
-      await api.tasks.reorder(ids);
+      await api.tasks.reorder(ids, workspaceId);
       await loadData();
     } catch (err) {
       console.error('Failed to quick-add task:', err);
@@ -489,7 +495,7 @@ function HomeInner() {
   const handleQuickAddTask = async () => {
     if (isDocumentCategory || isFolderCategory) return;
     try {
-      const newTask = await api.tasks.create(scopedTaskPayload());
+      const newTask = await api.tasks.create({ ...scopedTaskPayload(), workspace_id: workspaceId });
       await loadData();
       setFocusTaskId(newTask.id);
       pushUndo(`Create task "${newTask.title}"`, () => api.tasks.delete(newTask.id).then(() => {}));
@@ -519,7 +525,7 @@ function HomeInner() {
     const payload: Partial<Task> = { ...scopedTaskPayload() };
     payload.start_date = bucket === 'today' ? formatTodayDMY() : formatTomorrowDMY();
     try {
-      const newTask = await api.tasks.create(payload);
+      const newTask = await api.tasks.create({ ...payload, workspace_id: workspaceId });
       await loadData();
       setFocusTaskId(newTask.id);
       pushUndo(`Create task "${newTask.title}"`, () => api.tasks.delete(newTask.id).then(() => {}));
@@ -541,7 +547,7 @@ function HomeInner() {
       start_date: formatTodayDMY(),
     };
     try {
-      const newTask = await api.tasks.create(payload);
+      const newTask = await api.tasks.create({ ...payload, workspace_id: workspaceId });
       await loadData();
       setFocusTaskId(newTask.id);
       pushUndo(`Create task "${newTask.title}"`, () => api.tasks.delete(newTask.id).then(() => {}));
@@ -564,6 +570,7 @@ function HomeInner() {
         name,
         type: cat.type,
         parent_id: cat.parent_id,
+        workspace_id: workspaceId,
       });
       setSelectedCategory(created.id);
       await loadData();
@@ -831,6 +838,10 @@ function HomeInner() {
             {viewMode === 'deadline' && (
               <DeadlineView tasks={filteredTasks} onUpdateTask={handleUpdateTask} />
             )}
+
+            {viewMode === 'gantt' && (
+              <GanttView tasks={filteredTasks} onUpdateTask={handleUpdateTask} />
+            )}
           </>
         )}
 
@@ -893,6 +904,7 @@ function HomeInner() {
           groupBy,
           columns: aiColumnsSummary,
           columnHints: aiColumnHints,
+          workspace_id: workspaceId,
         }}
         onAfterAgentAction={loadData}
       />

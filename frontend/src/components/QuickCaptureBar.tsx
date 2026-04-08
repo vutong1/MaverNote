@@ -23,6 +23,7 @@ export type AiChatContext = {
   groupBy: string | null;
   columns: Array<{ key: string; label: string; dataType?: ColumnConfig['dataType']; isCustom?: boolean; visible?: boolean }>;
   columnHints: Array<{ label: string; fieldKey: string }>;
+  workspace_id: string;
 };
 
 export function buildAiColumnHints(columns: ColumnConfig[]): Array<{ label: string; fieldKey: string }> {

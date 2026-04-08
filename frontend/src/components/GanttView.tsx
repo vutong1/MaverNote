@@ -1,0 +1,278 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Task } from '@/types';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+
+interface GanttViewProps {
+  tasks: Task[];
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+}
+
+const DAY_WIDTH = 28; // px per day
+const ROW_HEIGHT = 36; // px per row
+const LABEL_WIDTH = 200; // px for task name column
+const VISIBLE_DAYS = 60; // days to show in the viewport
+
+function parseDate(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function diffDays(a: Date, b: Date): number {
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+
+function addDays(d: Date, n: number): Date {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const PRIORITY_COLORS: Record<string, string> = {
+  Urgent: '#ff3b30',
+  High: '#ff9500',
+  Normal: '#007aff',
+  Low: '#34c759',
+};
+
+export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const [viewStart, setViewStart] = useState(() => addDays(today, -7));
+
+  const viewEnd = addDays(viewStart, VISIBLE_DAYS - 1);
+
+  // Filter tasks that have at least a start or deadline date
+  const ganttTasks = useMemo(() => {
+    return tasks.filter(t => t.start_date || t.estimate_deadline).map(t => {
+      const start = parseDate(t.start_date) ?? parseDate(t.estimate_deadline)!;
+      const end = parseDate(t.estimate_deadline) ?? start;
+      return { task: t, start: startOfDay(start), end: startOfDay(end) };
+    });
+  }, [tasks]);
+
+  // Build day headers grouped by month
+  const days = useMemo(() => {
+    return Array.from({ length: VISIBLE_DAYS }, (_, i) => addDays(viewStart, i));
+  }, [viewStart]);
+
+  const monthGroups = useMemo(() => {
+    const groups: { label: string; startIdx: number; count: number }[] = [];
+    let cur = { label: '', startIdx: 0, count: 0 };
+    days.forEach((d, i) => {
+      const lbl = `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+      if (lbl !== cur.label) {
+        if (cur.count > 0) groups.push(cur);
+        cur = { label: lbl, startIdx: i, count: 1 };
+      } else {
+        cur.count++;
+      }
+    });
+    if (cur.count > 0) groups.push(cur);
+    return groups;
+  }, [days]);
+
+  const todayOffset = diffDays(viewStart, today);
+
+  const shiftDays = (n: number) => setViewStart(d => addDays(d, n));
+
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col" style={{ background: 'var(--background)' }}>
+      {/* Toolbar */}
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-color)] shrink-0" style={{ background: 'var(--card-bg-solid)' }}>
+        <button type="button" onClick={() => shiftDays(-14)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <ChevronLeft size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewStart(addDays(today, -7))}
+          className="px-3 py-1 text-[12px] font-medium rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          Today
+        </button>
+        <button type="button" onClick={() => shiftDays(14)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <ChevronRight size={16} />
+        </button>
+        <span className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+          {MONTH_NAMES[viewStart.getMonth()]} {viewStart.getFullYear()} – {MONTH_NAMES[viewEnd.getMonth()]} {viewEnd.getFullYear()}
+        </span>
+        <span className="ml-auto text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+          {ganttTasks.length} task{ganttTasks.length !== 1 ? 's' : ''} with dates
+        </span>
+      </div>
+
+      {ganttTasks.length === 0 && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center">
+            <div className="text-[15px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>No tasks with dates</div>
+            <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Set a start date or deadline on tasks to see them here.</div>
+          </div>
+        </div>
+      )}
+
+      {ganttTasks.length > 0 && (
+        <div className="flex-1 overflow-auto">
+          <div style={{ display: 'flex', minWidth: LABEL_WIDTH + VISIBLE_DAYS * DAY_WIDTH }}>
+            {/* Left label column */}
+            <div style={{ width: LABEL_WIDTH, minWidth: LABEL_WIDTH, flexShrink: 0 }}>
+              {/* Month header spacer */}
+              <div style={{ height: 24, borderBottom: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }} />
+              {/* Day header spacer */}
+              <div style={{ height: 26, borderBottom: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }} />
+              {/* Rows */}
+              {ganttTasks.map(({ task }) => (
+                <div
+                  key={task.id}
+                  style={{
+                    height: ROW_HEIGHT,
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '0 12px',
+                    borderBottom: '1px solid var(--border-color)',
+                    background: 'var(--card-bg-solid)',
+                    position: 'sticky',
+                    left: 0,
+                    zIndex: 2,
+                  }}
+                >
+                  <span
+                    className="truncate text-[12px] font-medium"
+                    style={{ color: 'var(--text-primary)', maxWidth: LABEL_WIDTH - 24 }}
+                    title={task.title}
+                  >
+                    {task.title}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Grid area */}
+            <div style={{ flex: 1, position: 'relative' }}>
+              {/* Month header */}
+              <div style={{ display: 'flex', height: 24, background: 'var(--card-bg-solid)', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 0, zIndex: 3 }}>
+                {monthGroups.map(g => (
+                  <div
+                    key={g.label}
+                    style={{
+                      width: g.count * DAY_WIDTH,
+                      minWidth: g.count * DAY_WIDTH,
+                      display: 'flex',
+                      alignItems: 'center',
+                      paddingLeft: 6,
+                      borderRight: '1px solid var(--border-color)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {g.label}
+                  </div>
+                ))}
+              </div>
+
+              {/* Day header */}
+              <div style={{ display: 'flex', height: 26, background: 'var(--card-bg-solid)', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 24, zIndex: 3 }}>
+                {days.map((d, i) => {
+                  const isToday = i === todayOffset;
+                  const isSun = d.getDay() === 0;
+                  const isSat = d.getDay() === 6;
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        width: DAY_WIDTH,
+                        minWidth: DAY_WIDTH,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRight: '1px solid var(--border-color)',
+                        fontSize: 10,
+                        fontWeight: isToday ? 700 : 400,
+                        color: isToday ? 'var(--primary)' : (isSun || isSat) ? 'var(--text-tertiary)' : 'var(--text-secondary)',
+                        background: isToday ? 'var(--primary-light)' : (isSun || isSat) ? 'var(--sidebar-hover)' : 'transparent',
+                      }}
+                    >
+                      {d.getDate()}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Task bars */}
+              {ganttTasks.map(({ task, start, end }, rowIdx) => {
+                const barStart = diffDays(viewStart, start);
+                const barEnd = diffDays(viewStart, end);
+                const clampedStart = Math.max(0, barStart);
+                const clampedEnd = Math.min(VISIBLE_DAYS - 1, barEnd);
+                const barWidth = Math.max(1, clampedEnd - clampedStart + 1) * DAY_WIDTH;
+                const barLeft = clampedStart * DAY_WIDTH;
+                const color = PRIORITY_COLORS[task.priority] ?? PRIORITY_COLORS.Normal;
+                const isOverdue = task.status !== 'Completed' && end < today;
+
+                return (
+                  <div
+                    key={task.id}
+                    style={{
+                      height: ROW_HEIGHT,
+                      position: 'relative',
+                      borderBottom: '1px solid var(--border-color)',
+                      background: rowIdx % 2 === 0 ? 'var(--card-bg-solid)' : 'var(--sidebar-hover)',
+                    }}
+                  >
+                    {/* Column bg stripes for weekends + today */}
+                    {days.map((d, i) => {
+                      if (d.getDay() === 0 || d.getDay() === 6) {
+                        return <div key={i} style={{ position: 'absolute', left: i * DAY_WIDTH, top: 0, width: DAY_WIDTH, height: ROW_HEIGHT, background: 'rgba(0,0,0,0.03)', borderRight: '1px solid var(--border-color)' }} />;
+                      }
+                      if (i === todayOffset) {
+                        return <div key={i} style={{ position: 'absolute', left: i * DAY_WIDTH, top: 0, width: DAY_WIDTH, height: ROW_HEIGHT, background: 'var(--primary-light)', opacity: 0.4, borderRight: '1px solid var(--border-color)' }} />;
+                      }
+                      return null;
+                    })}
+
+                    {/* Bar */}
+                    {clampedStart <= VISIBLE_DAYS - 1 && clampedEnd >= 0 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: barLeft,
+                          top: 7,
+                          width: barWidth,
+                          height: ROW_HEIGHT - 14,
+                          borderRadius: 6,
+                          background: isOverdue ? '#ff3b3044' : `${color}33`,
+                          border: `1.5px solid ${isOverdue ? '#ff3b30' : color}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          paddingLeft: 6,
+                          overflow: 'hidden',
+                          cursor: 'default',
+                          zIndex: 1,
+                        }}
+                        title={`${task.title} · ${start.toLocaleDateString()} → ${end.toLocaleDateString()}`}
+                      >
+                        {barWidth > 40 && (
+                          <span style={{ fontSize: 10, fontWeight: 600, color: isOverdue ? '#ff3b30' : color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {task.title}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

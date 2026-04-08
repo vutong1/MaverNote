@@ -19,6 +19,7 @@ import {
   Share2,
   Settings,
   CalendarClock,
+  GanttChartSquare,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -49,6 +50,7 @@ export default function Header({
     { key: 'matrix', label: 'Matrix', icon: <Grid2x2 size={14} /> },
     { key: 'preview', label: 'Overview', icon: <LayoutDashboard size={14} /> },
     { key: 'deadline', label: 'Deadline', icon: <CalendarClock size={14} /> },
+    { key: 'gantt', label: 'Gantt', icon: <GanttChartSquare size={14} /> },
   ];
 
   const completionPct = stats && stats.total > 0

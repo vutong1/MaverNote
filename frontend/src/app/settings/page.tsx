@@ -12,12 +12,19 @@ import {
   Palette, 
   Smartphone, 
   Webhook,
-  Activity
+  Activity,
+  User,
+  Database,
+  Download,
+  Upload,
+  Clock
 } from 'lucide-react';
+import { useWorkspace } from '@/lib/auth-context';
+import type { ActivityEntry, UserProfileSettings } from '@/types';
 import { useTheme } from '@/lib/theme-context';
 import AuthGuard from '@/components/AuthGuard';
 
-type TabId = 'general' | 'notifications' | 'integrations' | 'advanced';
+type TabId = 'general' | 'notifications' | 'integrations' | 'advanced' | 'profile' | 'data';
 
 export default function SettingsPage() {
   return <AuthGuard><SettingsInner /></AuthGuard>;
@@ -26,6 +33,17 @@ export default function SettingsPage() {
 function SettingsInner() {
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const { theme, setTheme } = useTheme();
+
+  const { workspaceId } = useWorkspace();
+
+  // Profile settings state
+  const [profileSettings, setProfileSettings] = useState<UserProfileSettings>({ timezone: '', email_notify: '' });
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+
+  // Activity log state
+  const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
 
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
@@ -64,6 +82,45 @@ function SettingsInner() {
       cancelled = true;
     };
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'profile') return;
+    let cancelled = false;
+    setProfileLoading(true);
+    api.profileSettings.get().then(s => {
+      if (!cancelled) setProfileSettings(s);
+    }).catch(() => {}).finally(() => { if (!cancelled) setProfileLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'data' || !workspaceId) return;
+    setActivityLoading(true);
+    api.activity.list(workspaceId, { limit: 50 }).then(data => setActivityLog(data)).catch(() => {}).finally(() => setActivityLoading(false));
+  }, [activeTab, workspaceId]);
+
+  const saveProfile = useCallback(async () => {
+    setProfileMsg(null);
+    setProfileLoading(true);
+    try {
+      await api.profileSettings.update(profileSettings);
+      setProfileMsg('Saved.');
+    } catch (e) {
+      setProfileMsg(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [profileSettings]);
+
+  const testEmail = useCallback(async () => {
+    setProfileMsg(null);
+    try {
+      await api.profileSettings.testEmail();
+      setProfileMsg('Test email sent! Check your inbox.');
+    } catch (e) {
+      setProfileMsg(e instanceof Error ? e.message : 'Failed to send test email');
+    }
+  }, []);
 
   const saveReminderLimits = useCallback(async () => {
     setNotifMsg(null);
@@ -174,6 +231,26 @@ function SettingsInner() {
           >
             <Globe size={16} />
             Advanced & Domain
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'profile' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <User size={16} />
+            Profile & Email
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('data')}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === 'data' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            <Database size={16} />
+            Data & Activity
           </button>
         </nav>
       </div>
@@ -441,6 +518,151 @@ function SettingsInner() {
                       Save webhook
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'profile' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">Profile &amp; Email</h2>
+                <p className="text-[13px] text-mav-tertiary">Timezone, email notification preferences and SMTP test.</p>
+                {profileMsg && <p className="text-[12px] mt-2 text-mav-secondary">{profileMsg}</p>}
+              </div>
+
+              <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-5">
+                <div className="flex items-center gap-3 mb-2 text-mav-primary font-semibold">
+                  <Clock size={18} className="text-[var(--primary)]" />
+                  Timezone &amp; Locale
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium text-mav-secondary block mb-1">Timezone</label>
+                  <input
+                    type="text"
+                    value={profileSettings.timezone}
+                    onChange={e => setProfileSettings(s => ({ ...s, timezone: e.target.value }))}
+                    placeholder="e.g. Asia/Ho_Chi_Minh, America/New_York"
+                    disabled={profileLoading}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                  />
+                  <p className="text-[11px] text-mav-tertiary mt-1">Use IANA timezone identifiers. Affects recurring task scheduling.</p>
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium text-mav-secondary block mb-1">Email for notifications</label>
+                  <input
+                    type="email"
+                    value={profileSettings.email_notify}
+                    onChange={e => setProfileSettings(s => ({ ...s, email_notify: e.target.value }))}
+                    placeholder="you@example.com"
+                    disabled={profileLoading}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                  />
+                  <p className="text-[11px] text-mav-tertiary mt-1">Used when the backend sends email reminders (requires SMTP env vars).</p>
+                </div>
+                <div className="flex gap-2 justify-end pt-2">
+                  <button
+                    type="button"
+                    disabled={profileLoading}
+                    onClick={testEmail}
+                    className="px-4 py-2 text-xs font-medium text-mav-secondary bg-[var(--sidebar-hover)] rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+                  >
+                    Send test email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={profileLoading}
+                    onClick={saveProfile}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity disabled:opacity-50"
+                  >
+                    Save profile
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'data' && (
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+              <div>
+                <h2 className="text-2xl font-bold text-mav-primary mb-1">Data &amp; Activity</h2>
+                <p className="text-[13px] text-mav-tertiary">Import / export tasks and view recent workspace activity.</p>
+              </div>
+
+              {/* Import / Export */}
+              <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center gap-3 mb-2 text-mav-primary font-semibold">
+                  <Database size={18} className="text-[var(--primary)]" />
+                  Export Tasks
+                </div>
+                <p className="text-[12px] text-mav-secondary">Download all tasks in the current workspace as JSON or CSV.</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => workspaceId && api.exportTasks(workspaceId, 'json')}
+                    className="flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--sidebar-hover)] hover:opacity-90 transition-opacity text-mav-primary"
+                  >
+                    <Download size={13} /> Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => workspaceId && api.exportTasks(workspaceId, 'csv')}
+                    className="flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--sidebar-hover)] hover:opacity-90 transition-opacity text-mav-primary"
+                  >
+                    <Download size={13} /> Export CSV
+                  </button>
+                </div>
+
+                <div className="w-full h-px bg-[var(--border-color)]" />
+
+                <div className="flex items-center gap-3 mb-2 text-mav-primary font-semibold">
+                  <Upload size={18} className="text-[var(--primary)]" />
+                  Import Tasks (JSON)
+                </div>
+                <p className="text-[12px] text-mav-secondary">Upload a JSON file exported from this app (array of task objects). Up to 1000 tasks.</p>
+                <input
+                  type="file"
+                  accept=".json"
+                  className="text-[12px] text-mav-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[var(--primary-light)] file:text-[var(--primary)] hover:file:opacity-80"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file || !workspaceId) return;
+                    try {
+                      const text = await file.text();
+                      const tasks = JSON.parse(text);
+                      if (!Array.isArray(tasks)) { alert('Invalid format: expected a JSON array.'); return; }
+                      const result = await api.importTasks(workspaceId, tasks);
+                      alert(`Imported ${result.imported} tasks successfully.`);
+                    } catch (err) {
+                      alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {/* Activity Log */}
+              <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                <div className="flex items-center gap-3 mb-4 text-mav-primary font-semibold">
+                  <Activity size={18} className="text-[var(--primary)]" />
+                  Recent Activity
+                </div>
+                {activityLoading && <div className="text-[13px] text-mav-tertiary">Loading...</div>}
+                {!activityLoading && activityLog.length === 0 && (
+                  <div className="text-[13px] text-mav-tertiary text-center py-6">No activity recorded yet.</div>
+                )}
+                <div className="space-y-2">
+                  {activityLog.map(entry => (
+                    <div key={entry.id} className="flex items-start gap-3 py-2 border-b border-[var(--border-color)] last:border-0">
+                      <span className="w-2 h-2 rounded-full bg-[var(--primary)] mt-1.5 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <span className="text-[12px] font-medium text-mav-primary">{entry.user_name || 'User'}</span>
+                        <span className="text-[12px] text-mav-secondary"> {entry.action} </span>
+                        <span className="text-[12px] font-medium text-mav-primary">{entry.entity_title || entry.entity_id}</span>
+                      </div>
+                      <span className="text-[11px] text-mav-tertiary shrink-0">{new Date(entry.created_at).toLocaleString()}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

@@ -71,6 +71,15 @@ export interface Task {
 
   /** List of reminders configured for this task */
   reminders?: Reminder[];
+
+  /** Parent task ID for subtasks */
+  parent_task_id?: string | null;
+
+  /** Recurrence rule JSON string (empty if not recurring) */
+  recurrence?: string;
+
+  /** Tags attached to this task (populated on demand) */
+  tags?: Tag[];
 }
 
 export interface CategoryTree extends Category {
@@ -84,7 +93,7 @@ export type CategoryDropAction =
   | { kind: 'before'; siblingId: string }
   | { kind: 'after'; siblingId: string };
 
-export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline';
+export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt';
 
 export type ColumnDataType = 'task' | 'text' | 'time_estimate' | 'date' | 'dropdown';
 
@@ -165,4 +174,85 @@ export interface AdminStats {
     role: string;
     last_login_at: string;
   }>;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  /** Current user's role in this workspace (returned by GET /api/workspaces) */
+  role?: 'owner' | 'admin' | 'member';
+  member_count?: number;
+}
+
+export interface WorkspaceMember {
+  workspace_id: string;
+  user_id: string;
+  role: 'owner' | 'admin' | 'member';
+  joined_at: string;
+  name?: string;
+  email?: string;
+}
+
+// ── New feature types ──────────────────────────────────────────────────────
+
+export interface TaskComment {
+  id: string;
+  task_id: string;
+  user_id: string;
+  user_name?: string;
+  user_email?: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string;
+  workspace_id: string;
+  created_at: string;
+}
+
+export interface TimeEntry {
+  id: string;
+  task_id: string;
+  user_id: string;
+  user_name?: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_minutes: number | null;
+  note: string;
+  workspace_id: string;
+  created_at: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  user_name: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  entity_title: string;
+  meta: string;
+  created_at: string;
+}
+
+export interface RecurrenceRule {
+  frequency: 'daily' | 'weekly' | 'monthly' | 'weekdays';
+  day?: string;        // for weekly: e.g. "monday"
+  dayOfMonth?: number; // for monthly
+}
+
+export interface UserProfileSettings {
+  timezone: string;
+  email_notify: string;
 }

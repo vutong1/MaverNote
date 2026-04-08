@@ -15,6 +15,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 
 interface ShareEntry {
   id: string;
@@ -32,6 +33,8 @@ interface DocShareModalProps {
 type AccessLevel = 'view' | 'edit';
 
 export default function DocShareModal({ open, onClose, docId, docTitle }: DocShareModalProps) {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [shares, setShares] = useState<ShareEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -43,7 +46,7 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
     if (!open || !docId) return;
     setLoading(true);
     try {
-      const list = await api.shares.list({ doc_id: docId });
+      const list = await api.shares.list({ workspace_id: workspaceId, doc_id: docId });
       setShares(list as ShareEntry[]);
     } catch {
       setShares([]);
@@ -64,6 +67,7 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
         scope: 'document',
         mode: accessLevel,
         is_public: true,
+        workspace_id: workspaceId,
       });
       setShares((prev) => [...prev.filter((s) => !(s.mode === share.mode && s.is_public === share.is_public)), share as ShareEntry]);
     } catch (err) {

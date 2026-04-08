@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Task } from '@/types';
-import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle } from 'lucide-react';
+import { Task, TaskComment, TimeEntry, Tag } from '@/types';
+import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
+import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square } from 'lucide-react';
 
 interface TaskDetailModalProps {
   task: Task;
@@ -99,9 +101,35 @@ function EditableDetailField({
 }
 
 export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDetailModalProps) {
+  const { workspaceId } = useWorkspace();
+
   const [description, setDescription] = useState(task.description || '');
   const [isEditingDesc, setIsEditingDesc] = useState(false);
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string; dotColor: string }[]>([]);
+  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks'>('details');
+
+  // Tags state
+  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [taskTagIds, setTaskTagIds] = useState<string[]>(task.tags?.map(t => t.id) ?? []);
+  const [tagsLoaded, setTagsLoaded] = useState(false);
+
+  // Comments state
+  const [comments, setComments] = useState<TaskComment[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [commentSending, setCommentSending] = useState(false);
+
+  // Time tracking state
+  const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
+  const [timeTotalMins, setTimeTotalMins] = useState(0);
+  const [timeLoaded, setTimeLoaded] = useState(false);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerStarted, setTimerStarted] = useState<string | null>(null);
+  const [timeNote, setTimeNote] = useState('');
+
+  // Subtasks state
+  const [subtasks, setSubtasks] = useState<Task[]>([]);
+  const [subtasksLoaded, setSubtasksLoaded] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -110,12 +138,83 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     }
   }, []);
 
+  // Load workspace tags + task's current tags on mount
+  useEffect(() => {
+    if (!workspaceId || tagsLoaded) return;
+    Promise.all([
+      api.tags.list(workspaceId),
+      api.tags.getTaskTags(task.id),
+    ]).then(([all, taskTags]) => {
+      setAllTags(all);
+      setTaskTagIds(taskTags.map((t: Tag) => t.id));
+      setTagsLoaded(true);
+    }).catch(() => setTagsLoaded(true));
+  }, [workspaceId, tagsLoaded, task.id]);
+
+  const handleToggleTag = useCallback(async (tagId: string) => {
+    const next = taskTagIds.includes(tagId)
+      ? taskTagIds.filter(id => id !== tagId)
+      : [...taskTagIds, tagId];
+    setTaskTagIds(next);
+    await api.tags.setTaskTags(task.id, next).catch(() => {});
+  }, [taskTagIds, task.id]);
+    if (activeTab === 'comments' && !commentsLoaded) {
+      api.comments.list(task.id).then(data => { setComments(data); setCommentsLoaded(true); }).catch(() => setCommentsLoaded(true));
+    }
+    if (activeTab === 'time' && !timeLoaded) {
+      api.timeEntries.list(task.id).then(data => { setTimeEntries(data.entries); setTimeTotalMins(data.total_minutes); setTimeLoaded(true); }).catch(() => setTimeLoaded(true));
+    }
+    if (activeTab === 'subtasks' && !subtasksLoaded) {
+      api.subtasks.list(task.id).then(data => { setSubtasks(data); setSubtasksLoaded(true); }).catch(() => setSubtasksLoaded(true));
+    }
+  }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, task.id]);
+
   const handleSaveDescription = () => {
     setIsEditingDesc(false);
     if (description !== (task.description || '')) {
       onUpdateTask(task.id, { description });
     }
   };
+
+  const handleSendComment = useCallback(async () => {
+    if (!commentDraft.trim()) return;
+    setCommentSending(true);
+    try {
+      const c = await api.comments.create(task.id, commentDraft.trim());
+      setComments(prev => [...prev, c]);
+      setCommentDraft('');
+    } catch { /* ignore */ }
+    setCommentSending(false);
+  }, [commentDraft, task.id]);
+
+  const handleDeleteComment = useCallback(async (id: string) => {
+    await api.comments.delete(id).catch(() => {});
+    setComments(prev => prev.filter(c => c.id !== id));
+  }, []);
+
+  const handleStartTimer = () => {
+    setTimerStarted(new Date().toISOString());
+    setTimerRunning(true);
+  };
+
+  const handleStopTimer = useCallback(async () => {
+    if (!timerStarted) return;
+    setTimerRunning(false);
+    const endedAt = new Date().toISOString();
+    try {
+      const entry = await api.timeEntries.create(task.id, { started_at: timerStarted, ended_at: endedAt, note: timeNote });
+      setTimeEntries(prev => [entry, ...prev]);
+      setTimeTotalMins(prev => prev + (entry.duration_minutes || 0));
+      setTimeNote('');
+    } catch { /* ignore */ }
+    setTimerStarted(null);
+  }, [timerStarted, task.id, timeNote]);
+
+  const handleDeleteTimeEntry = useCallback(async (id: string, mins: number) => {
+    await api.timeEntries.delete(id).catch(() => {});
+    setTimeEntries(prev => prev.filter(e => e.id !== id));
+    setTimeTotalMins(prev => Math.max(0, prev - (mins || 0)));
+  }, []);
 
   const activeCol = kanbanCols.find(c => c.label === task.status) || 
                     kanbanCols.find(c => c.key === task.status);
@@ -138,6 +237,13 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     { icon: <AlertTriangle size={15} />, label: 'Overdue', field: 'overdue', value: task.overdue || '' },
   ];
 
+  const tabs = [
+    { key: 'details' as const, label: 'Details', icon: <FileText size={13} /> },
+    { key: 'comments' as const, label: 'Comments', icon: <MessageSquare size={13} /> },
+    { key: 'time' as const, label: 'Time', icon: <Timer size={13} /> },
+    { key: 'subtasks' as const, label: 'Subtasks', icon: <GitBranch size={13} /> },
+  ];
+
   return (
     <>
       <button
@@ -157,16 +263,14 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
           boxShadow: '-8px 0 30px rgba(0,0,0,0.08)',
         }}
       >
+        {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)] px-5 sm:px-6 py-4 shrink-0">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-mono" style={{ color: 'var(--text-tertiary)' }}>#{task.task_number}</span>
               <span
                 className="inline-flex items-center px-2.5 py-[3px] rounded-md text-[11px] font-semibold"
-                style={{
-                  background: statusStyle.bg,
-                  color: statusStyle.fg ?? 'var(--text-secondary)',
-                }}
+                style={{ background: statusStyle.bg, color: statusStyle.fg ?? 'var(--text-secondary)' }}
               >
                 {activeCol?.label || task.status}
               </span>
@@ -195,106 +299,269 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
           </button>
         </div>
 
+        {/* Tabs */}
+        <div className="flex gap-1 px-4 pt-3 pb-0 shrink-0 border-b border-[var(--border-color)]">
+          {tabs.map(t => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key)}
+              className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium rounded-t-lg transition-colors"
+              style={{
+                color: activeTab === t.key ? 'var(--primary)' : 'var(--text-secondary)',
+                borderBottom: activeTab === t.key ? '2px solid var(--primary)' : '2px solid transparent',
+                background: 'none',
+              }}
+            >
+              {t.icon}{t.label}
+            </button>
+          ))}
+        </div>
+
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6">
-          <section>
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>Description</h3>
-              {!isEditingDesc && (
+          {/* ── Details Tab ── */}
+          {activeTab === 'details' && (
+            <>
+              <section>
+                <div className="flex items-center justify-between mb-2.5">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>Description</h3>
+                  {!isEditingDesc && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingDesc(true)}
+                      className="text-[12px] font-medium transition-colors"
+                      style={{ color: 'var(--primary)' }}
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                {isEditingDesc ? (
+                  <div>
+                    <textarea
+                      autoFocus
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      className="w-full min-h-[120px] p-3.5 text-[13px] rounded-xl focus:outline-none focus:ring-2 resize-y transition-all"
+                      style={{
+                        background: 'var(--input-bg)',
+                        border: '1px solid var(--primary)',
+                        color: 'var(--text-primary)',
+                        boxShadow: '0 0 0 3px var(--ring-color)',
+                      }}
+                      placeholder="Add a description for this task..."
+                    />
+                    <div className="flex gap-2 mt-2.5">
+                      <button type="button" onClick={handleSaveDescription} className="btn-apple-primary text-[12px] px-4 py-2">Save</button>
+                      <button type="button" onClick={() => { setIsEditingDesc(false); setDescription(task.description || ''); }} className="btn-apple-secondary text-[12px] px-4 py-2">Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="text-[13px] leading-relaxed min-h-[60px] p-3.5 rounded-xl cursor-pointer transition-all"
+                    style={{ color: description ? 'var(--text-secondary)' : 'var(--text-tertiary)', background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)' }}
+                    onClick={() => setIsEditingDesc(true)}
+                  >
+                    {description || <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>Click to add description...</span>}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-tertiary)' }}>Details</h3>
+                <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-color)' }}>
+                  {infoRows.map((row, idx) => (
+                    <div
+                      key={row.label}
+                      className="flex items-start gap-3 px-4 py-3 text-[13px]"
+                      style={{
+                        borderBottom: idx !== infoRows.length - 1 ? '1px solid var(--border-color)' : 'none',
+                        background: idx % 2 === 0 ? 'var(--card-bg-solid)' : 'var(--sidebar-hover)',
+                      }}
+                    >
+                      <span className="mt-0.5 shrink-0" style={{ color: 'var(--text-tertiary)' }}>{row.icon}</span>
+                      <span className="font-medium w-28 shrink-0 text-[12px]" style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
+                      <span className="flex-1 min-w-0 break-words text-[12px]">
+                        <EditableDetailField
+                          value={row.value}
+                          onSave={(v) => onUpdateTask(task.id, { [row.field]: v })}
+                          isDanger={row.label === 'Overdue' && Boolean(row.value) && row.value !== 'Normal'}
+                        />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-tertiary)' }}>Tags</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {allTags.map(tag => {
+                    const active = taskTagIds.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => handleToggleTag(tag.id)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all"
+                        style={{
+                          background: active ? tag.color + '22' : 'transparent',
+                          borderColor: tag.color,
+                          color: tag.color,
+                          opacity: active ? 1 : 0.5,
+                        }}
+                      >
+                        {tag.name}
+                      </button>
+                    );
+                  })}
+                  {allTags.length === 0 && tagsLoaded && (
+                    <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No tags in workspace yet.</span>
+                  )}
+                </div>
+              </section>
+
+              <section className="pb-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>Timeline</h3>
+                <div className="text-[11px] space-y-1" style={{ color: 'var(--text-tertiary)' }}>
+                  <div>Created: {task.created_at ? new Date(task.created_at).toLocaleString() : '—'}</div>
+                  <div>Updated: {task.updated_at ? new Date(task.updated_at).toLocaleString() : '—'}</div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* ── Comments Tab ── */}
+          {activeTab === 'comments' && (
+            <section>
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-4" style={{ color: 'var(--text-tertiary)' }}>Comments ({comments.length})</h3>
+              <div className="space-y-3 mb-4">
+                {!commentsLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+                {commentsLoaded && comments.length === 0 && (
+                  <div className="text-[13px] text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No comments yet. Be the first!</div>
+                )}
+                {comments.map(c => (
+                  <div key={c.id} className="rounded-xl p-3.5" style={{ background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)' }}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>{c.user_name || c.user_email || 'User'}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{new Date(c.created_at).toLocaleString()}</span>
+                        <button type="button" onClick={() => handleDeleteComment(c.id)} className="opacity-50 hover:opacity-100 transition-opacity" style={{ color: 'var(--danger)' }}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[13px] leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--text-secondary)' }}>{c.content}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <textarea
+                  value={commentDraft}
+                  onChange={e => setCommentDraft(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSendComment(); }}
+                  placeholder="Write a comment… (Ctrl+Enter to send)"
+                  rows={3}
+                  className="flex-1 p-3 text-[13px] rounded-xl resize-none focus:outline-none focus:ring-1"
+                  style={{ background: 'var(--input-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
+                />
                 <button
                   type="button"
-                  onClick={() => setIsEditingDesc(true)}
-                  className="text-[12px] font-medium transition-colors"
-                  style={{ color: 'var(--primary)' }}
+                  onClick={handleSendComment}
+                  disabled={commentSending || !commentDraft.trim()}
+                  className="px-3 py-2 rounded-xl btn-apple-primary shrink-0 self-end"
                 >
-                  Edit
+                  <Send size={14} />
                 </button>
-              )}
-            </div>
-            {isEditingDesc ? (
-              <div>
-                <textarea
-                  autoFocus
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full min-h-[120px] p-3.5 text-[13px] rounded-xl focus:outline-none focus:ring-2 resize-y transition-all"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--primary)',
-                    color: 'var(--text-primary)',
-                    boxShadow: '0 0 0 3px var(--ring-color)',
-                  }}
-                  placeholder="Add a description for this task..."
-                />
-                <div className="flex gap-2 mt-2.5">
-                  <button
-                    type="button"
-                    onClick={handleSaveDescription}
-                    className="btn-apple-primary text-[12px] px-4 py-2"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsEditingDesc(false);
-                      setDescription(task.description || '');
-                    }}
-                    className="btn-apple-secondary text-[12px] px-4 py-2"
-                  >
-                    Cancel
-                  </button>
-                </div>
               </div>
-            ) : (
-              <div
-                className="text-[13px] leading-relaxed min-h-[60px] p-3.5 rounded-xl cursor-pointer transition-all"
-                style={{
-                  color: description ? 'var(--text-secondary)' : 'var(--text-tertiary)',
-                  background: 'var(--sidebar-hover)',
-                  border: '1px solid var(--border-color)',
-                }}
-                onClick={() => setIsEditingDesc(true)}
-              >
-                {description || (
-                  <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>Click to add description...</span>
+            </section>
+          )}
+
+          {/* ── Time Tracking Tab ── */}
+          {activeTab === 'time' && (
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>
+                  Time Tracking — Total: {Math.floor(timeTotalMins / 60)}h {timeTotalMins % 60}m
+                </h3>
+              </div>
+
+              {/* Timer controls */}
+              <div className="rounded-xl p-4 mb-4" style={{ background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)' }}>
+                {timerRunning ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-[13px]" style={{ color: 'var(--success)' }}>
+                      <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
+                      Timer running since {timerStarted ? new Date(timerStarted).toLocaleTimeString() : ''}
+                    </div>
+                    <input
+                      value={timeNote}
+                      onChange={e => setTimeNote(e.target.value)}
+                      placeholder="Note for this session (optional)"
+                      className="w-full px-3 py-2 text-[12px] rounded-lg"
+                      style={{ background: 'var(--input-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
+                    />
+                    <button type="button" onClick={handleStopTimer} className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-medium" style={{ background: 'var(--danger)', color: '#fff' }}>
+                      <Square size={12} /> Stop Timer
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={handleStartTimer} className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-medium btn-apple-primary">
+                    <Play size={12} /> Start Timer
+                  </button>
                 )}
               </div>
-            )}
-          </section>
 
-          <section>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-tertiary)' }}>Details</h3>
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-color)' }}>
-              {infoRows.map((row, idx) => (
-                <div
-                  key={row.label}
-                  className="flex items-start gap-3 px-4 py-3 text-[13px]"
-                  style={{
-                    borderBottom: idx !== infoRows.length - 1 ? '1px solid var(--border-color)' : 'none',
-                    background: idx % 2 === 0 ? 'var(--card-bg-solid)' : 'var(--sidebar-hover)',
-                  }}
-                >
-                  <span className="mt-0.5 shrink-0" style={{ color: 'var(--text-tertiary)' }}>{row.icon}</span>
-                  <span className="font-medium w-28 shrink-0 text-[12px]" style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
-                  <span className="flex-1 min-w-0 break-words text-[12px]">
-                    <EditableDetailField
-                      value={row.value}
-                      onSave={(v) => onUpdateTask(task.id, { [row.field]: v })}
-                      isDanger={row.label === 'Overdue' && Boolean(row.value) && row.value !== 'Normal'}
-                    />
-                  </span>
+              <div className="space-y-2">
+                {!timeLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+                {timeLoaded && timeEntries.length === 0 && !timerRunning && (
+                  <div className="text-[13px] text-center py-6" style={{ color: 'var(--text-tertiary)' }}>No time entries yet.</div>
+                )}
+                {timeEntries.map(e => (
+                  <div key={e.id} className="flex items-center justify-between px-3 py-2.5 rounded-lg" style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}>
+                    <div>
+                      <div className="text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {e.duration_minutes != null ? `${Math.floor(e.duration_minutes / 60)}h ${e.duration_minutes % 60}m` : '—'}
+                        {e.note ? ` — ${e.note}` : ''}
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                        {new Date(e.started_at).toLocaleString()} · {e.user_name || 'You'}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => handleDeleteTimeEntry(e.id, e.duration_minutes || 0)} className="opacity-50 hover:opacity-100" style={{ color: 'var(--danger)' }}>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* ── Subtasks Tab ── */}
+          {activeTab === 'subtasks' && (
+            <section>
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-4" style={{ color: 'var(--text-tertiary)' }}>
+                Subtasks ({subtasks.length})
+              </h3>
+              {!subtasksLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+              {subtasksLoaded && subtasks.length === 0 && (
+                <div className="text-[13px] text-center py-8" style={{ color: 'var(--text-tertiary)' }}>
+                  No subtasks yet. Create tasks with this task as parent to see them here.
                 </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="pb-4">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>Timeline</h3>
-            <div className="text-[11px] space-y-1" style={{ color: 'var(--text-tertiary)' }}>
-              <div>Created: {task.created_at ? new Date(task.created_at).toLocaleString() : '—'}</div>
-              <div>Updated: {task.updated_at ? new Date(task.updated_at).toLocaleString() : '—'}</div>
-            </div>
-          </section>
+              )}
+              <div className="space-y-2">
+                {subtasks.map(st => (
+                  <div key={st.id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg" style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${st.status === 'Completed' ? 'bg-green-500' : st.status === 'In process' ? 'bg-yellow-400' : 'bg-gray-400'}`} />
+                    <span className="text-[13px] flex-1" style={{ color: 'var(--text-primary)', textDecoration: st.status === 'Completed' ? 'line-through' : 'none', opacity: st.status === 'Completed' ? 0.5 : 1 }}>
+                      {st.title}
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{st.priority}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </>

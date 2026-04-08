@@ -1,0 +1,91 @@
+'use client';
+
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { api } from './api';
+import { useAuth } from './auth-context';
+import type { Workspace } from '@/types';
+
+const LAST_WORKSPACE_KEY = 'maver_last_workspace_id';
+
+interface WorkspaceContextValue {
+  workspaces: Workspace[];
+  currentWorkspace: Workspace | null;
+  loading: boolean;
+  switchWorkspace: (workspace: Workspace) => void;
+  refreshWorkspaces: () => Promise<void>;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue>({
+  workspaces: [],
+  currentWorkspace: null,
+  loading: true,
+  switchWorkspace: () => {},
+  refreshWorkspaces: async () => {},
+});
+
+export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const fetchedRef = useRef(false);
+
+  const fetchWorkspaces = useCallback(async () => {
+    try {
+      const list = await api.workspaces.list();
+      setWorkspaces(list);
+
+      // Auto-select: prefer lastUsed if still in list, else first
+      const lastId = typeof window !== 'undefined'
+        ? localStorage.getItem(LAST_WORKSPACE_KEY)
+        : null;
+      const restored = lastId ? list.find(w => w.id === lastId) : null;
+      const selected = restored ?? list[0] ?? null;
+      setCurrentWorkspace(selected);
+      if (selected) {
+        localStorage.setItem(LAST_WORKSPACE_KEY, selected.id);
+      }
+    } catch {
+      // user may not be authenticated yet — silently ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setWorkspaces([]);
+      setCurrentWorkspace(null);
+      setLoading(false);
+      fetchedRef.current = false;
+      return;
+    }
+    if (fetchedRef.current) return;
+    fetchedRef.current = true;
+    setLoading(true);
+    fetchWorkspaces();
+  }, [user, fetchWorkspaces]);
+
+  const switchWorkspace = useCallback((workspace: Workspace) => {
+    setCurrentWorkspace(workspace);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LAST_WORKSPACE_KEY, workspace.id);
+    }
+  }, []);
+
+  const refreshWorkspaces = useCallback(async () => {
+    fetchedRef.current = false;
+    await fetchWorkspaces();
+    fetchedRef.current = true;
+  }, [fetchWorkspaces]);
+
+  return (
+    <WorkspaceContext.Provider value={{ workspaces, currentWorkspace, loading, switchWorkspace, refreshWorkspaces }}>
+      {children}
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspace() {
+  return useContext(WorkspaceContext);
+}

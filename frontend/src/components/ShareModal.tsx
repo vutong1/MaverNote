@@ -15,6 +15,7 @@ import {
   FileStack,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useWorkspace } from '@/lib/workspace-context';
 
 interface ShareEntry {
   id: string;
@@ -32,6 +33,8 @@ interface ShareModalProps {
 type AccessLevel = 'view' | 'edit';
 
 export default function ShareModal({ open, onClose, categoryId, categoryName }: ShareModalProps) {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [shares, setShares] = useState<ShareEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -44,8 +47,8 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
     setLoading(true);
     try {
       const list: ShareEntry[] = categoryId
-        ? await api.shares.list({ category_id: categoryId })
-        : await api.shares.list({ all_tasks: true });
+        ? await api.shares.list({ workspace_id: workspaceId, category_id: categoryId })
+        : await api.shares.list({ workspace_id: workspaceId, all_tasks: true });
       setShares(list);
     } catch {
       setShares([]);
@@ -66,6 +69,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
         scope: 'project',
         mode: accessLevel,
         is_public: true,
+        workspace_id: workspaceId,
       });
       setShares((prev) => [
         ...prev.filter((s) => !(s.mode === share.mode && s.is_public === share.is_public)),

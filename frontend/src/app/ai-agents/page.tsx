@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import { useWorkspace } from '@/lib/workspace-context';
 import type { Doc } from '@/types';
 
 // â”€â”€ Types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -75,6 +76,8 @@ export default function AiAgentsPage() {
 // â”€â”€ Main inner component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function AiAgentsInner() {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
   const [tab, setTab] = useState<Tab>('overview');
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [execDocs, setExecDocs] = useState<Doc[]>([]);
@@ -116,7 +119,7 @@ function AiAgentsInner() {
     try {
       const [cfgData, allDocs] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
-        api.docs.list(),
+        api.docs.list(workspaceId),
       ]);
       applyConfig(cfgData);
       const results = allDocs
@@ -132,7 +135,7 @@ function AiAgentsInner() {
     } finally {
       setLoading(false);
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void loadAll(); }, [loadAll]);
 
