@@ -1802,7 +1802,7 @@ export default function ProjectTaskTable({
           style={{ background: 'var(--modal-overlay)' }}
           onClick={() => setShowBulkConfirm(false)}
         >
-          <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-16">
+          <div className="flex min-h-full items-center justify-center px-4 py-4">
             <div
               role="alertdialog"
               aria-modal="true"

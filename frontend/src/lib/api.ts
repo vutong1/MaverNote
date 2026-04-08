@@ -191,6 +191,46 @@ export const api = {
       context: Record<string, unknown>;
     }) =>
       fetchJSON<{ reply: string }>('/ai/chat', { method: 'POST', body: JSON.stringify(body) }),
+    chatStream: async (
+      body: { messages: Array<{ role: 'user' | 'assistant'; content: string }>; context: Record<string, unknown> },
+      onToken: (token: string) => void,
+      onError: (err: string) => void,
+    ): Promise<void> => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 90000);
+      try {
+        const res = await fetch(`${API_BASE}/ai/chat/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) { onError(`API error: ${res.status}`); return; }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        outer: while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const raw = line.slice(6).trim();
+            if (raw === '[DONE]') break outer;
+            try {
+              const parsed = JSON.parse(raw) as { token?: string; error?: string };
+              if (parsed.error) { onError(parsed.error); return; }
+              if (parsed.token) onToken(parsed.token);
+            } catch { /* ignore malformed chunk */ }
+          }
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
     parseTask: (prompt: string, categories: Array<{ name: string; type: string }>) =>
       fetchJSON<Partial<import('@/types').Task>>('/ai/parse-task', {
         method: 'POST',

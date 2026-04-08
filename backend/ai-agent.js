@@ -1131,4 +1131,102 @@ async function runAiChat(history, context) {
   return { reply: 'Stopped after maximum tool rounds; please try a simpler request.' };
 }
 
-module.exports = { runAiChat, executeTool, getTools };
+// ---------------------------------------------------------------------------
+// Streaming variant — tokens are forwarded via onToken as they arrive from OpenAI
+// ---------------------------------------------------------------------------
+async function parseOpenAiStream(streamResponse, onToken) {
+  const reader = streamResponse.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const toolCallsMap = {};
+  let mode = null; // 'text' | 'tool'
+  let fullContent = '';
+  try {
+    outer: while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') break outer;
+        let chunk;
+        try { chunk = JSON.parse(raw); } catch { continue; }
+        const delta = chunk.choices?.[0]?.delta;
+        if (!delta) continue;
+        if (mode === null) {
+          if (delta.tool_calls) mode = 'tool';
+          else if (delta.content) mode = 'text';
+        }
+        if (mode === 'text' && delta.content) {
+          fullContent += delta.content;
+          onToken(delta.content);
+        } else if (mode === 'tool' && delta.tool_calls) {
+          for (const tc of delta.tool_calls) {
+            const idx = tc.index ?? 0;
+            if (!toolCallsMap[idx]) toolCallsMap[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+            if (tc.id) toolCallsMap[idx].id = tc.id;
+            if (tc.function?.name) toolCallsMap[idx].function.name += tc.function.name;
+            if (tc.function?.arguments) toolCallsMap[idx].function.arguments += tc.function.arguments;
+          }
+        }
+      }
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return { mode, toolCallsMap, fullContent };
+}
+
+async function runAiChatStream(history, context, onToken) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
+  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const tools = getTools();
+  const systemContent = buildSystemPrompt(context);
+  const apiMessages = [{ role: 'system', content: systemContent }];
+  for (const m of history) {
+    if (m.role !== 'user' && m.role !== 'assistant') continue;
+    if (typeof m.content !== 'string') continue;
+    apiMessages.push({ role: m.role, content: m.content });
+  }
+  const maxRounds = 8;
+  for (let round = 0; round < maxRounds; round++) {
+    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: 0.2, stream: true };
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 60000);
+    let streamRes;
+    try {
+      streamRes = await fetch(OPENAI_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ac.signal,
+      });
+    } finally {
+      clearTimeout(t);
+    }
+    if (!streamRes.ok) {
+      let detail;
+      try { const j = await streamRes.json(); detail = j.error?.message; } catch {}
+      throw new Error(`OpenAI error ${streamRes.status}: ${detail || streamRes.status}`);
+    }
+    const { mode, toolCallsMap, fullContent } = await parseOpenAiStream(streamRes, onToken);
+    if (mode === 'tool') {
+      const calls = Object.values(toolCallsMap);
+      apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
+      for (const tc of calls) {
+        const result = executeTool(tc.function.name, tc.function.arguments, context);
+        apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+      }
+    } else {
+      if (!fullContent) onToken('Done.');
+      return;
+    }
+  }
+  onToken('Stopped after maximum tool rounds; please try a simpler request.');
+}
+
+module.exports = { runAiChat, runAiChatStream, executeTool, getTools };

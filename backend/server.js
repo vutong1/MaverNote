@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const db = require('./database');
 const { v4: uuidv4 } = require('uuid');
-const { runAiChat } = require('./ai-agent');
+const { runAiChat, runAiChatStream } = require('./ai-agent');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const { normalizeShareScope } = require('./share-scope');
@@ -1034,6 +1034,41 @@ app.post('/api/ai/chat', async (req, res) => {
     console.error('AI chat error:', err);
     res.status(500).json({ error: err.message || 'AI chat failed' });
   }
+});
+
+// ── AI agent chat – streaming (SSE) ──
+
+app.post('/api/ai/chat/stream', async (req, res) => {
+  if (!process.env.OPENAI_API_KEY) {
+    return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY on the backend environment.' });
+  }
+  const { messages, context } = req.body || {};
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return res.status(400).json({ error: 'messages array required' });
+  }
+  const normalized = messages
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .map((m) => ({ role: m.role, content: m.content }))
+    .slice(-10);
+  if (normalized.length === 0) {
+    return res.status(400).json({ error: 'No valid messages' });
+  }
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+  try {
+    await runAiChatStream(
+      normalized,
+      context && typeof context === 'object' ? context : {},
+      (token) => { res.write(`data: ${JSON.stringify({ token })}\n\n`); },
+    );
+  } catch (err) {
+    console.error('AI chat stream error:', err);
+    res.write(`data: ${JSON.stringify({ error: err.message || 'AI chat failed' })}\n\n`);
+  }
+  res.write('data: [DONE]\n\n');
+  res.end();
 });
 
 app.use((req, res) => {

@@ -104,7 +104,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
       style={{ background: 'var(--modal-overlay)' }}
       onClick={onClose}
     >
-      <div className="flex min-h-full items-start justify-center px-4 py-10 sm:py-14">
+      <div className="flex min-h-full items-center justify-center px-4 py-4">
         <div
           role="dialog"
           aria-modal="true"
