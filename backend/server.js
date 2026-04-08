@@ -258,6 +258,10 @@ app.delete('/api/workspaces/:id', (req, res) => {
     if (role !== 'owner') return res.status(403).json({ error: 'Only the workspace owner can delete it' });
     const del = db.transaction(() => {
       db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id = ?)').run(req.params.id);
+      db.prepare('DELETE FROM task_comments WHERE workspace_id = ?').run(req.params.id);
+      db.prepare('DELETE FROM time_entries WHERE workspace_id = ?').run(req.params.id);
+      db.prepare('DELETE FROM activity_log WHERE workspace_id = ?').run(req.params.id);
+      db.prepare('DELETE FROM tags WHERE workspace_id = ?').run(req.params.id);
       db.prepare('DELETE FROM tasks WHERE workspace_id = ?').run(req.params.id);
       db.prepare('DELETE FROM categories WHERE workspace_id = ?').run(req.params.id);
       db.prepare('DELETE FROM docs WHERE workspace_id = ?').run(req.params.id);
@@ -598,7 +602,7 @@ function vietnamTimeStr() {
 
 app.post('/api/tasks', writeLimiter, (req, res) => {
   try {
-    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id } = req.body;
+    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
     assertWorkspaceAccess(req.user.id, workspace_id);
     if (String(title).trim().length > 500) return res.status(400).json({ error: 'Title too long (max 500 chars)' });
@@ -612,6 +616,12 @@ app.post('/api/tasks', writeLimiter, (req, res) => {
     if (category_id) {
       const catExists = db.prepare('SELECT id FROM categories WHERE id = ?').get(category_id);
       if (!catExists) return res.status(400).json({ error: `Category ${category_id} not found` });
+    }
+    // Validate parent_task_id if provided
+    if (parent_task_id) {
+      const parentTask = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(parent_task_id);
+      if (!parentTask) return res.status(400).json({ error: 'Parent task not found' });
+      if (parentTask.workspace_id !== workspace_id) return res.status(400).json({ error: 'Parent task must be in the same workspace' });
     }
 
     const id = uuidv4();
@@ -640,9 +650,9 @@ app.post('/api/tasks', writeLimiter, (req, res) => {
       const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id || '');
       const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id || '');
       db.prepare(`
-        INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '');
+        INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null);
     });
     insertTask();
     addStorage(req.user.id, estimatedBytes);
@@ -675,8 +685,14 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
       const catExists = db.prepare('SELECT id FROM categories WHERE id = ?').get(req.body.category_id);
       if (!catExists) return res.status(400).json({ error: `Category ${req.body.category_id} not found` });
     }
+    if (req.body.parent_task_id !== undefined && req.body.parent_task_id !== null) {
+      if (req.body.parent_task_id === req.params.id) return res.status(400).json({ error: 'A task cannot be its own parent' });
+      const parentTask = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.body.parent_task_id);
+      if (!parentTask) return res.status(400).json({ error: 'Parent task not found' });
+      if (parentTask.workspace_id !== existing.workspace_id) return res.status(400).json({ error: 'Parent task must be in the same workspace' });
+    }
 
-    const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time'];
+    const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id'];
     const updates = [];
     const params = [];
 
@@ -738,7 +754,7 @@ app.delete('/api/tasks/:id', writeLimiter, (req, res) => {
   }
 });
 
-app.post('/api/tasks/reorder', (req, res) => {
+app.post('/api/tasks/reorder', writeLimiter, (req, res) => {
   try {
     const { taskIds, workspace_id } = req.body;
     if (!Array.isArray(taskIds)) return res.status(400).json({ error: 'taskIds array required' });
@@ -1542,8 +1558,24 @@ app.put('/api/tags/:id', writeLimiter, (req, res) => {
     if (!tag) return res.status(404).json({ error: 'Tag not found' });
     assertWorkspaceAccess(req.user.id, tag.workspace_id);
     const { name, color } = req.body || {};
-    if (name !== undefined) db.prepare("UPDATE tags SET name = ? WHERE id = ?").run(String(name).trim(), req.params.id);
-    if (color !== undefined) db.prepare("UPDATE tags SET color = ? WHERE id = ?").run(color, req.params.id);
+    if (name === undefined && color === undefined) return res.status(400).json({ error: 'No fields to update' });
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) return res.status(400).json({ error: 'Tag name cannot be empty' });
+      if (trimmed.length > 50) return res.status(400).json({ error: 'Tag name too long (max 50)' });
+      try {
+        db.prepare('UPDATE tags SET name = ? WHERE id = ?').run(trimmed, req.params.id);
+      } catch (e) {
+        if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || (e.message && e.message.includes('UNIQUE'))) {
+          return res.status(409).json({ error: 'A tag with this name already exists in this workspace' });
+        }
+        throw e;
+      }
+    }
+    if (color !== undefined) {
+      const colorVal = String(color).trim().slice(0, 30);
+      db.prepare('UPDATE tags SET color = ? WHERE id = ?').run(colorVal, req.params.id);
+    }
     res.json(db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1624,9 +1656,15 @@ app.post('/api/tasks/:id/time-entries', writeLimiter, (req, res) => {
     assertWorkspaceAccess(req.user.id, task.workspace_id);
     const { started_at, ended_at, duration_minutes, note } = req.body || {};
     if (!started_at) return res.status(400).json({ error: 'started_at is required' });
-    const durMins = ended_at && started_at
-      ? Math.round((new Date(ended_at) - new Date(started_at)) / 60000)
-      : (duration_minutes ? parseInt(duration_minutes, 10) : null);
+    let durMins = null;
+    if (ended_at && started_at) {
+      const ms = new Date(ended_at) - new Date(started_at);
+      durMins = Number.isFinite(ms) ? Math.round(ms / 60000) : null;
+    } else if (duration_minutes !== undefined && duration_minutes !== null) {
+      const parsed = parseInt(duration_minutes, 10);
+      durMins = Number.isFinite(parsed) ? parsed : null;
+    }
+    if (durMins !== null && durMins < 0) return res.status(400).json({ error: 'duration_minutes cannot be negative' });
     const id = uuidv4();
     db.prepare('INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_minutes, note, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, req.params.id, req.user.id, started_at, ended_at || null, durMins, note || '', task.workspace_id);
@@ -1698,7 +1736,13 @@ app.get('/api/export/tasks', (req, res) => {
       const cols = ['task_number','title','priority','status','work_for','assignees','estimate_deadline','end_date','start_date','time_to_do','notes','result','description','external_links','created_at','updated_at'];
       const lines = [cols.join(',')];
       for (const t of tasks) {
-        lines.push(cols.map(c => `"${String(t[c] || '').replace(/"/g, '""')}"`).join(','));
+        lines.push(cols.map(c => {
+          const raw = String(t[c] || '');
+          // Escape double-quotes, then strip newlines/carriage-returns so a single
+          // CSV cell can never span multiple lines (RFC 4180 compliant escaping)
+          const escaped = raw.replace(/"/g, '""').replace(/[\r\n]+/g, ' ');
+          return `"${escaped}"`;
+        }).join(','));
       }
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="tasks.csv"');
@@ -1724,20 +1768,21 @@ app.post('/api/import/tasks', writeLimiter, (req, res) => {
 
     const created = [];
     const insertMany = db.transaction(() => {
+      // Compute starting counters once outside the loop to avoid N+1 MAX queries
+      let nextNum = (db.prepare('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = ?').get(workspace_id).m || 0) + 1;
+      let nextOrd = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) as m FROM tasks WHERE workspace_id = ?').get(workspace_id).m || 0) + 1;
       for (const t of importTasks) {
         if (!t.title || !String(t.title).trim()) continue;
         const id = uuidv4();
-        const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id);
-        const maxOrd = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id);
         const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
         const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
         db.prepare(`INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, '', '', '[]', ?)`).run(
-          id, maxNum.next, String(t.title).trim(), priority, status,
+          id, nextNum++, String(t.title).trim(), priority, status,
           t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
           t.estimate_deadline || '', t.end_date || '', t.description || '',
           t.external_links || '', t.result || '', t.category_id || null,
-          maxOrd.next, t.start_date || vietnamDateStr(), workspace_id
+          nextOrd++, t.start_date || vietnamDateStr(), workspace_id
         );
         created.push(id);
       }
