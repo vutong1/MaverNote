@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const db = require('./database');
 const { v4: uuidv4 } = require('uuid');
-const { runAiChat, runAiChatStream } = require('./ai-agent');
+const { runAiChat, runAiChatStream, getAiConfig, setAiConfig, getTools, buildSystemPrompt } = require('./ai-agent');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const { normalizeShareScope } = require('./share-scope');
@@ -1069,6 +1069,47 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   }
   res.write('data: [DONE]\n\n');
   res.end();
+});
+
+// ── AI config management ──────────────────────────────────────────────────
+
+app.get('/api/ai/config', (req, res) => {
+  try {
+    const cfg = getAiConfig();
+    const allTools = getTools([]);
+    const preview = buildSystemPrompt({}, cfg);
+    res.json({
+      ...cfg,
+      all_tools: allTools.map(t => ({
+        name: t.function.name,
+        description: t.function.description,
+      })),
+      base_prompt_preview: preview,
+    });
+  } catch (err) {
+    console.error('GET /api/ai/config error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/ai/config', (req, res) => {
+  try {
+    const patch = req.body || {};
+    const updated = setAiConfig(patch);
+    const allTools = getTools([]);
+    const preview = buildSystemPrompt({}, updated);
+    res.json({
+      ...updated,
+      all_tools: allTools.map(t => ({
+        name: t.function.name,
+        description: t.function.description,
+      })),
+      base_prompt_preview: preview,
+    });
+  } catch (err) {
+    console.error('PUT /api/ai/config error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 app.use((req, res) => {
