@@ -230,6 +230,20 @@ export default function LifeCalendarPage() {
     return map;
   }, [tasks, birthDate, lifeExpectancy]);
 
+  const isMobile = windowSize.w < 640;
+
+  // Responsive label widths: hide or shrink labels on mobile overview
+  const labelW = useMemo(() => {
+    if (zoomMode === 'overview' && isMobile) {
+      if (calView === 'week') return 0;  // hide labels on mobile week overview
+      if (calView === 'month') return 20;
+      return 36;
+    }
+    if (calView === 'week') return 34;
+    if (calView === 'month') return 42;
+    return 64;
+  }, [zoomMode, isMobile, calView]);
+
   // Dynamic cell size: overview = fits entire viewport, detail = fixed 11/22/32px
   const { cellSize, gapPx } = useMemo(() => {
     if (zoomMode === 'detail') {
@@ -238,17 +252,20 @@ export default function LifeCalendarPage() {
       return { cellSize: 32, gapPx: 6 };
     }
     // Overview: compute max cell size that fits all rows + cols in viewport
-    const HEADER_H = 56, OVERHEAD = 80; // legend + padding
-    const availH = windowSize.h - HEADER_H - OVERHEAD;
-    const availW = windowSize.w - 36 - 32; // label col + side padding
+    const HEADER_H = isMobile ? 48 + 12 : 56 + 16;
+    const LEGEND_H = isMobile ? 0 : 30; // hide legend on mobile overview
+    const BOTTOM_PAD = 8;
+    const availH = windowSize.h - HEADER_H - LEGEND_H - BOTTOM_PAD;
+    const sidePad = isMobile ? 16 : 48;
+    const availW = windowSize.w - labelW - sidePad;
     let rows: number, cols: number, gap: number;
     if (calView === 'week') { rows = lifeExpectancy; cols = WEEKS_PER_YEAR; gap = 1; }
-    else if (calView === 'month') { rows = lifeExpectancy; cols = 12; gap = 2; }
-    else { rows = Math.ceil(lifeExpectancy / 10); cols = 10; gap = 4; }
+    else if (calView === 'month') { rows = lifeExpectancy; cols = 12; gap = 1; }
+    else { rows = Math.ceil(lifeExpectancy / 10); cols = 10; gap = isMobile ? 2 : 4; }
     const ch = (availH - (rows - 1) * gap) / rows;
     const cw = (availW - (cols - 1) * gap) / cols;
     return { cellSize: Math.max(2, Math.floor(Math.min(ch, cw))), gapPx: gap };
-  }, [zoomMode, calView, lifeExpectancy, windowSize]);
+  }, [zoomMode, calView, lifeExpectancy, windowSize, isMobile, labelW]);
 
   const saveSettings = useCallback(() => {
     localStorage.setItem('life_calendar_birth_year', String(birthYear));
@@ -269,6 +286,11 @@ export default function LifeCalendarPage() {
 
   function openCellPopup(e: React.MouseEvent, label: string, sublabel: string, cellTasks: Task[]) {
     e.stopPropagation();
+    if (isMobile) {
+      // Mobile: bottom sheet — no need for x/y positioning
+      setPopup({ label, sublabel, tasks: cellTasks, x: 0, y: 0 });
+      return;
+    }
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const pw = 320, ph = 340;
     let x = rect.right + 8, y = rect.top - 8;
@@ -296,24 +318,24 @@ export default function LifeCalendarPage() {
     >
       {/* Header */}
       <div
-        className="fixed top-0 left-0 right-0 z-40 flex items-center gap-3 px-4 sm:px-6 h-14 shrink-0 border-b border-[var(--border-color)]"
-        style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}
+        className="fixed top-0 left-0 right-0 z-40 flex items-center gap-2 sm:gap-3 px-2 sm:px-6 shrink-0 border-b border-[var(--border-color)]"
+        style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)', height: isMobile ? 48 : 56 }}
       >
         <button
           type="button"
           onClick={() => router.back()}
-          className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
+          className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors shrink-0"
         >
           <ChevronLeft size={18} style={{ color: 'var(--text-secondary)' }} />
         </button>
-        <div className="flex items-center gap-2">
-          <Calendar size={18} style={{ color: 'var(--primary)' }} />
-          <h1 className="text-[15px] font-semibold tracking-tight">Life Calendar</h1>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <Calendar size={isMobile ? 16 : 18} style={{ color: 'var(--primary)' }} />
+          <h1 className="text-[13px] sm:text-[15px] font-semibold tracking-tight hidden sm:block">Life Calendar</h1>
         </div>
 
         {/* View switcher */}
         <div
-          className="flex items-center ml-2 rounded-lg overflow-hidden border border-[var(--border-color)]"
+          className="flex items-center rounded-lg overflow-hidden border border-[var(--border-color)] shrink-0"
           style={{ background: 'var(--sidebar-hover)' }}
         >
           {(['week', 'month', 'year'] as CalView[]).map(v => (
@@ -321,7 +343,7 @@ export default function LifeCalendarPage() {
               key={v}
               type="button"
               onClick={() => setCalView(v)}
-              className="px-3 py-1 text-[11px] font-semibold capitalize transition-colors"
+              className="px-2 sm:px-3 py-1 text-[10px] sm:text-[11px] font-semibold capitalize transition-colors"
               style={{
                 background: calView === v ? 'var(--primary)' : 'transparent',
                 color: calView === v ? '#fff' : 'var(--text-secondary)',
@@ -332,8 +354,8 @@ export default function LifeCalendarPage() {
           ))}
         </div>
 
-        <div className="flex-1" />
-        <div className="hidden sm:flex items-center gap-4 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex-1 min-w-0" />
+        <div className="hidden lg:flex items-center gap-4 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
           <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{weeksLived.toLocaleString()}</span> weeks lived</span>
           <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(totalWeeks - weeksLived).toLocaleString()}</span> remaining</span>
           <span><span className="font-semibold" style={{ color: 'var(--primary)' }}>{yearsLived}</span> years old</span>
@@ -341,32 +363,37 @@ export default function LifeCalendarPage() {
         <button
           type="button"
           onClick={() => setZoomMode(m => m === 'overview' ? 'detail' : 'overview')}
-          className="ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition shrink-0"
           style={{ color: zoomMode === 'overview' ? 'var(--primary)' : 'var(--text-secondary)', borderColor: zoomMode === 'overview' ? 'var(--primary)' : undefined }}
           title={zoomMode === 'overview' ? 'Zoom in – scrollable detail view' : 'Overview – full life in one screen'}
         >
-          {zoomMode === 'overview' ? <ZoomIn size={13} /> : <ZoomOut size={13} />}
+          {zoomMode === 'overview' ? <ZoomIn size={isMobile ? 12 : 13} /> : <ZoomOut size={isMobile ? 12 : 13} />}
           <span className="hidden sm:inline">{zoomMode === 'overview' ? 'Zoom in' : 'Overview'}</span>
         </button>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); setSettingsOpen(true); }}
-          className="ml-2 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition"
+          className="px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition shrink-0"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Settings
+          {isMobile ? <span style={{ fontSize: 14 }}>⚙</span> : 'Settings'}
         </button>
       </div>
 
       {/* Main */}
-      <div className={`flex-1 pt-14 px-4 sm:px-6 py-4 ${zoomMode === 'overview' ? 'overflow-hidden' : 'overflow-auto'}`}>
-        {/* Legend */}
-        <div className={`flex flex-wrap gap-3 ${zoomMode === 'overview' ? 'mb-2' : 'mb-5'} text-[11px]`} style={{ color: 'var(--text-secondary)' }}>
-          <LegendDot color={colors.past} label="Past" />
-          <LegendDot color={colors.current} label={`Current ${calView}`} />
-          <LegendDot color={hexWithOpacity(colors.future, 0.22)} label="Future" />
-          <LegendDot color={colors.task} label="Has tasks" />
-        </div>
+      <div
+        className={`flex-1 px-2 sm:px-6 ${zoomMode === 'overview' ? 'overflow-hidden' : 'overflow-auto'}`}
+        style={{ paddingTop: isMobile ? 48 : 56 }}
+      >
+        {/* Legend — hidden on mobile overview to save space */}
+        {!(isMobile && zoomMode === 'overview') && (
+          <div className={`flex flex-wrap gap-2 sm:gap-3 ${zoomMode === 'overview' ? 'mb-2' : 'mb-4 sm:mb-5'} py-2 text-[10px] sm:text-[11px]`} style={{ color: 'var(--text-secondary)' }}>
+            <LegendDot color={colors.past} label="Past" />
+            <LegendDot color={colors.current} label={`Current ${calView}`} />
+            <LegendDot color={hexWithOpacity(colors.future, 0.22)} label="Future" />
+            <LegendDot color={colors.task} label="Has tasks" />
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center py-24 text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -378,7 +405,7 @@ export default function LifeCalendarPage() {
           <div>
             {zoomMode === 'detail' && (
             <div className="flex items-center mb-1" style={{ gap: `${gapPx}px` }}>
-              <div style={{ width: 36 }} />
+              <div style={{ width: labelW }} />
               {Array.from({ length: WEEKS_PER_YEAR }, (_, w) => (
                 <div
                   key={w}
@@ -396,20 +423,27 @@ export default function LifeCalendarPage() {
             )}
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: zoomMode === 'overview' ? cellSize : undefined }}>
+                {labelW > 0 && (
                 <div
                   className="shrink-0 text-right overflow-hidden"
                   style={{
-                    width: 34,
-                    paddingRight: 6,
-                    fontSize: zoomMode === 'overview' ? Math.max(6, Math.min(9, cellSize + 1)) : 9,
+                    width: labelW,
+                    height: zoomMode === 'overview' ? cellSize : undefined,
+                    lineHeight: '1',
+                    paddingRight: isMobile ? 2 : 6,
+                    fontSize: zoomMode === 'overview' ? Math.max(5, Math.min(9, cellSize)) : 9,
                     fontWeight: 500,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
                     color: year % (zoomMode === 'overview' && cellSize < 8 ? 10 : 5) === 0 ? 'var(--text-secondary)' : 'transparent',
                     userSelect: 'none',
                   }}
                 >
                   {year}
                 </div>
+                )}
                 {Array.from({ length: WEEKS_PER_YEAR }, (_, weekOfYear) => {
                   const wi = year * WEEKS_PER_YEAR + weekOfYear;
                   const isPast = wi < currentWeekIndex;
@@ -452,8 +486,9 @@ export default function LifeCalendarPage() {
           /* ── MONTH VIEW ────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
+            {zoomMode === 'detail' && (
             <div className="flex items-center mb-1.5" style={{ gap: `${gapPx}px` }}>
-              <div style={{ width: 44 }} />
+              <div style={{ width: labelW }} />
               {monthHeaders.map((m, i) => (
                 <div
                   key={i}
@@ -463,23 +498,28 @@ export default function LifeCalendarPage() {
                     fontSize: Math.max(6, Math.min(10, cellSize - 2)),
                     color: 'var(--text-tertiary)',
                     userSelect: 'none',
-                    opacity: zoomMode === 'overview' && cellSize < 8 ? 0 : 1,
                   }}
                 >
                   {m}
                 </div>
               ))}
             </div>
+            )}
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: zoomMode === 'overview' ? cellSize : undefined }}>
                 <div
                   className="shrink-0 text-right overflow-hidden"
                   style={{
-                    width: 42,
-                    paddingRight: 8,
-                    fontSize: zoomMode === 'overview' ? Math.max(6, Math.min(10, cellSize + 1)) : 10,
+                    width: labelW,
+                    height: zoomMode === 'overview' ? cellSize : undefined,
+                    lineHeight: '1',
+                    paddingRight: isMobile ? 2 : 8,
+                    fontSize: zoomMode === 'overview' ? Math.max(5, Math.min(10, cellSize)) : 10,
                     fontWeight: 500,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
                     color: year % (zoomMode === 'overview' && cellSize < 10 ? 10 : 5) === 0 ? 'var(--text-secondary)' : 'transparent',
                     userSelect: 'none',
                   }}
@@ -526,12 +566,12 @@ export default function LifeCalendarPage() {
           <div className="flex justify-center">
           <div>
             <div className="flex items-center mb-2" style={{ gap: `${gapPx}px` }}>
-              <div style={{ width: 66 }} />
+              <div style={{ width: labelW + 2 }} />
               {Array.from({ length: 10 }, (_, i) => (
                 <div
                   key={i}
-                  className="text-center text-[10px] font-medium shrink-0"
-                  style={{ width: cellSize, color: 'var(--text-tertiary)', userSelect: 'none' }}
+                  className="text-center font-medium shrink-0"
+                  style={{ width: cellSize, fontSize: isMobile ? 8 : 10, color: 'var(--text-tertiary)', userSelect: 'none' }}
                 >
                   +{i}
                 </div>
@@ -541,10 +581,10 @@ export default function LifeCalendarPage() {
             {Array.from({ length: Math.ceil(lifeExpectancy / 10) }, (_, decade) => (
               <div key={decade} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
                 <div
-                  className="text-[11px] font-semibold shrink-0 text-right pr-2"
-                  style={{ width: 64, color: 'var(--text-secondary)', userSelect: 'none' }}
+                  className="font-semibold shrink-0 text-right overflow-hidden"
+                  style={{ width: labelW, paddingRight: isMobile ? 4 : 8, fontSize: isMobile ? 9 : 11, color: 'var(--text-secondary)', userSelect: 'none' }}
                 >
-                  Age {decade * 10}
+                  {isMobile ? `${decade * 10}` : `Age ${decade * 10}`}
                 </div>
                 {Array.from({ length: 10 }, (_, col) => {
                   const yi = decade * 10 + col;
@@ -611,22 +651,41 @@ export default function LifeCalendarPage() {
         )}
       </div>
 
-      {/* ── Cell popup ──────────────────────────────────────────────────────── */}
+      {/* ── Cell popup / bottom sheet ───────────────────────────────────────── */}
       {popup && (
+        <>
+        {/* Overlay for mobile bottom sheet */}
+        {isMobile && (
+          <div
+            className="fixed inset-0 z-[499]"
+            style={{ background: 'rgba(0,0,0,0.35)' }}
+            onClick={() => setPopup(null)}
+          />
+        )}
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed z-[500] rounded-2xl shadow-2xl border border-[var(--border-color)] flex flex-col overflow-hidden"
+          className={`fixed z-[500] shadow-2xl border border-[var(--border-color)] flex flex-col overflow-hidden ${
+            isMobile
+              ? 'left-0 right-0 bottom-0 rounded-t-2xl'
+              : 'rounded-2xl'
+          }`}
           style={{
-            width: 320,
-            maxHeight: 420,
-            top: popup.y,
-            left: popup.x,
+            ...(isMobile
+              ? { maxHeight: '55vh' }
+              : { width: 320, maxHeight: 420, top: popup.y, left: popup.x }
+            ),
             background: 'var(--dropdown-bg)',
             backdropFilter: 'var(--vibrancy)',
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          {/* Drag handle for mobile */}
+          {isMobile && (
+            <div className="flex justify-center pt-2 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full" style={{ background: 'var(--text-tertiary)', opacity: 0.4 }} />
+            </div>
+          )}
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)] shrink-0">
             <div>
               <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -709,7 +768,7 @@ export default function LifeCalendarPage() {
           </div>
 
           {popup.tasks.length > 0 && (
-            <div className="px-4 py-2 border-t border-[var(--border-color)] shrink-0">
+            <div className={`px-4 ${isMobile ? 'py-3 pb-[max(12px,env(safe-area-inset-bottom))]' : 'py-2'} border-t border-[var(--border-color)] shrink-0`}>
               <button
                 type="button"
                 className="text-[11px] font-medium hover:underline"
@@ -721,6 +780,7 @@ export default function LifeCalendarPage() {
             </div>
           )}
         </div>
+        </>
       )}
 
       {/* ── Settings modal ──────────────────────────────────────────────────── */}
