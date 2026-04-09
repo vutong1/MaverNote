@@ -19,18 +19,11 @@ function getWsUrl(): string {
   if (typeof window === 'undefined') return '';
   const override = process.env.NEXT_PUBLIC_WS_URL;
   if (override) return override;
+  // Always connect via the same origin — Nginx proxies /ws to backend:4000.
+  // This works for both HTTP (local dev via Nginx) and HTTPS (production).
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const host = window.location.hostname;
-  // In production (HTTPS): route WS through the same origin so the reverse
-  // proxy / Next.js WS-proxy can forward it to the backend.  Port 4000 is
-  // plain HTTP and cannot accept WSS connections from the browser.
-  if (proto === 'wss') {
-    const port = window.location.port;
-    return `wss://${host}${port ? `:${port}` : ''}/ws`;
-  }
-  // In local development (HTTP): connect directly to backend WS port.
-  const wsPort = process.env.NEXT_PUBLIC_WS_PORT || '4000';
-  return `ws://${host}:${wsPort}/ws`;
+  const host = window.location.host; // includes port if non-default
+  return `${proto}://${host}/ws`;
 }
 
 // ---------------------------------------------------------------------------

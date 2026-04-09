@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { API_ORIGIN, api } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { Reminder } from '@/types';
 
@@ -50,7 +50,8 @@ export default function NotificationBridge() {
 
     // The httpOnly auth cookie is sent automatically for same-origin requests.
     // No token query param needed (and avoids leaking token in server logs / URLs).
-    const streamUrl = `${API_ORIGIN}/api/notifications/stream`;
+    // Use relative path so it always goes through the same origin (Nginx proxy).
+    const streamUrl = '/api/notifications/stream';
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
