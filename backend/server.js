@@ -758,16 +758,15 @@ app.post('/api/tasks/reorder', writeLimiter, (req, res) => {
   try {
     const { taskIds, workspace_id } = req.body;
     if (!Array.isArray(taskIds)) return res.status(400).json({ error: 'taskIds array required' });
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     if (taskIds.some(id => typeof id !== 'string')) return res.status(400).json({ error: 'taskIds must be an array of strings' });
     if (taskIds.length === 0) return res.json({ success: true });
     if (taskIds.length > 5000) return res.status(400).json({ error: 'Too many task IDs (max 5000)' });
-    if (workspace_id) assertWorkspaceAccess(req.user.id, workspace_id);
-    // Filter to only IDs that actually exist (and belong to the workspace if provided)
+    assertWorkspaceAccess(req.user.id, workspace_id);
+    // Filter to only IDs that actually exist and belong to the workspace
     const placeholders = taskIds.map(() => '?').join(',');
-    const existingQuery = workspace_id
-      ? `SELECT id FROM tasks WHERE id IN (${placeholders}) AND workspace_id = ?`
-      : `SELECT id FROM tasks WHERE id IN (${placeholders})`;
-    const queryArgs = workspace_id ? [...taskIds, workspace_id] : taskIds;
+    const existingQuery = `SELECT id FROM tasks WHERE id IN (${placeholders}) AND workspace_id = ?`;
+    const queryArgs = [...taskIds, workspace_id];
     const existingIds = new Set(
       db.prepare(existingQuery).all(...queryArgs).map(r => r.id)
     );
@@ -1351,6 +1350,10 @@ app.post('/api/ai/chat', async (req, res) => {
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array required' });
     }
+    // Verify workspace membership if context contains workspace_id
+    if (context?.workspace_id) {
+      assertWorkspaceAccess(req.user.id, context.workspace_id);
+    }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
       .map((m) => ({ role: m.role, content: m.content }))
@@ -1361,6 +1364,7 @@ app.post('/api/ai/chat', async (req, res) => {
     const result = await runAiChat(normalized, context && typeof context === 'object' ? context : {});
     res.json(result);
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('AI chat error:', err);
     res.status(500).json({ error: err.message || 'AI chat failed' });
   }
@@ -1376,6 +1380,15 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   const { messages, context } = req.body || {};
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'messages array required' });
+  }
+  // Verify workspace membership if context contains workspace_id
+  try {
+    if (context?.workspace_id) {
+      assertWorkspaceAccess(req.user.id, context.workspace_id);
+    }
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    throw err;
   }
   const normalized = messages
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -1427,7 +1440,7 @@ app.get('/api/ai/config', (req, res) => {
   }
 });
 
-app.put('/api/ai/config', (req, res) => {
+app.put('/api/ai/config', requireAdmin, (req, res) => {
   try {
     const patch = req.body || {};
     const updated = setAiConfig(patch);
