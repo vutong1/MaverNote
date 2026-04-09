@@ -42,12 +42,14 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
   const [showAccessMenu, setShowAccessMenu] = useState(false);
   const accessBtnRef = useRef<HTMLButtonElement>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (showAccessMenu && accessBtnRef.current) {
       const r = accessBtnRef.current.getBoundingClientRect();
-      setMenuPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+      // Align dropdown's right edge with button's right edge
+      const dropdownWidth = 224; // w-56 = 14rem = 224px
+      setMenuPos({ top: r.bottom + 6, left: Math.max(8, r.right - dropdownWidth) });
     }
   }, [showAccessMenu]);
 
@@ -199,7 +201,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                       <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
                       <div
                         className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ top: menuPos.top, right: menuPos.right, borderColor: 'var(--border-color)' }}
+                        style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
                       >
                         <button
                           type="button"
