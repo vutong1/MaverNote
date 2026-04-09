@@ -166,11 +166,11 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                     <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
                   </button>
                   {showAccessMenu && menuPos && (
-                    <>
-                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true">
                       <div
                         className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
                         style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
+                        onClick={e => e.stopPropagation()}
                       >
                         <button
                           type="button"
@@ -195,7 +195,7 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                           </div>
                         </button>
                       </div>
-                    </>
+                      </div>
                   )}
                 </div>
                 <button
