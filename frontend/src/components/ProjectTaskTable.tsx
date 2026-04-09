@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Task, ColumnConfig, ColumnDataType, DropdownOption, Reminder } from '@/types';
+import { Task, ColumnConfig, ColumnDataType, DropdownOption, Reminder, AssignableUser } from '@/types';
 import ReminderEditor from '@/components/ReminderEditor';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -12,6 +12,7 @@ import {
   Building2,
   Calendar,
   CalendarClock,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -52,6 +53,8 @@ interface ProjectTaskTableProps {
   onAddRecordBelow?: (afterTaskId: string) => void;
   onUpdateCustomField?: (taskId: string, customKey: string, value: string) => void;
   onAddRecord?: () => void;
+  /** Assignable users for the workspace (used by assignees picker). */
+  assignableUsers?: AssignableUser[];
   /** fill: flex-1 scroll (default). content: natural height, horizontal scroll only — for stacked grouped project views. */
   scrollMode?: 'fill' | 'content';
 }
@@ -929,6 +932,114 @@ function EditableCell({
   );
 }
 
+/* ── Assignees multi-select picker cell ── */
+function AssigneesCell({
+  task,
+  assignableUsers,
+  onUpdateTask,
+}: {
+  task: Task;
+  assignableUsers: AssignableUser[];
+  onUpdateTask: (id: string, data: Partial<Task>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const selected = task.assigned_user_ids ?? [];
+
+  useEffect(() => {
+    if (open && triggerRef.current) {
+      const r = triggerRef.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 4, left: r.left });
+    }
+  }, [open]);
+
+  const toggle = (uid: string) => {
+    const next = selected.includes(uid) ? selected.filter(x => x !== uid) : [...selected, uid];
+    const names = next.map(id => assignableUsers.find(u => u.id === id)?.name || '').filter(Boolean).join(', ');
+    onUpdateTask(task.id, { assigned_user_ids: next, assignees: names });
+  };
+
+  const filtered = assignableUsers.filter(u => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
+
+  return (
+    <>
+      <div
+        ref={triggerRef}
+        className="editable-cell text-xs cursor-pointer min-h-[20px]"
+        onClick={() => setOpen(v => !v)}
+      >
+        {selected.length === 0 ? (
+          <span className="text-gray-300">—</span>
+        ) : (
+          <span className="flex flex-wrap gap-0.5">
+            {selected.map(uid => {
+              const u = assignableUsers.find(x => x.id === uid);
+              return (
+                <span key={uid} className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full text-[10px] font-medium" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                  {u?.name || u?.email || uid.slice(0, 6)}
+                </span>
+              );
+            })}
+          </span>
+        )}
+      </div>
+      {open && pos && createPortal(
+        <>
+          <div className="fixed inset-0 z-[9998]" onClick={() => { setOpen(false); setSearch(''); }} />
+          <div
+            className="fixed z-[9999] w-60 rounded-xl shadow-2xl border max-h-56 overflow-hidden flex flex-col"
+            style={{ top: pos.top, left: pos.left, background: 'var(--card-bg-solid)', borderColor: 'var(--border-color)' }}
+          >
+            <div className="p-2 border-b shrink-0" style={{ borderColor: 'var(--border-color)' }}>
+              <input
+                autoFocus
+                type="text"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search..."
+                className="w-full px-2.5 py-1.5 text-[12px] rounded-lg outline-none"
+                style={{ background: 'var(--input-bg)', color: 'var(--text-primary)' }}
+                onClick={e => e.stopPropagation()}
+              />
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {filtered.map(u => {
+                const sel = selected.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-[12px] hover:bg-[var(--sidebar-hover)] transition-colors"
+                    onClick={() => toggle(u.id)}
+                  >
+                    <span className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold shrink-0" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                      {(u.name || u.email)[0]?.toUpperCase()}
+                    </span>
+                    <div className="flex-1 text-left min-w-0">
+                      <div className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>{u.name || 'Unnamed'}</div>
+                      <div className="truncate" style={{ color: 'var(--text-tertiary)', fontSize: '10px' }}>{u.email}</div>
+                    </div>
+                    {sel && <Check size={12} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+                  </button>
+                );
+              })}
+              {filtered.length === 0 && (
+                <div className="px-3 py-4 text-[12px] text-center" style={{ color: 'var(--text-tertiary)' }}>No users found</div>
+              )}
+            </div>
+          </div>
+        </>,
+        document.body
+      )}
+    </>
+  );
+}
 
 interface SelectOption {
   value: string;
@@ -1334,6 +1445,7 @@ export default function ProjectTaskTable({
   onAddRecordBelow,
   onUpdateCustomField,
   onAddRecord,
+  assignableUsers = [],
   scrollMode = 'fill',
 }: ProjectTaskTableProps) {
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>([]);
@@ -1636,7 +1748,13 @@ export default function ProjectTaskTable({
           />
         );
       case 'assignees':
-        return (
+        return assignableUsers.length > 0 ? (
+          <AssigneesCell
+            task={task}
+            assignableUsers={assignableUsers}
+            onUpdateTask={onUpdateTask}
+          />
+        ) : (
           <EditableCell
             value={task.assignees ?? ''}
             onSave={(val) => onUpdateTask(task.id, { assignees: val })}

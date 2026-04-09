@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Copy,
   Check,
@@ -41,6 +41,15 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
   const [showAccessMenu, setShowAccessMenu] = useState(false);
+  const accessBtnRef = useRef<HTMLButtonElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (showAccessMenu && accessBtnRef.current) {
+      const r = accessBtnRef.current.getBoundingClientRect();
+      setMenuPos({ top: r.bottom + 4, left: r.left });
+    }
+  }, [showAccessMenu]);
 
   const loadShares = useCallback(async () => {
     if (!open || !docId) return;
@@ -141,6 +150,7 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
               <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
                 <div className="relative flex-1">
                   <button
+                    ref={accessBtnRef}
                     type="button"
                     onClick={() => setShowAccessMenu(!showAccessMenu)}
                     className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-[12px] font-semibold transition-colors hover:bg-[var(--sidebar-hover)]"
@@ -155,12 +165,12 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                     </span>
                     <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
                   </button>
-                  {showAccessMenu && (
+                  {showAccessMenu && menuPos && (
                     <>
                       <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
                       <div
-                        className="absolute left-0 right-0 top-full mt-1 z-[216] rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ borderColor: 'var(--border-color)' }}
+                        className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
                       >
                         <button
                           type="button"

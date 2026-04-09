@@ -12,7 +12,7 @@ import {
   Plus,
   ChevronsRight,
 } from 'lucide-react';
-import type { Task, ColumnConfig } from '@/types';
+import type { Task, ColumnConfig, AssignableUser } from '@/types';
 import ProjectTaskTable from '@/components/ProjectTaskTable';
 import { splitSmartBuckets, type SmartBucketKey } from '@/lib/task-buckets';
 
@@ -34,6 +34,7 @@ type SmartGroupedProjectViewProps = {
   onUpdateCustomField?: (taskId: string, customKey: string, value: string) => void;
   onAddRecord?: () => void;
   onAddInBucket: (bucket: 'today' | 'upcoming') => void | Promise<void>;
+  assignableUsers?: AssignableUser[];
 };
 
 const BUCKET_META: Record<
@@ -306,6 +307,7 @@ export default function SmartGroupedProjectView({
   onUpdateCustomField,
   onAddRecord,
   onAddInBucket,
+  assignableUsers,
 }: SmartGroupedProjectViewProps) {
   const buckets = useMemo(() => splitSmartBuckets(tasks), [tasks]);
 
@@ -364,6 +366,7 @@ export default function SmartGroupedProjectView({
                   onAddRecordBelow={onAddRecordBelow}
                   onUpdateCustomField={onUpdateCustomField}
                   onAddRecord={onAddRecord}
+                  assignableUsers={assignableUsers}
                   scrollMode="content"
                 />
               )}

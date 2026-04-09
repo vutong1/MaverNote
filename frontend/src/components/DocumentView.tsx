@@ -369,17 +369,19 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
                   </button>
                   <button
                     onClick={() => setShowDocShare(true)}
-                    className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)]"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)] text-[11px] font-medium transition-colors"
                     title="Share document"
                   >
-                    <Share2 size={14} />
+                    <Share2 size={13} />
+                    <span className="hidden sm:inline">Share</span>
                   </button>
                   <button
                     onClick={() => setShowDocMembers(true)}
-                    className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)]"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)] text-[11px] font-medium transition-colors"
                     title="Manage document members"
                   >
-                    <Users size={14} />
+                    <Users size={13} />
+                    <span className="hidden sm:inline">Members</span>
                   </button>
                   <button
                     onClick={() => createDoc(activeDocId)}
