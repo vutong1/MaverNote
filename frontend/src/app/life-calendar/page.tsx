@@ -328,6 +328,7 @@ export default function LifeCalendarPage() {
           </div>
         ) : calView === 'week' ? (
           /* ── WEEK VIEW ─────────────────────────────────────────────────── */
+          <div className="flex justify-center">
           <div>
             <div className="flex items-center mb-1" style={{ gap: '2px' }}>
               <div style={{ width: 36 }} />
@@ -388,9 +389,9 @@ export default function LifeCalendarPage() {
                 })}
               </div>
             ))}
-          </div>
-        ) : calView === 'month' ? (
+          </div>          </div>        ) : calView === 'month' ? (
           /* ── MONTH VIEW ────────────────────────────────────────────────── */
+          <div className="flex justify-center">
           <div>
             <div className="flex items-center mb-1.5" style={{ gap: '3px' }}>
               <div style={{ width: 44 }} />
@@ -446,9 +447,9 @@ export default function LifeCalendarPage() {
                 })}
               </div>
             ))}
-          </div>
-        ) : (
+          </div>          </div>        ) : (
           /* ── YEAR VIEW ─────────────────────────────────────────────────── */
+          <div className="flex justify-center">
           <div>
             <div className="flex items-center mb-2" style={{ gap: '6px' }}>
               <div style={{ width: 66 }} />
@@ -507,6 +508,7 @@ export default function LifeCalendarPage() {
                 })}
               </div>
             ))}
+          </div>
           </div>
         )}
 
