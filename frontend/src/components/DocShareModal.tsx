@@ -157,9 +157,9 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                   </button>
                   {showAccessMenu && (
                     <>
-                      <div className="fixed inset-0 z-[5]" onClick={() => setShowAccessMenu(false)} aria-hidden />
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
                       <div
-                        className="absolute left-0 right-0 top-full mt-1 z-[6] rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        className="absolute left-0 right-0 top-full mt-1 z-[216] rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
                         style={{ borderColor: 'var(--border-color)' }}
                       >
                         <button
