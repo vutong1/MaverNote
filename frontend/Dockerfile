@@ -40,6 +40,9 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 
+# Custom wrapper that proxies WebSocket /ws → backend:4000
+COPY start.js ./start.js
+
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["node", "start.js"]
