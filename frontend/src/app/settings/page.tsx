@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
+import Image from 'next/image';
 import { 
   ArrowLeft, 
   Monitor, 
@@ -17,11 +18,15 @@ import {
   Database,
   Download,
   Upload,
-  Clock
+  Clock,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
 } from 'lucide-react';
 import { useWorkspace } from '@/lib/workspace-context';
-import type { ActivityEntry, UserProfileSettings } from '@/types';
+import type { ActivityEntry, UserProfileSettings, TotpSetupResponse } from '@/types';
 import { useTheme } from '@/lib/theme-context';
+import { useAuth } from '@/lib/auth-context';
 import AuthGuard from '@/components/AuthGuard';
 
 type TabId = 'general' | 'notifications' | 'integrations' | 'advanced' | 'profile' | 'data';
@@ -33,6 +38,7 @@ export default function SettingsPage() {
 function SettingsInner() {
   const [activeTab, setActiveTab] = useState<TabId>('general');
   const { theme, setTheme } = useTheme();
+  const { user, refresh: refreshAuth } = useAuth();
 
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
@@ -54,6 +60,22 @@ function SettingsInner() {
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
   const [browserNotify, setBrowserNotify] = useState(true);
   const [browserPerm, setBrowserPerm] = useState<'default' | 'granted' | 'denied'>('default');
+
+  // 2FA state
+  const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpLoading, setTotpLoading] = useState(false);
+  const [totpMsg, setTotpMsg] = useState<{ text: string; isError: boolean } | null>(null);
+  // Disable 2FA state
+  const [disablingTotp, setDisablingTotp] = useState(false);
+  const [disablePw, setDisablePw] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+
+  // Account deletion state
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -175,6 +197,67 @@ function SettingsInner() {
       setNotifMsg(e instanceof Error ? e.message : 'Clear failed');
     }
   }, []);
+
+  const handleStart2faSetup = async () => {
+    setTotpMsg(null);
+    setTotpLoading(true);
+    try {
+      const data = await api.auth.totp.setup();
+      setTotpSetup(data);
+      setTotpCode('');
+    } catch (e) {
+      setTotpMsg({ text: e instanceof Error ? e.message : 'Setup failed', isError: true });
+    } finally {
+      setTotpLoading(false);
+    }
+  };
+
+  const handleVerify2fa = async () => {
+    setTotpMsg(null);
+    setTotpLoading(true);
+    try {
+      await api.auth.totp.verifySetup(totpCode);
+      setTotpSetup(null);
+      setTotpCode('');
+      setTotpMsg({ text: '2FA enabled successfully.', isError: false });
+      await refreshAuth();
+    } catch (e) {
+      setTotpMsg({ text: e instanceof Error ? e.message : 'Verification failed', isError: true });
+    } finally {
+      setTotpLoading(false);
+    }
+  };
+
+  const handleDisable2fa = async () => {
+    setTotpMsg(null);
+    setTotpLoading(true);
+    try {
+      await api.auth.totp.disable(disablePw, disableCode);
+      setDisablingTotp(false);
+      setDisablePw('');
+      setDisableCode('');
+      setTotpMsg({ text: '2FA disabled.', isError: false });
+      await refreshAuth();
+    } catch (e) {
+      setTotpMsg({ text: e instanceof Error ? e.message : 'Disable failed', isError: true });
+    } finally {
+      setTotpLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleteMsg(null);
+    setDeleteLoading(true);
+    try {
+      await api.auth.deleteAccount(deletePassword);
+      window.location.href = '/login';
+    } catch (e) {
+      setDeleteMsg(e instanceof Error ? e.message : 'Deletion failed');
+      setDeleteLoading(false);
+    }
+  };
+
+  const totpEnabled = user?.totp_enabled === 1;
 
   return (
     <div className="flex h-screen bg-[var(--background)]">
@@ -580,6 +663,118 @@ function SettingsInner() {
                   </button>
                 </div>
               </div>
+
+              {/* 2FA Section */}
+              <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center gap-3 mb-1 text-mav-primary font-semibold">
+                  <ShieldCheck size={18} className="text-[var(--primary)]" />
+                  Two-Factor Authentication (2FA)
+                  {totpEnabled && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">Enabled</span>}
+                </div>
+                <p className="text-[12px] text-mav-secondary">
+                  Add an extra layer of security with an authenticator app (Google Authenticator, Authy, etc.).
+                </p>
+
+                {totpMsg && (
+                  <div className={`rounded-lg p-3 text-[13px] ${totpMsg.isError ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700' : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'}`}>
+                    {totpMsg.text}
+                  </div>
+                )}
+
+                {!totpEnabled && !totpSetup && (
+                  <button
+                    type="button"
+                    disabled={totpLoading}
+                    onClick={handleStart2faSetup}
+                    className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity disabled:opacity-50"
+                  >
+                    <ShieldCheck size={14} />
+                    {totpLoading ? 'Setting up…' : 'Enable 2FA'}
+                  </button>
+                )}
+
+                {!totpEnabled && totpSetup && (
+                  <div className="space-y-4">
+                    <p className="text-[12px] text-mav-secondary">Scan this QR code with your authenticator app, then enter the 6-digit code below.</p>
+                    <div className="flex justify-center">
+                      <Image src={totpSetup.qr_code} alt="2FA QR Code" width={160} height={160} className="border border-[var(--border-color)] rounded-lg" />
+                    </div>
+                    <p className="text-[11px] text-mav-tertiary text-center">Can't scan? Enter manually: <code className="font-mono text-[11px] bg-[var(--sidebar-hover)] px-1 rounded">{totpSetup.secret}</code></p>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={totpCode}
+                        onChange={e => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="6-digit code"
+                        className="flex-1 px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)] text-center tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        disabled={totpLoading || totpCode.length < 6}
+                        onClick={handleVerify2fa}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg disabled:opacity-50"
+                      >
+                        {totpLoading ? 'Verifying…' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setTotpSetup(null); setTotpCode(''); setTotpMsg(null); }}
+                        className="px-4 py-2 text-xs font-medium text-mav-secondary bg-[var(--sidebar-hover)] hover:opacity-90 rounded-lg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {totpEnabled && !disablingTotp && (
+                  <button
+                    type="button"
+                    onClick={() => setDisablingTotp(true)}
+                    className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-red-600 border border-red-300 dark:border-red-700 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                  >
+                    <ShieldOff size={14} />
+                    Disable 2FA
+                  </button>
+                )}
+
+                {totpEnabled && disablingTotp && (
+                  <div className="space-y-3 border border-red-200 dark:border-red-800 rounded-lg p-4 bg-red-50 dark:bg-red-900/10">
+                    <p className="text-[12px] text-red-700 dark:text-red-400 font-medium">Confirm identity to disable 2FA</p>
+                    <input
+                      type="password"
+                      value={disablePw}
+                      onChange={e => setDisablePw(e.target.value)}
+                      placeholder="Current password"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-red-400"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={disableCode}
+                      onChange={e => setDisableCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Authenticator code"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-red-400 text-center tracking-widest"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={totpLoading || !disablePw}
+                        onClick={handleDisable2fa}
+                        className="flex-1 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50"
+                      >
+                        {totpLoading ? 'Disabling…' : 'Confirm disable'}
+                      </button>
+                      <button type="button" onClick={() => { setDisablingTotp(false); setDisablePw(''); setDisableCode(''); }} className="px-4 py-2 text-xs text-mav-secondary bg-[var(--sidebar-hover)] rounded-lg">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -588,6 +783,22 @@ function SettingsInner() {
               <div>
                 <h2 className="text-2xl font-bold text-mav-primary mb-1">Data &amp; Activity</h2>
                 <p className="text-[13px] text-mav-tertiary">Import / export tasks and view recent workspace activity.</p>
+              </div>
+
+              {/* GDPR – Personal Data Export */}
+              <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-3">
+                <div className="flex items-center gap-3 mb-1 text-mav-primary font-semibold">
+                  <Download size={18} className="text-[var(--primary)]" />
+                  Personal Data Export (GDPR)
+                </div>
+                <p className="text-[12px] text-mav-secondary">Download a JSON file containing all your personal data: profile, tasks, docs, comments, and activity log.</p>
+                <button
+                  type="button"
+                  onClick={() => api.auth.exportData()}
+                  className="flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--sidebar-hover)] hover:opacity-90 transition-opacity text-mav-primary"
+                >
+                  <Download size={13} /> Download my data
+                </button>
               </div>
 
               {/* Import / Export */}
@@ -665,6 +876,50 @@ function SettingsInner() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              {/* Account Deletion (GDPR right to erasure) */}
+              <div className="bg-red-50 dark:bg-[#2a1315] border border-red-200 dark:border-red-900/50 rounded-xl p-5 shadow-sm">
+                <div className="flex items-center gap-3 mb-2 text-red-700 dark:text-red-400 font-semibold">
+                  <Trash2 size={18} />
+                  Delete my account
+                </div>
+                <p className="text-[12px] text-red-600/80 dark:text-red-400/80 mb-4">
+                  Permanently deletes your account and all workspaces you own, including tasks, docs, and all associated data. This cannot be undone.
+                </p>
+                {!deletingAccount ? (
+                  <button
+                    type="button"
+                    onClick={() => setDeletingAccount(true)}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
+                  >
+                    Delete my account
+                  </button>
+                ) : (
+                  <div className="space-y-3">
+                    {deleteMsg && <p className="text-[12px] text-red-700 dark:text-red-300">{deleteMsg}</p>}
+                    <input
+                      type="password"
+                      value={deletePassword}
+                      onChange={e => setDeletePassword(e.target.value)}
+                      placeholder="Enter current password to confirm"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-red-300 dark:border-red-700 bg-white dark:bg-[#1c0506] text-mav-primary outline-none focus:ring-2 focus:ring-red-500"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={deleteLoading || !deletePassword}
+                        onClick={handleDeleteAccount}
+                        className="flex-1 px-4 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg disabled:opacity-50 transition-colors"
+                      >
+                        {deleteLoading ? 'Deleting…' : 'I understand, delete everything'}
+                      </button>
+                      <button type="button" onClick={() => { setDeletingAccount(false); setDeletePassword(''); setDeleteMsg(null); }} className="px-4 py-2 text-xs text-mav-secondary bg-[var(--sidebar-hover)] rounded-lg">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
