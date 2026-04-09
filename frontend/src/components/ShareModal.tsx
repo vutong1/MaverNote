@@ -13,9 +13,13 @@ import {
   Pencil,
   X,
   FileStack,
+  UserPlus,
+  Trash2,
+  Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
+import type { CategoryMember } from '@/types';
 
 interface ShareEntry {
   id: string;
@@ -43,6 +47,14 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [showAccessMenu, setShowAccessMenu] = useState(false);
   const accessBtnRef = useRef<HTMLButtonElement>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Member invite state
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'viewer' | 'member' | 'admin'>('member');
+  const [inviting, setInviting] = useState(false);
+  const [inviteError, setInviteError] = useState('');
+  const [members, setMembers] = useState<CategoryMember[]>([]);
+  const [membersLoaded, setMembersLoaded] = useState(false);
 
   useEffect(() => {
     if (showAccessMenu && accessBtnRef.current) {
@@ -109,6 +121,52 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  // Load members for this category
+  useEffect(() => {
+    if (!open || !categoryId) { setMembers([]); setMembersLoaded(false); return; }
+    api.categories.listMembers(categoryId)
+      .then(data => { setMembers(data); setMembersLoaded(true); })
+      .catch(() => setMembersLoaded(true));
+  }, [open, categoryId]);
+
+  const handleInvite = async () => {
+    if (!inviteEmail.trim() || !categoryId) return;
+    setInviting(true);
+    setInviteError('');
+    try {
+      await api.categories.inviteMember(categoryId, inviteEmail.trim(), inviteRole);
+      setInviteEmail('');
+      // Refresh members list
+      const data = await api.categories.listMembers(categoryId);
+      setMembers(data);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to invite';
+      setInviteError(msg);
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const handleChangeRole = async (userId: string, role: string) => {
+    if (!categoryId) return;
+    try {
+      await api.categories.updateMember(categoryId, userId, role);
+      setMembers(prev => prev.map(m => m.user_id === userId ? { ...m, role: role as CategoryMember['role'] } : m));
+    } catch (err) {
+      console.error('Failed to change role:', err);
+    }
+  };
+
+  const handleRemoveMember = async (userId: string) => {
+    if (!categoryId) return;
+    try {
+      await api.categories.removeMember(categoryId, userId);
+      setMembers(prev => prev.filter(m => m.user_id !== userId));
+    } catch (err) {
+      console.error('Failed to remove member:', err);
+    }
+  };
+
   if (!open) return null;
 
   const activeLinks = shares.filter((s) => s.is_public);
@@ -155,6 +213,88 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
           </div>
 
           <div className="px-5 sm:px-6 py-4 overflow-y-auto min-h-0 flex-1 space-y-5">
+            {/* ── People invite section (Google Docs style) ── */}
+            {categoryId && (
+              <section>
+                <p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
+                  Add people
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={inviteEmail}
+                    onChange={e => { setInviteEmail(e.target.value); setInviteError(''); }}
+                    onKeyDown={e => { if (e.key === 'Enter') handleInvite(); }}
+                    placeholder="Add people by email..."
+                    className="flex-1 min-w-0 px-3 py-2.5 text-[13px] rounded-xl border outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  />
+                  <select
+                    value={inviteRole}
+                    onChange={e => setInviteRole(e.target.value as 'viewer' | 'member' | 'admin')}
+                    className="px-2 py-2 text-[12px] rounded-xl border font-medium cursor-pointer"
+                    style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  >
+                    <option value="viewer">Viewer</option>
+                    <option value="member">Editor</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={inviting || !inviteEmail.trim()}
+                    onClick={handleInvite}
+                    className="btn-apple-primary px-3 py-2.5 text-[12px] shrink-0 flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <UserPlus size={14} />
+                    {inviting ? '...' : 'Invite'}
+                  </button>
+                </div>
+                {inviteError && (
+                  <p className="text-[12px] mt-1.5" style={{ color: 'var(--danger)' }}>{inviteError}</p>
+                )}
+
+                {/* Members list */}
+                {membersLoaded && members.length > 0 && (
+                  <div className="mt-3 space-y-1 max-h-[180px] overflow-y-auto">
+                    {members.map(m => (
+                      <div key={m.user_id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors group">
+                        <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[12px] font-semibold text-white" style={{ background: 'var(--primary)' }}>
+                          {(m.name || m.email || '?')[0].toUpperCase()}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                            {m.name || 'Unnamed'}
+                          </p>
+                          <p className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>
+                            {m.email}
+                          </p>
+                        </div>
+                        <select
+                          value={m.role}
+                          onChange={e => handleChangeRole(m.user_id, e.target.value)}
+                          className="text-[11px] px-2 py-1 rounded-lg border font-medium cursor-pointer"
+                          style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                        >
+                          <option value="viewer">Viewer</option>
+                          <option value="member">Editor</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(m.user_id)}
+                          className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--danger-light)]"
+                          style={{ color: 'var(--danger)' }}
+                          title="Remove member"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             <section>
               <p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
                 General access
@@ -197,11 +337,11 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                   </button>
 
                   {showAccessMenu && menuPos && (
-                    <>
-                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true">
                       <div
                         className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
                         style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
+                        onClick={e => e.stopPropagation()}
                       >
                         <button
                           type="button"
@@ -236,7 +376,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                           {accessLevel === 'edit' && <Check size={14} style={{ color: 'var(--orange)' }} className="shrink-0" />}
                         </button>
                       </div>
-                    </>
+                      </div>
                   )}
                 </div>
               </div>
