@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/lib/theme-context";
 import { AuthProvider } from "@/lib/auth-context";
 import { WorkspaceProvider } from "@/lib/workspace-context";
 import NotificationBridge from "@/components/NotificationBridge";
+import RightDock from "@/components/RightDock";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -39,6 +40,7 @@ export default function RootLayout({
           <AuthProvider>
             <WorkspaceProvider>
               <NotificationBridge />
+              <RightDock />
               {children}
             </WorkspaceProvider>
           </AuthProvider>
