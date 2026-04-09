@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Task, TaskComment, TimeEntry, Tag } from '@/types';
+import { Task, TaskComment, TimeEntry, Tag, AssignableUser } from '@/types';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
-import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square } from 'lucide-react';
+import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check } from 'lucide-react';
 
 interface TaskDetailModalProps {
   task: Task;
@@ -138,6 +138,53 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [depSearch, setDepSearch] = useState('');
   const [depType, setDepType] = useState<'blocks' | 'relates_to'>('blocks');
   const [depAdding, setDepAdding] = useState(false);
+
+  // Assignee picker state
+  const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
+  const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(task.assigned_user_ids ?? []);
+  const [showAssigneePicker, setShowAssigneePicker] = useState(false);
+  const [assigneeSearch, setAssigneeSearch] = useState('');
+  const assigneePickerRef = useRef<HTMLDivElement>(null);
+
+  // Fetch assignable users
+  useEffect(() => {
+    (async () => {
+      try {
+        if (task.category_id) {
+          setAssignableUsers(await api.categories.assignableUsers(task.category_id));
+        } else if (workspaceId) {
+          setAssignableUsers(await api.workspaces.assignableUsers(workspaceId));
+        }
+      } catch { setAssignableUsers([]); }
+    })();
+  }, [task.category_id, workspaceId]);
+
+  // Close assignee picker on outside click
+  useEffect(() => {
+    if (!showAssigneePicker) return;
+    const handler = (e: MouseEvent) => {
+      if (assigneePickerRef.current && !assigneePickerRef.current.contains(e.target as Node)) {
+        setShowAssigneePicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showAssigneePicker]);
+
+  // Sync selectedAssigneeIds with the task prop
+  useEffect(() => {
+    setSelectedAssigneeIds(task.assigned_user_ids ?? []);
+  }, [task.assigned_user_ids]);
+
+  const handleToggleAssignee = useCallback((userId: string) => {
+    setSelectedAssigneeIds(prev => {
+      const next = prev.includes(userId) ? prev.filter(x => x !== userId) : [...prev, userId];
+      // Build assignees text for backward compat
+      const names = next.map(uid => assignableUsers.find(u => u.id === uid)?.name || '').filter(Boolean).join(', ');
+      onUpdateTask(task.id, { assigned_user_ids: next, assignees: names });
+      return next;
+    });
+  }, [assignableUsers, onUpdateTask, task.id]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -397,11 +444,80 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                       <span className="mt-0.5 shrink-0" style={{ color: 'var(--text-tertiary)' }}>{row.icon}</span>
                       <span className="font-medium w-28 shrink-0 text-[12px]" style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
                       <span className="flex-1 min-w-0 break-words text-[12px]">
-                        <EditableDetailField
-                          value={row.value}
-                          onSave={(v) => onUpdateTask(task.id, { [row.field]: v })}
-                          isDanger={row.label === 'Overdue' && Boolean(row.value) && row.value !== 'Normal'}
-                        />
+                        {row.field === 'assignees' && assignableUsers.length > 0 ? (
+                          <div className="relative" ref={assigneePickerRef}>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setShowAssigneePicker(!showAssigneePicker); }}
+                              className="flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded hover:bg-[var(--primary-light)] transition-colors cursor-pointer min-h-[24px]"
+                            >
+                              {selectedAssigneeIds.length === 0 ? (
+                                <span style={{ color: 'var(--text-tertiary)' }}>— Click to assign</span>
+                              ) : (
+                                <span className="flex flex-wrap gap-1">
+                                  {selectedAssigneeIds.map(uid => {
+                                    const u = assignableUsers.find(x => x.id === uid);
+                                    return (
+                                      <span key={uid} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                                        {u?.name || u?.email || uid}
+                                      </span>
+                                    );
+                                  })}
+                                </span>
+                              )}
+                              <ChevronDown size={12} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+                            </button>
+                            {showAssigneePicker && (
+                              <div className="absolute z-50 mt-1 left-0 w-64 rounded-xl shadow-lg border max-h-52 overflow-y-auto" style={{ background: 'var(--card-bg-solid)', borderColor: 'var(--border-color)' }} onClick={e => e.stopPropagation()}>
+                                <div className="p-2 border-b" style={{ borderColor: 'var(--border-color)' }}>
+                                  <input
+                                    type="text"
+                                    value={assigneeSearch}
+                                    onChange={(e) => setAssigneeSearch(e.target.value)}
+                                    placeholder="Search..."
+                                    className="w-full px-2.5 py-1.5 text-[12px] rounded-lg outline-none"
+                                    style={{ background: 'var(--input-bg)', color: 'var(--text-primary)' }}
+                                    autoFocus
+                                    onClick={e => e.stopPropagation()}
+                                  />
+                                </div>
+                                {assignableUsers
+                                  .filter(u => {
+                                    if (!assigneeSearch) return true;
+                                    const q = assigneeSearch.toLowerCase();
+                                    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                                  })
+                                  .map(u => {
+                                    const sel = selectedAssigneeIds.includes(u.id);
+                                    return (
+                                      <button
+                                        key={u.id}
+                                        type="button"
+                                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] hover:bg-[var(--sidebar-hover)] transition-colors"
+                                        onClick={(e) => { e.stopPropagation(); handleToggleAssignee(u.id); }}
+                                      >
+                                        <span className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold flex-shrink-0"
+                                          style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                                          {(u.name || u.email)[0]?.toUpperCase()}
+                                        </span>
+                                        <div className="flex-1 text-left min-w-0">
+                                          <div className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>{u.name || 'Unnamed'}</div>
+                                          <div className="truncate" style={{ color: 'var(--text-tertiary)', fontSize: '10px' }}>{u.email}</div>
+                                        </div>
+                                        {sel && <Check size={12} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <EditableDetailField
+                            value={row.value}
+                            onSave={(v) => onUpdateTask(task.id, { [row.field]: v })}
+                            isDanger={row.label === 'Overdue' && Boolean(row.value) && row.value !== 'Normal'}
+                          />
+                        )}
                       </span>
                     </div>
                   ))}

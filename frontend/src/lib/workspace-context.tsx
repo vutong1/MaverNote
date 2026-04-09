@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { api } from './api';
 import { useAuth } from './auth-context';
+import { useWs } from './ws-context';
 import type { Workspace } from '@/types';
 
 const LAST_WORKSPACE_KEY = 'maver_last_workspace_id';
@@ -25,10 +26,25 @@ const WorkspaceContext = createContext<WorkspaceContextValue>({
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { send, status: wsStatus } = useWs();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
   const fetchedRef = useRef(false);
+  const prevWsId = useRef<string | null>(null);
+
+  // Subscribe to workspace changes via WebSocket
+  useEffect(() => {
+    if (wsStatus !== 'connected') return;
+    const wsId = currentWorkspace?.id ?? null;
+    if (prevWsId.current && prevWsId.current !== wsId) {
+      send({ type: 'workspace-unsubscribe', workspace_id: prevWsId.current });
+    }
+    if (wsId) {
+      send({ type: 'workspace-subscribe', workspace_id: wsId });
+    }
+    prevWsId.current = wsId;
+  }, [currentWorkspace?.id, wsStatus, send]);
 
   const fetchWorkspaces = useCallback(async () => {
     try {

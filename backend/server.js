@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
@@ -11,6 +11,7 @@ const { attachNotificationRoutes, startReminderScheduler } = require('./notifica
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
+const { attachWebSocket, broadcastEntityChange } = require('./websocket');
 
 // Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
 if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
@@ -25,6 +26,7 @@ const app = express();
 const PORT = 4000;
 
 function safeJsonParse(str, fallback) {
+  if (str !== null && typeof str === 'object') return str;
   try { return JSON.parse(str); } catch { return fallback; }
 }
 const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
@@ -116,25 +118,11 @@ function formatBytes(n) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-/**
- * Check whether adding `estimatedBytes` would exceed the user's storage quota.
- * Returns { allowed: true } for API-token users (no quota) and for users
- * where storage_limit_bytes <= 0 (unlimited).
- */
-// Pre-compiled statements for hot storage accounting paths (called on every create/delete)
-const stmtGetUserStorage = db.prepare(
-  'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = ?'
-);
-const stmtAddStorageBytes = db.prepare(
-  'UPDATE users SET storage_used_bytes = storage_used_bytes + ? WHERE id = ?'
-);
-const stmtFreeStorageBytes = db.prepare(
-  'UPDATE users SET storage_used_bytes = MAX(0, storage_used_bytes - ?) WHERE id = ?'
-);
-
-function checkStorageQuota(userId, estimatedBytes) {
+async function checkStorageQuota(userId, estimatedBytes) {
   if (userId === '__api_token__') return { allowed: true };
-  const row = stmtGetUserStorage.get(userId);
+  const row = await db.queryOne(
+    'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = $1', [userId]
+  );
   if (!row || row.storage_limit_bytes <= 0) return { allowed: true };
   const after = row.storage_used_bytes + estimatedBytes;
   if (after > row.storage_limit_bytes) {
@@ -143,47 +131,102 @@ function checkStorageQuota(userId, estimatedBytes) {
   return { allowed: true };
 }
 
-function addStorage(userId, bytes) {
+async function addStorage(userId, bytes) {
   if (userId === '__api_token__' || !(bytes > 0)) return;
-  stmtAddStorageBytes.run(bytes, userId);
+  await db.execute(
+    'UPDATE users SET storage_used_bytes = storage_used_bytes + $1 WHERE id = $2', [bytes, userId]
+  );
 }
 
-function freeStorage(userId, bytes) {
+async function freeStorage(userId, bytes) {
   if (userId === '__api_token__' || !(bytes > 0)) return;
-  stmtFreeStorageBytes.run(bytes, userId);
+  await db.execute(
+    'UPDATE users SET storage_used_bytes = GREATEST(0, storage_used_bytes - $1) WHERE id = $2', [bytes, userId]
+  );
 }
 
 // ── Workspace access helpers ──────────────────────────────────────────────
 
-/**
- * Verify that userId is a member of workspaceId. Returns the member's role string,
- * or throws an Error with a `httpStatus` property (400 or 403) if access is denied.
- */
-function assertWorkspaceAccess(userId, workspaceId) {
+async function assertWorkspaceAccess(userId, workspaceId) {
   if (!workspaceId || typeof workspaceId !== 'string') {
     throw Object.assign(new Error('workspace_id is required'), { httpStatus: 400 });
   }
-  if (userId === '__api_token__') return 'owner'; // API bearer token has full workspace access
-  const member = db.prepare(
-    'SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?'
-  ).get(workspaceId, userId);
+  if (userId === '__api_token__') return 'owner';
+  const member = await db.queryOne(
+    'SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+    [workspaceId, userId]
+  );
   if (!member) {
     throw Object.assign(new Error('Workspace not found or access denied'), { httpStatus: 403 });
   }
   return member.role;
 }
 
+/**
+ * Check if user has access to a specific category.
+ * Returns { scope: 'workspace', role } if user is a workspace member,
+ * or { scope: 'category', role } if user is a category member.
+ * Throws 403 if neither.
+ */
+async function assertCategoryAccess(userId, categoryId) {
+  if (userId === '__api_token__') return { scope: 'workspace', role: 'owner' };
+  const cat = await db.queryOne('SELECT workspace_id FROM categories WHERE id = $1', [categoryId]);
+  if (!cat) throw Object.assign(new Error('Category not found'), { httpStatus: 404 });
+  // Check workspace membership first
+  const wsMember = await db.queryOne(
+    'SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+    [cat.workspace_id, userId]
+  );
+  if (wsMember) return { scope: 'workspace', role: wsMember.role, workspace_id: cat.workspace_id };
+  // Check category membership
+  const catMember = await db.queryOne(
+    'SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2',
+    [categoryId, userId]
+  );
+  if (catMember) return { scope: 'category', role: catMember.role, workspace_id: cat.workspace_id };
+  throw Object.assign(new Error('Access denied'), { httpStatus: 403 });
+}
+
+/**
+ * Check if user has read access to a specific document.
+ * Returns { scope: 'workspace'|'category'|'doc', role, workspace_id }.
+ * Throws 403 if no access.
+ */
+async function assertDocReadAccess(userId, docId) {
+  if (userId === '__api_token__') return { scope: 'workspace', role: 'owner' };
+  const doc = await db.queryOne('SELECT id, workspace_id, category_id FROM docs WHERE id = $1', [docId]);
+  if (!doc) throw Object.assign(new Error('Document not found'), { httpStatus: 404 });
+  const wsMember = await db.queryOne(
+    'SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+    [doc.workspace_id, userId]
+  );
+  if (wsMember) return { scope: 'workspace', role: wsMember.role, workspace_id: doc.workspace_id };
+  if (doc.category_id) {
+    const catMember = await db.queryOne(
+      'SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2',
+      [doc.category_id, userId]
+    );
+    if (catMember) return { scope: 'category', role: catMember.role, workspace_id: doc.workspace_id };
+  }
+  const docMember = await db.queryOne(
+    'SELECT role FROM doc_members WHERE doc_id = $1 AND user_id = $2',
+    [docId, userId]
+  );
+  if (docMember) return { scope: 'doc', role: docMember.role, workspace_id: doc.workspace_id };
+  throw Object.assign(new Error('Access denied'), { httpStatus: 403 });
+}
+
 // ── Workspaces ──
 
-app.get('/api/workspaces', (req, res) => {
+app.get('/api/workspaces', async (req, res) => {
   try {
-    const rows = db.prepare(`
+    const rows = await db.queryAll(`
       SELECT w.*, wm.role, wm.joined_at,
              (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) as member_count
       FROM workspaces w
-      INNER JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = ?
+      INNER JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = $1
       ORDER BY w.created_at ASC
-    `).all(req.user.id);
+    `, [req.user.id]);
     res.json(rows);
   } catch (err) {
     console.error('GET /api/workspaces error:', err);
@@ -191,22 +234,23 @@ app.get('/api/workspaces', (req, res) => {
   }
 });
 
-app.post('/api/workspaces', (req, res) => {
+app.post('/api/workspaces', writeLimiter, async (req, res) => {
   try {
     const { name, description, color, icon } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
     if (String(name).trim().length > 100) return res.status(400).json({ error: 'Name too long (max 100 chars)' });
     const id = uuidv4();
-    const create = db.transaction(() => {
-      db.prepare(
-        'INSERT INTO workspaces (id, name, description, color, icon, created_by) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(id, String(name).trim(), description || '', color || '#007aff', icon || '', req.user.id);
-      db.prepare(
-        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')"
-      ).run(id, req.user.id);
+    await db.transaction(async (client) => {
+      await client.execute(
+        'INSERT INTO workspaces (id, name, description, color, icon, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, String(name).trim(), description || '', color || '#007aff', icon || '', req.user.id]
+      );
+      await client.execute(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+        [id, req.user.id]
+      );
     });
-    create();
-    const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(id);
+    const ws = await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [id]);
     res.json({ ...ws, role: 'owner', member_count: 1 });
   } catch (err) {
     console.error('POST /api/workspaces error:', err);
@@ -214,10 +258,10 @@ app.post('/api/workspaces', (req, res) => {
   }
 });
 
-app.get('/api/workspaces/:id', (req, res) => {
+app.get('/api/workspaces/:id', async (req, res) => {
   try {
-    assertWorkspaceAccess(req.user.id, req.params.id);
-    const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.params.id);
+    await assertWorkspaceAccess(req.user.id, req.params.id);
+    const ws = await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [req.params.id]);
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
     res.json(ws);
   } catch (err) {
@@ -227,27 +271,28 @@ app.get('/api/workspaces/:id', (req, res) => {
   }
 });
 
-app.put('/api/workspaces/:id', (req, res) => {
+app.put('/api/workspaces/:id', async (req, res) => {
   try {
-    const role = assertWorkspaceAccess(req.user.id, req.params.id);
+    const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner' && role !== 'admin') {
       return res.status(403).json({ error: 'Only owner or admin can update workspace settings' });
     }
     const { name, description, color, icon } = req.body || {};
     const updates = [];
     const params = [];
+    let paramIdx = 1;
     if (name !== undefined) {
       if (!String(name).trim()) return res.status(400).json({ error: 'Name cannot be empty' });
-      updates.push('name = ?'); params.push(String(name).trim());
+      updates.push(`name = $${paramIdx++}`); params.push(String(name).trim());
     }
-    if (description !== undefined) { updates.push('description = ?'); params.push(description); }
-    if (color !== undefined) { updates.push('color = ?'); params.push(color); }
-    if (icon !== undefined) { updates.push('icon = ?'); params.push(icon); }
+    if (description !== undefined) { updates.push(`description = $${paramIdx++}`); params.push(description); }
+    if (color !== undefined) { updates.push(`color = $${paramIdx++}`); params.push(color); }
+    if (icon !== undefined) { updates.push(`icon = $${paramIdx++}`); params.push(icon); }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
-    updates.push("updated_at = datetime('now')");
+    updates.push('updated_at = NOW()');
     params.push(req.params.id);
-    db.prepare(`UPDATE workspaces SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    res.json(db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.params.id));
+    await db.execute(`UPDATE workspaces SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+    res.json(await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [req.params.id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('PUT /api/workspaces/:id error:', err);
@@ -255,24 +300,26 @@ app.put('/api/workspaces/:id', (req, res) => {
   }
 });
 
-app.delete('/api/workspaces/:id', (req, res) => {
+app.delete('/api/workspaces/:id', async (req, res) => {
   try {
-    const role = assertWorkspaceAccess(req.user.id, req.params.id);
+    const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner') return res.status(403).json({ error: 'Only the workspace owner can delete it' });
-    const del = db.transaction(() => {
-      db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id = ?)').run(req.params.id);
-      db.prepare('DELETE FROM task_comments WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM time_entries WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM activity_log WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM tags WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM tasks WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM categories WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM docs WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM shares WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(req.params.id);
-      db.prepare('DELETE FROM workspaces WHERE id = ?').run(req.params.id);
+    await db.transaction(async (client) => {
+      await client.execute('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE workspace_id = $1)', [req.params.id]);
+      await client.execute('DELETE FROM task_comments WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM doc_comments WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM time_entries WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM activity_log WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM tags WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM category_members WHERE category_id IN (SELECT id FROM categories WHERE workspace_id = $1)', [req.params.id]);
+      await client.execute('DELETE FROM tasks WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM categories WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM doc_members WHERE doc_id IN (SELECT id FROM docs WHERE workspace_id = $1)', [req.params.id]);
+      await client.execute('DELETE FROM docs WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM shares WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM workspace_members WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM workspaces WHERE id = $1', [req.params.id]);
     });
-    del();
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -281,17 +328,17 @@ app.delete('/api/workspaces/:id', (req, res) => {
   }
 });
 
-app.get('/api/workspaces/:id/members', (req, res) => {
+app.get('/api/workspaces/:id/members', async (req, res) => {
   try {
-    assertWorkspaceAccess(req.user.id, req.params.id);
-    const members = db.prepare(`
+    await assertWorkspaceAccess(req.user.id, req.params.id);
+    const members = await db.queryAll(`
       SELECT wm.workspace_id, wm.user_id, wm.role, wm.joined_at,
              u.name, u.email
       FROM workspace_members wm
       INNER JOIN users u ON u.id = wm.user_id
-      WHERE wm.workspace_id = ?
+      WHERE wm.workspace_id = $1
       ORDER BY wm.joined_at ASC
-    `).all(req.params.id);
+    `, [req.params.id]);
     res.json(members);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -300,9 +347,9 @@ app.get('/api/workspaces/:id/members', (req, res) => {
   }
 });
 
-app.post('/api/workspaces/:id/members', (req, res) => {
+app.post('/api/workspaces/:id/members', async (req, res) => {
   try {
-    const role = assertWorkspaceAccess(req.user.id, req.params.id);
+    const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner' && role !== 'admin') {
       return res.status(403).json({ error: 'Only owner or admin can invite members' });
     }
@@ -311,11 +358,11 @@ app.post('/api/workspaces/:id/members', (req, res) => {
     if (!['owner', 'admin', 'member'].includes(newRole)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
-    const invitee = db.prepare('SELECT id FROM users WHERE email = ?').get(String(email).trim().toLowerCase());
+    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
     if (!invitee) return res.status(404).json({ error: 'User not found with that email' });
-    const existing = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(req.params.id, invitee.id);
+    const existing = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, invitee.id]);
     if (existing) return res.status(409).json({ error: 'User is already a member of this workspace' });
-    db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)").run(req.params.id, invitee.id, newRole);
+    await db.execute("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)", [req.params.id, invitee.id, newRole]);
     res.json({ success: true, user_id: invitee.id, role: newRole });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -324,9 +371,9 @@ app.post('/api/workspaces/:id/members', (req, res) => {
   }
 });
 
-app.put('/api/workspaces/:id/members/:userId', (req, res) => {
+app.put('/api/workspaces/:id/members/:userId', async (req, res) => {
   try {
-    const callerRole = assertWorkspaceAccess(req.user.id, req.params.id);
+    const callerRole = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (callerRole !== 'owner' && callerRole !== 'admin') {
       return res.status(403).json({ error: 'Only owner or admin can change member roles' });
     }
@@ -334,12 +381,12 @@ app.put('/api/workspaces/:id/members/:userId', (req, res) => {
     if (!['owner', 'admin', 'member'].includes(newRole)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
-    const target = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(req.params.id, req.params.userId);
+    const target = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     if (!target) return res.status(404).json({ error: 'Member not found' });
     if (target.role === 'owner' && callerRole !== 'owner') {
-      return res.status(403).json({ error: 'Only owner can change another owner\'s role' });
+      return res.status(403).json({ error: "Only owner can change another owner's role" });
     }
-    db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(newRole, req.params.id, req.params.userId);
+    await db.execute('UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3', [newRole, req.params.id, req.params.userId]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -348,19 +395,19 @@ app.put('/api/workspaces/:id/members/:userId', (req, res) => {
   }
 });
 
-app.delete('/api/workspaces/:id/members/:userId', (req, res) => {
+app.delete('/api/workspaces/:id/members/:userId', async (req, res) => {
   try {
-    const callerRole = assertWorkspaceAccess(req.user.id, req.params.id);
+    const callerRole = await assertWorkspaceAccess(req.user.id, req.params.id);
     const isSelf = req.params.userId === req.user.id;
     if (!isSelf && callerRole !== 'owner' && callerRole !== 'admin') {
       return res.status(403).json({ error: 'Only owner or admin can remove members' });
     }
-    const target = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(req.params.id, req.params.userId);
+    const target = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     if (!target) return res.status(404).json({ error: 'Member not found' });
     if (target.role === 'owner' && !isSelf) {
       return res.status(403).json({ error: 'Cannot remove the workspace owner' });
     }
-    db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(req.params.id, req.params.userId);
+    await db.execute('DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -369,16 +416,179 @@ app.delete('/api/workspaces/:id/members/:userId', (req, res) => {
   }
 });
 
+// ── Category Members (project-level sharing) ──
+
+app.get('/api/categories/:id/members', async (req, res) => {
+  try {
+    await assertCategoryAccess(req.user.id, req.params.id);
+    const members = await db.queryAll(`
+      SELECT cm.category_id, cm.user_id, cm.role, cm.joined_at,
+             u.name, u.email
+      FROM category_members cm
+      INNER JOIN users u ON u.id = cm.user_id
+      WHERE cm.category_id = $1
+      ORDER BY cm.joined_at ASC
+    `, [req.params.id]);
+    res.json(members);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/categories/:id/members error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/categories/:id/members', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertCategoryAccess(req.user.id, req.params.id);
+    // Only workspace owner/admin or category admin can invite
+    if (access.scope === 'category' && access.role !== 'admin') {
+      return res.status(403).json({ error: 'Only category admin can invite members' });
+    }
+    if (access.scope === 'workspace' && access.role !== 'owner' && access.role !== 'admin') {
+      return res.status(403).json({ error: 'Only workspace owner or admin can invite members' });
+    }
+    const { email, role: newRole = 'member' } = req.body || {};
+    if (!email) return res.status(400).json({ error: 'email is required' });
+    if (!['admin', 'member', 'viewer'].includes(newRole)) {
+      return res.status(400).json({ error: 'Invalid role. Must be admin, member, or viewer.' });
+    }
+    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
+    if (!invitee) return res.status(404).json({ error: 'User not found with that email' });
+    const existing = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, invitee.id]);
+    if (existing) return res.status(409).json({ error: 'User is already a member of this project' });
+    await db.execute('INSERT INTO category_members (category_id, user_id, role) VALUES ($1, $2, $3)', [req.params.id, invitee.id, newRole]);
+    res.json({ success: true, user_id: invitee.id, role: newRole });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/categories/:id/members error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/categories/:id/members/:userId', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertCategoryAccess(req.user.id, req.params.id);
+    if (access.scope === 'category' && access.role !== 'admin') {
+      return res.status(403).json({ error: 'Only category admin can change member roles' });
+    }
+    if (access.scope === 'workspace' && access.role !== 'owner' && access.role !== 'admin') {
+      return res.status(403).json({ error: 'Only workspace owner or admin can change member roles' });
+    }
+    const { role: newRole } = req.body || {};
+    if (!['admin', 'member', 'viewer'].includes(newRole)) {
+      return res.status(400).json({ error: 'Invalid role. Must be admin, member, or viewer.' });
+    }
+    const target = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    if (!target) return res.status(404).json({ error: 'Member not found' });
+    await db.execute('UPDATE category_members SET role = $1 WHERE category_id = $2 AND user_id = $3', [newRole, req.params.id, req.params.userId]);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/categories/:id/members/:userId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/categories/:id/members/:userId', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertCategoryAccess(req.user.id, req.params.id);
+    const isSelf = req.params.userId === req.user.id;
+    if (!isSelf) {
+      if (access.scope === 'category' && access.role !== 'admin') {
+        return res.status(403).json({ error: 'Only category admin can remove members' });
+      }
+      if (access.scope === 'workspace' && access.role !== 'owner' && access.role !== 'admin') {
+        return res.status(403).json({ error: 'Only workspace owner or admin can remove members' });
+      }
+    }
+    const target = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    if (!target) return res.status(404).json({ error: 'Member not found' });
+    await db.execute('DELETE FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/categories/:id/members/:userId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Assignable Users (for task assignment) ──
+
+app.get('/api/categories/:id/assignable-users', async (req, res) => {
+  try {
+    const access = await assertCategoryAccess(req.user.id, req.params.id);
+    const cat = await db.queryOne('SELECT workspace_id FROM categories WHERE id = $1', [req.params.id]);
+    // Return all workspace members + category-only members (de-duped)
+    const users = await db.queryAll(`
+      SELECT DISTINCT u.id, u.name, u.email, 'workspace' as source
+      FROM workspace_members wm
+      INNER JOIN users u ON u.id = wm.user_id
+      WHERE wm.workspace_id = $1
+      UNION
+      SELECT DISTINCT u.id, u.name, u.email, 'project' as source
+      FROM category_members cm
+      INNER JOIN users u ON u.id = cm.user_id
+      WHERE cm.category_id = $2 AND cm.user_id NOT IN (
+        SELECT user_id FROM workspace_members WHERE workspace_id = $1
+      )
+    `, [cat.workspace_id, req.params.id]);
+    res.json(users);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/categories/:id/assignable-users error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Also provide workspace-level assignable users (all workspace members)
+app.get('/api/workspaces/:id/assignable-users', async (req, res) => {
+  try {
+    await assertWorkspaceAccess(req.user.id, req.params.id);
+    const users = await db.queryAll(`
+      SELECT u.id, u.name, u.email
+      FROM workspace_members wm
+      INNER JOIN users u ON u.id = wm.user_id
+      WHERE wm.workspace_id = $1
+      ORDER BY u.name ASC
+    `, [req.params.id]);
+    res.json(users);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/workspaces/:id/assignable-users error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── Categories ──
 
 const VALID_CAT_TYPES = new Set(['section', 'folder', 'project', 'document']);
 
-app.get('/api/categories', (req, res) => {
+app.get('/api/categories', async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    const categories = db.prepare('SELECT * FROM categories WHERE workspace_id = ? ORDER BY sort_order').all(workspace_id);
+    // Check if user is workspace member (sees all) or only category member (sees subset)
+    let isWorkspaceMember = false;
+    try {
+      await assertWorkspaceAccess(req.user.id, workspace_id);
+      isWorkspaceMember = true;
+    } catch {
+      // Not a workspace member — check if they have any category memberships in this workspace
+    }
+    if (isWorkspaceMember) {
+      const categories = await db.queryAll('SELECT * FROM categories WHERE workspace_id = $1 ORDER BY sort_order', [workspace_id]);
+      return res.json(categories);
+    }
+    // Category-only member: show only categories they are a member of
+    const categories = await db.queryAll(`
+      SELECT c.* FROM categories c
+      INNER JOIN category_members cm ON cm.category_id = c.id
+      WHERE c.workspace_id = $1 AND cm.user_id = $2
+      ORDER BY c.sort_order
+    `, [workspace_id, req.user.id]);
+    if (categories.length === 0) {
+      return res.status(403).json({ error: 'Workspace not found or access denied' });
+    }
     res.json(categories);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -387,25 +597,25 @@ app.get('/api/categories', (req, res) => {
   }
 });
 
-app.post('/api/categories', writeLimiter, (req, res) => {
+app.post('/api/categories', writeLimiter, async (req, res) => {
   try {
     const { name, type, parent_id, workspace_id } = req.body;
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
     if (String(name).trim().length > 200) return res.status(400).json({ error: 'Name too long (max 200 chars)' });
     const typeVal = type || 'project';
     if (!VALID_CAT_TYPES.has(typeVal)) return res.status(400).json({ error: `Invalid type: ${typeVal}` });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     if (parent_id) {
-      const parentExists = db.prepare('SELECT id FROM categories WHERE id = ? AND workspace_id = ?').get(parent_id, workspace_id);
+      const parentExists = await db.queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [parent_id, workspace_id]);
       if (!parentExists) return res.status(400).json({ error: 'Parent category not found' });
     }
     const id = uuidv4();
-    const insertCategory = db.transaction(() => {
-      const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS ? AND workspace_id = ?').get(parent_id || null, workspace_id);
-      db.prepare('INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES (?, ?, ?, ?, ?, ?)').run(id, name.trim(), typeVal, parent_id || null, maxOrder.next, workspace_id);
+    await db.transaction(async (client) => {
+      const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NOT DISTINCT FROM $1 AND workspace_id = $2', [parent_id || null, workspace_id]);
+      await client.execute('INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)', [id, name.trim(), typeVal, parent_id || null, maxOrder.next, workspace_id]);
     });
-    insertCategory();
-    const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
+    const cat = await db.queryOne('SELECT * FROM categories WHERE id = $1', [id]);
+    broadcastEntityChange(workspace_id, 'category', 'create', id, cat);
     res.json(cat);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -414,13 +624,12 @@ app.post('/api/categories', writeLimiter, (req, res) => {
   }
 });
 
-app.put('/api/categories/:id', writeLimiter, (req, res) => {
+app.put('/api/categories/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT * FROM categories WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
 
-    // Validate type change
     if (req.body.type !== undefined && !VALID_CAT_TYPES.has(req.body.type)) {
       return res.status(400).json({ error: `Invalid type: ${req.body.type}` });
     }
@@ -431,35 +640,34 @@ app.put('/api/categories/:id', writeLimiter, (req, res) => {
     const fields = ['name', 'type', 'sort_order'];
     const updates = [];
     const params = [];
+    let paramIdx = 1;
 
     for (const field of fields) {
       if (req.body[field] !== undefined) {
-        updates.push(`${field} = ?`);
+        updates.push(`${field} = $${paramIdx++}`);
         params.push(req.body[field]);
       }
     }
 
     if (req.body.parent_id !== undefined) {
-      // Prevent circular parent reference
       if (req.body.parent_id === req.params.id) {
         return res.status(400).json({ error: 'Category cannot be its own parent' });
       }
-      updates.push('parent_id = ?');
+      updates.push(`parent_id = $${paramIdx++}`);
       params.push(req.body.parent_id);
     }
 
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
 
-    // If renaming a project, also update work_for on all related tasks
-    const updateCategory = db.transaction(() => {
+    await db.transaction(async (client) => {
       params.push(req.params.id);
-      db.prepare(`UPDATE categories SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+      await client.execute(`UPDATE categories SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
       if (req.body.name !== undefined && existing.type === 'project' && req.body.name.trim() !== existing.name) {
-        db.prepare('UPDATE tasks SET work_for = ? WHERE work_for = ? AND workspace_id = ?').run(req.body.name.trim(), existing.name, existing.workspace_id);
+        await client.execute('UPDATE tasks SET work_for = $1 WHERE work_for = $2 AND workspace_id = $3', [req.body.name.trim(), existing.name, existing.workspace_id]);
       }
     });
-    updateCategory();
-    const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
+    const cat = await db.queryOne('SELECT * FROM categories WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(existing.workspace_id, 'category', 'update', req.params.id, cat);
     res.json(cat);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -468,47 +676,44 @@ app.put('/api/categories/:id', writeLimiter, (req, res) => {
   }
 });
 
-app.delete('/api/categories/:id', writeLimiter, (req, res) => {
+app.delete('/api/categories/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT * FROM categories WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
 
-    // Use recursive CTE to collect this category + all descendants
-    const allIds = db.prepare(`
+    const allIdsRows = await db.queryAll(`
       WITH RECURSIVE tree(id) AS (
-        SELECT id FROM categories WHERE id = ?
+        SELECT id FROM categories WHERE id = $1
         UNION ALL
         SELECT c.id FROM categories c INNER JOIN tree t ON c.parent_id = t.id
       )
       SELECT id FROM tree
-    `).all(req.params.id).map(r => r.id);
+    `, [req.params.id]);
+    const allIds = allIdsRows.map(r => r.id);
 
-    const deleteCategory = db.transaction(() => {
-      const placeholders = allIds.map(() => '?').join(',');
+    await db.transaction(async (client) => {
+      const projectNames = (await client.queryAll(
+        "SELECT name FROM categories WHERE id = ANY($1::text[]) AND type = 'project'", [allIds]
+      )).map(r => r.name);
 
-      // Collect project names for work_for cleanup
-      const projectNames = db.prepare(
-        `SELECT name FROM categories WHERE id IN (${placeholders}) AND type = 'project'`
-      ).all(...allIds).map(r => r.name);
+      await client.execute('DELETE FROM shares WHERE doc_id IN (SELECT id FROM docs WHERE category_id = ANY($1::text[]))', [allIds]);
+      await client.execute('DELETE FROM shares WHERE category_id = ANY($1::text[])', [allIds]);
+      await client.execute('DELETE FROM category_members WHERE category_id = ANY($1::text[])', [allIds]);
 
-      // Clean up shares for docs in this category tree
-      db.prepare(`DELETE FROM shares WHERE doc_id IN (SELECT id FROM docs WHERE category_id IN (${placeholders}))`).run(...allIds);
-      db.prepare(`DELETE FROM shares WHERE category_id IN (${placeholders})`).run(...allIds);
+      await client.execute('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE category_id = ANY($1::text[]))', [allIds]);
+      await client.execute('DELETE FROM tasks WHERE category_id = ANY($1::text[])', [allIds]);
+      await client.execute('DELETE FROM doc_members WHERE doc_id IN (SELECT id FROM docs WHERE category_id = ANY($1::text[]))', [allIds]);
+      await client.execute('DELETE FROM docs WHERE category_id = ANY($1::text[])', [allIds]);
 
-      // Delete tasks & docs belonging to this category tree
-      db.prepare(`DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE category_id IN (${placeholders}))`).run(...allIds);
-      db.prepare(`DELETE FROM tasks WHERE category_id IN (${placeholders})`).run(...allIds);
-      db.prepare(`DELETE FROM docs WHERE category_id IN (${placeholders})`).run(...allIds);
-      // Also delete tasks whose work_for matches any deleted project name
       for (const name of projectNames) {
-        db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = ? AND workspace_id = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = ?)))').run(name, existing.workspace_id, existing.workspace_id);
-        db.prepare('DELETE FROM tasks WHERE work_for = ? AND workspace_id = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = ?))').run(name, existing.workspace_id, existing.workspace_id);
+        await client.execute('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = $1 AND workspace_id = $2 AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = $2)))', [name, existing.workspace_id]);
+        await client.execute('DELETE FROM tasks WHERE work_for = $1 AND workspace_id = $2 AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = $2))', [name, existing.workspace_id]);
       }
 
-      db.prepare(`DELETE FROM categories WHERE id IN (${placeholders})`).run(...allIds);
+      await client.execute('DELETE FROM categories WHERE id = ANY($1::text[])', [allIds]);
     });
-    deleteCategory();
+    broadcastEntityChange(existing.workspace_id, 'category', 'delete', req.params.id, { id: req.params.id, deletedIds: allIds });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -522,12 +727,6 @@ app.delete('/api/categories/:id', writeLimiter, (req, res) => {
 const VALID_STATUSES = new Set(['Completed', 'In process', 'Stalled', 'Todo']);
 const VALID_PRIORITIES = new Set(['Important', 'Normal', 'Low']);
 
-/**
- * Parse advanced search string into structured filters.
- * Tokens: `status:X`, `priority:Y`, `assignee:Z`, `tag:T`, `due:YYYY-MM-DD`
- * Everything else is treated as a keyword.
- *   e.g. "status:Completed priority:Important design review"
- */
 function parseSearchOperators(rawSearch) {
   const operators = {};
   let keyword = '';
@@ -544,77 +743,95 @@ function parseSearchOperators(rawSearch) {
   return { operators, keyword };
 }
 
-app.get('/api/tasks', (req, res) => {
+app.get('/api/tasks', async (req, res) => {
   try {
     const { category_id, status, priority, search, work_for, workspace_id, page, limit, sprint_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    let query = 'SELECT * FROM tasks WHERE workspace_id = ?';
+
+    // Check workspace access; if not a workspace member, restrict to category-member categories
+    let categoryFilter = null;
+    try {
+      await assertWorkspaceAccess(req.user.id, workspace_id);
+    } catch {
+      // Not workspace member — get only categories the user is a member of
+      const catRows = await db.queryAll(
+        'SELECT cm.category_id FROM category_members cm INNER JOIN categories c ON c.id = cm.category_id WHERE c.workspace_id = $1 AND cm.user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      if (catRows.length === 0) return res.status(403).json({ error: 'Access denied' });
+      categoryFilter = catRows.map(r => r.category_id);
+    }
+
+    let paramIdx = 1;
+    let query = `SELECT * FROM tasks WHERE workspace_id = $${paramIdx++}`;
     const params = [workspace_id];
 
-    if (category_id) { query += ' AND category_id = ?'; params.push(category_id); }
-    if (status) { query += ' AND status = ?'; params.push(status); }
-    if (priority) { query += ' AND priority = ?'; params.push(priority); }
-    if (work_for) { query += ' AND work_for = ?'; params.push(work_for); }
+    if (categoryFilter) {
+      query += ` AND category_id = ANY($${paramIdx++}::text[])`;
+      params.push(categoryFilter);
+    }
+
+    if (category_id) { query += ` AND category_id = $${paramIdx++}`; params.push(category_id); }
+    if (status) { query += ` AND status = $${paramIdx++}`; params.push(status); }
+    if (priority) { query += ` AND priority = $${paramIdx++}`; params.push(priority); }
+    if (work_for) { query += ` AND work_for = $${paramIdx++}`; params.push(work_for); }
     if (sprint_id === 'none') {
-      query += ' AND (sprint_id IS NULL OR sprint_id = "")';
+      query += " AND (sprint_id IS NULL OR sprint_id = '')";
     } else if (sprint_id) {
-      query += ' AND sprint_id = ?'; params.push(sprint_id);
+      query += ` AND sprint_id = $${paramIdx++}`; params.push(sprint_id);
     }
 
     if (search) {
       const { operators, keyword } = parseSearchOperators(String(search).slice(0, 300));
 
-      // Apply operator-based filters (override simple query params if present)
-      if (operators.status) { query += ' AND status = ?'; params.push(operators.status); }
-      if (operators.priority) { query += ' AND priority = ?'; params.push(operators.priority); }
-      if (operators.assignee) { query += ' AND work_for = ?'; params.push(operators.assignee); }
-      if (operators.due) { query += ' AND due_date = ?'; params.push(operators.due); }
+      if (operators.status) { query += ` AND status = $${paramIdx++}`; params.push(operators.status); }
+      if (operators.priority) { query += ` AND priority = $${paramIdx++}`; params.push(operators.priority); }
+      if (operators.assignee) { query += ` AND work_for = $${paramIdx++}`; params.push(operators.assignee); }
+      if (operators.due) { query += ` AND due_date = $${paramIdx++}`; params.push(operators.due); }
       if (operators.tag) {
-        query += ' AND id IN (SELECT task_id FROM task_tags tt INNER JOIN tags tg ON tg.id = tt.tag_id WHERE tg.name = ? AND tg.workspace_id = ?)';
+        query += ` AND id IN (SELECT task_id FROM task_tags tt INNER JOIN tags tg ON tg.id = tt.tag_id WHERE tg.name = $${paramIdx++} AND tg.workspace_id = $${paramIdx++})`;
         params.push(operators.tag, workspace_id);
       }
 
-      // Keyword search via FTS5 with LIKE fallback
       if (keyword) {
         const term = keyword.slice(0, 200).trim();
         try {
-          const ftsResults = db.prepare(
-            `SELECT tasks.id FROM tasks INNER JOIN tasks_fts ON tasks.rowid = tasks_fts.rowid
-             WHERE tasks_fts MATCH ? AND tasks.workspace_id = ?
-             ORDER BY rank LIMIT 500`
-          ).all(`${term}*`, workspace_id);
+          const ftsResults = await db.queryAll(
+            `SELECT id FROM tasks WHERE fts_vector @@ plainto_tsquery('english', $1) AND workspace_id = $2 LIMIT 500`,
+            [term, workspace_id]
+          );
           if (ftsResults.length > 0) {
             const ids = ftsResults.map(r => r.id);
-            const ph = ids.map(() => '?').join(',');
-            query += ` AND tasks.id IN (${ph})`; params.push(...ids);
+            query += ` AND id = ANY($${paramIdx++}::text[])`;
+            params.push(ids);
           } else {
             const like = `%${term.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
-            query += " AND title LIKE ? ESCAPE '\\'"; params.push(like);
+            query += ` AND title LIKE $${paramIdx++}`;
+            params.push(like);
           }
         } catch (_ftsErr) {
           const searchTerm = term.replace(/[%_\\]/g, ch => `\\${ch}`);
-          query += " AND title LIKE ? ESCAPE '\\'"; params.push(`%${searchTerm}%`);
+          query += ` AND title LIKE $${paramIdx++}`;
+          params.push(`%${searchTerm}%`);
         }
       }
     }
 
     query += ' ORDER BY sort_order, task_number';
 
-    // Pagination: only activate when `limit` param is supplied
     if (limit) {
       const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
       const pg = Math.max(parseInt(page, 10) || 1, 1);
       const offset = (pg - 1) * lim;
-      const total = db.prepare(`SELECT COUNT(*) as count FROM tasks WHERE workspace_id = ?${params.slice(1).map(() => '').join('')}`).get(workspace_id).count;
-      // Use a proper count query based on the filtered query
       const countQuery = query.replace(/^SELECT \*/, 'SELECT COUNT(*) as count').replace(' ORDER BY sort_order, task_number', '');
-      const totalFiltered = db.prepare(countQuery).get(...params).count;
-      const tasks = db.prepare(`${query} LIMIT ? OFFSET ?`).all(...params, lim, offset).map(parseTaskRow);
-      return res.json({ tasks, total: totalFiltered, page: pg, limit: lim, hasMore: offset + tasks.length < totalFiltered });
+      const totalFiltered = (await db.queryOne(countQuery, params)).count;
+      query += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
+      params.push(lim, offset);
+      const tasks = (await db.queryAll(query, params)).map(parseTaskRow);
+      return res.json({ tasks, total: parseInt(totalFiltered, 10), page: pg, limit: lim, hasMore: offset + tasks.length < totalFiltered });
     }
 
-    const tasks = db.prepare(query).all(...params).map(parseTaskRow);
+    const tasks = (await db.queryAll(query, params)).map(parseTaskRow);
     res.json(tasks);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -623,11 +840,11 @@ app.get('/api/tasks', (req, res) => {
   }
 });
 
-app.get('/api/tasks/:id', (req, res) => {
+app.get('/api/tasks/:id', async (req, res) => {
   try {
-    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
     res.json(parseTaskRow(task));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -636,7 +853,7 @@ app.get('/api/tasks/:id', (req, res) => {
   }
 });
 
-// Module-level Intl formatters — created once, reused on every request (Intl instantiation is expensive)
+// Module-level Intl formatters — created once, reused on every request
 const vnDateFmt = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh',
   day: '2-digit', month: '2-digit', year: 'numeric',
@@ -646,7 +863,6 @@ const vnTimeFmt = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
-/** Current date/time in Vietnam timezone using Intl (works regardless of server TZ). */
 function vietnamDateStr() {
   const parts = vnDateFmt.formatToParts(new Date());
   const g = (t) => parts.find((p) => p.type === t)?.value ?? '';
@@ -658,11 +874,11 @@ function vietnamTimeStr() {
   return `${g('hour')}:${g('minute')}`;
 }
 
-app.post('/api/tasks', writeLimiter, (req, res) => {
+app.post('/api/tasks', writeLimiter, async (req, res) => {
   try {
-    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id } = req.body;
+    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     if (String(title).trim().length > 500) return res.status(400).json({ error: 'Title too long (max 500 chars)' });
 
     const priorityVal = priority || 'Normal';
@@ -670,17 +886,19 @@ app.post('/api/tasks', writeLimiter, (req, res) => {
     if (!VALID_PRIORITIES.has(priorityVal)) return res.status(400).json({ error: `Invalid priority: ${priorityVal}. Must be Important, Normal, or Low.` });
     if (!VALID_STATUSES.has(statusVal)) return res.status(400).json({ error: `Invalid status: ${statusVal}. Must be Completed, In process, Stalled, or Todo.` });
 
-    // Validate category_id if provided
     if (category_id) {
-      const catExists = db.prepare('SELECT id FROM categories WHERE id = ?').get(category_id);
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1', [category_id]);
       if (!catExists) return res.status(400).json({ error: `Category ${category_id} not found` });
     }
-    // Validate parent_task_id if provided
     if (parent_task_id) {
-      const parentTask = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(parent_task_id);
+      const parentTask = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [parent_task_id]);
       if (!parentTask) return res.status(400).json({ error: 'Parent task not found' });
       if (parentTask.workspace_id !== workspace_id) return res.status(400).json({ error: 'Parent task must be in the same workspace' });
     }
+
+    // Validate assigned_user_ids: must be array of strings
+    const assignedIds = Array.isArray(assigned_user_ids) ? assigned_user_ids.filter(id => typeof id === 'string') : [];
+    const assignedIdsJson = JSON.stringify(assignedIds);
 
     const id = uuidv4();
 
@@ -695,30 +913,30 @@ app.post('/api/tasks', writeLimiter, (req, res) => {
     const autoStartTime = start_time || vietnamTimeStr();
     const overdueVal = overdue === 'Overdue' ? 'Overdue' : 'Normal';
 
-    // Estimate storage footprint of the new task and enforce per-user quota
     const estimatedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
-    const quota = checkStorageQuota(req.user.id, estimatedBytes);
+    const quota = await checkStorageQuota(req.user.id, estimatedBytes);
     if (!quota.allowed) {
       return res.status(413).json({
         error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
       });
     }
 
-    const insertTask = db.transaction(() => {
-      const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id || '');
-      const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspace_id || '');
-      db.prepare(`
-        INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null);
+    await db.transaction(async (client) => {
+      const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
+      const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
+      await client.execute(`
+        INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+      `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
     });
-    insertTask();
-    addStorage(req.user.id, estimatedBytes);
+    await addStorage(req.user.id, estimatedBytes);
 
-    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-    const user = req.user.id !== '__api_token__' ? db.prepare('SELECT name FROM users WHERE id = ?').get(req.user.id) : null;
-    logActivity(workspace_id, req.user.id, user?.name || req.user.email || '', 'create', 'task', id, title.trim());
-    res.json(parseTaskRow(task));
+    const task = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [id]);
+    const user = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
+    await logActivity(workspace_id, req.user.id, user?.name || req.user.email || '', 'create', 'task', id, title.trim());
+    const parsed = parseTaskRow(task);
+    broadcastEntityChange(workspace_id, 'task', 'create', id, parsed);
+    res.json(parsed);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/tasks error:', err);
@@ -726,13 +944,12 @@ app.post('/api/tasks', writeLimiter, (req, res) => {
   }
 });
 
-app.put('/api/tasks/:id', writeLimiter, (req, res) => {
+app.put('/api/tasks/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
 
-    // Validate enum fields if present
     if (req.body.priority !== undefined && !VALID_PRIORITIES.has(req.body.priority)) {
       return res.status(400).json({ error: `Invalid priority: ${req.body.priority}. Must be Important, Normal, or Low.` });
     }
@@ -740,12 +957,12 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
       return res.status(400).json({ error: `Invalid status: ${req.body.status}. Must be Completed, In process, Stalled, or Todo.` });
     }
     if (req.body.category_id !== undefined && req.body.category_id !== null) {
-      const catExists = db.prepare('SELECT id FROM categories WHERE id = ?').get(req.body.category_id);
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1', [req.body.category_id]);
       if (!catExists) return res.status(400).json({ error: `Category ${req.body.category_id} not found` });
     }
     if (req.body.parent_task_id !== undefined && req.body.parent_task_id !== null) {
       if (req.body.parent_task_id === req.params.id) return res.status(400).json({ error: 'A task cannot be its own parent' });
-      const parentTask = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.body.parent_task_id);
+      const parentTask = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.body.parent_task_id]);
       if (!parentTask) return res.status(400).json({ error: 'Parent task not found' });
       if (parentTask.workspace_id !== existing.workspace_id) return res.status(400).json({ error: 'Parent task must be in the same workspace' });
     }
@@ -753,10 +970,11 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
     const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id', 'sprint_id'];
     const updates = [];
     const params = [];
+    let paramIdx = 1;
 
     for (const field of fields) {
       if (req.body[field] !== undefined) {
-        updates.push(`${field} = ?`);
+        updates.push(`${field} = $${paramIdx++}`);
         params.push(req.body[field]);
       }
     }
@@ -766,26 +984,34 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
       if (req.body.custom_fields && typeof req.body.custom_fields === 'object') {
         try { cfJson = JSON.stringify(req.body.custom_fields); } catch (_) { /* keep default */ }
       }
-      updates.push('custom_fields = ?');
+      updates.push(`custom_fields = $${paramIdx++}`);
       params.push(cfJson);
     }
 
     if (req.body.reminders !== undefined) {
       const rj = Array.isArray(req.body.reminders) ? normalizeRemindersForStore(req.body.reminders) : '[]';
-      updates.push('reminders = ?');
+      updates.push(`reminders = $${paramIdx++}`);
       params.push(rj);
+    }
+
+    if (req.body.assigned_user_ids !== undefined) {
+      const ids = Array.isArray(req.body.assigned_user_ids) ? req.body.assigned_user_ids.filter(id => typeof id === 'string') : [];
+      updates.push(`assigned_user_ids = $${paramIdx++}`);
+      params.push(JSON.stringify(ids));
     }
 
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
 
-    updates.push("updated_at = datetime('now')");
+    updates.push('updated_at = NOW()');
     params.push(req.params.id);
 
-    db.prepare(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
-    const userU = req.user.id !== '__api_token__' ? db.prepare('SELECT name FROM users WHERE id = ?').get(req.user.id) : null;
-    logActivity(existing.workspace_id, req.user.id, userU?.name || req.user.email || '', 'update', 'task', req.params.id, task.title);
-    res.json(parseTaskRow(task));
+    await db.execute(`UPDATE tasks SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+    const task = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
+    const userU = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
+    await logActivity(existing.workspace_id, req.user.id, userU?.name || req.user.email || '', 'update', 'task', req.params.id, task.title);
+    const parsed = parseTaskRow(task);
+    broadcastEntityChange(existing.workspace_id, 'task', 'update', req.params.id, parsed);
+    res.json(parsed);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('PUT /api/tasks/:id error:', err);
@@ -793,17 +1019,20 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
   }
 });
 
-app.delete('/api/tasks/:id', writeLimiter, (req, res) => {
+app.delete('/api/tasks/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
     const taskBytes = Buffer.byteLength(JSON.stringify(existing), 'utf8');
-    db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?').run(req.params.id);
-    db.prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
-    freeStorage(req.user.id, taskBytes);
-    const userD = req.user.id !== '__api_token__' ? db.prepare('SELECT name FROM users WHERE id = ?').get(req.user.id) : null;
-    logActivity(existing.workspace_id, req.user.id, userD?.name || req.user.email || '', 'delete', 'task', req.params.id, existing.title);
+    await db.transaction(async (client) => {
+      await client.execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM tasks WHERE id = $1', [req.params.id]);
+    });
+    await freeStorage(req.user.id, taskBytes);
+    const userD = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
+    await logActivity(existing.workspace_id, req.user.id, userD?.name || req.user.email || '', 'delete', 'task', req.params.id, existing.title);
+    broadcastEntityChange(existing.workspace_id, 'task', 'delete', req.params.id, { id: req.params.id });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -812,7 +1041,7 @@ app.delete('/api/tasks/:id', writeLimiter, (req, res) => {
   }
 });
 
-app.post('/api/tasks/reorder', writeLimiter, (req, res) => {
+app.post('/api/tasks/reorder', writeLimiter, async (req, res) => {
   try {
     const { taskIds, workspace_id } = req.body;
     if (!Array.isArray(taskIds)) return res.status(400).json({ error: 'taskIds array required' });
@@ -820,22 +1049,21 @@ app.post('/api/tasks/reorder', writeLimiter, (req, res) => {
     if (taskIds.some(id => typeof id !== 'string')) return res.status(400).json({ error: 'taskIds must be an array of strings' });
     if (taskIds.length === 0) return res.json({ success: true });
     if (taskIds.length > 5000) return res.status(400).json({ error: 'Too many task IDs (max 5000)' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    // Filter to only IDs that actually exist and belong to the workspace
-    const placeholders = taskIds.map(() => '?').join(',');
-    const existingQuery = `SELECT id FROM tasks WHERE id IN (${placeholders}) AND workspace_id = ?`;
-    const queryArgs = [...taskIds, workspace_id];
-    const existingIds = new Set(
-      db.prepare(existingQuery).all(...queryArgs).map(r => r.id)
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const existingRows = await db.queryAll(
+      'SELECT id FROM tasks WHERE id = ANY($1::text[]) AND workspace_id = $2',
+      [taskIds, workspace_id]
     );
-    const update = db.prepare('UPDATE tasks SET sort_order = ? WHERE id = ?');
-    const reorder = db.transaction(() => {
+    const existingIds = new Set(existingRows.map(r => r.id));
+    await db.transaction(async (client) => {
       let order = 0;
       for (const id of taskIds) {
-        if (existingIds.has(id)) update.run(order++, id);
+        if (existingIds.has(id)) {
+          await client.execute('UPDATE tasks SET sort_order = $1 WHERE id = $2', [order++, id]);
+        }
       }
     });
-    reorder();
+    broadcastEntityChange(workspace_id, 'task', 'reorder', 'batch', { taskIds });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -846,24 +1074,48 @@ app.post('/api/tasks/reorder', writeLimiter, (req, res) => {
 
 // ── Documents ──
 
-app.get('/api/docs', (req, res) => {
+app.get('/api/docs', async (req, res) => {
   try {
     const { category_id, parent_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    let query = 'SELECT * FROM docs WHERE workspace_id = ?';
+    let accessibleDocIds = null; // null = all
+    try {
+      await assertWorkspaceAccess(req.user.id, workspace_id);
+    } catch {
+      // Not a workspace member — get accessible docs via category_members + doc_members
+      const catRows = await db.queryAll(
+        'SELECT cm.category_id FROM category_members cm INNER JOIN categories c ON c.id = cm.category_id WHERE c.workspace_id = $1 AND cm.user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      const catIds = catRows.map(r => r.category_id);
+      const docMemberRows = await db.queryAll(
+        'SELECT dm.doc_id FROM doc_members dm INNER JOIN docs d ON d.id = dm.doc_id WHERE d.workspace_id = $1 AND dm.user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      const directDocIds = docMemberRows.map(r => r.doc_id);
+      if (catIds.length === 0 && directDocIds.length === 0) return res.status(403).json({ error: 'Access denied' });
+      // Collect all docs in accessible categories + directly accessible docs
+      const catDocIds = catIds.length > 0
+        ? (await db.queryAll('SELECT id FROM docs WHERE category_id = ANY($1::text[]) AND workspace_id = $2', [catIds, workspace_id])).map(r => r.id)
+        : [];
+      accessibleDocIds = [...new Set([...catDocIds, ...directDocIds])];
+    }
+    let paramIdx = 1;
+    let query = `SELECT * FROM docs WHERE workspace_id = $${paramIdx++}`;
     const params = [workspace_id];
-
-    if (category_id) { query += ' AND category_id = ?'; params.push(category_id); }
+    if (accessibleDocIds !== null) {
+      query += ` AND id = ANY($${paramIdx++}::text[])`;
+      params.push(accessibleDocIds);
+    }
+    if (category_id) { query += ` AND category_id = $${paramIdx++}`; params.push(category_id); }
     if (parent_id === 'null' || parent_id === '') {
       query += ' AND parent_id IS NULL';
     } else if (parent_id) {
-      query += ' AND parent_id = ?';
+      query += ` AND parent_id = $${paramIdx++}`;
       params.push(parent_id);
     }
-
     query += ' ORDER BY sort_order, created_at';
-    res.json(db.prepare(query).all(...params));
+    res.json(await db.queryAll(query, params));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/docs error:', err);
@@ -871,16 +1123,40 @@ app.get('/api/docs', (req, res) => {
   }
 });
 
-app.get('/api/docs/tree', (req, res) => {
+app.get('/api/docs/tree', async (req, res) => {
   try {
     const { category_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    let query = 'SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM docs WHERE workspace_id = ?';
+    let accessibleDocIds = null;
+    try {
+      await assertWorkspaceAccess(req.user.id, workspace_id);
+    } catch {
+      const catRows = await db.queryAll(
+        'SELECT cm.category_id FROM category_members cm INNER JOIN categories c ON c.id = cm.category_id WHERE c.workspace_id = $1 AND cm.user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      const catIds = catRows.map(r => r.category_id);
+      const docMemberRows = await db.queryAll(
+        'SELECT dm.doc_id FROM doc_members dm INNER JOIN docs d ON d.id = dm.doc_id WHERE d.workspace_id = $1 AND dm.user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      const directDocIds = docMemberRows.map(r => r.doc_id);
+      if (catIds.length === 0 && directDocIds.length === 0) return res.status(403).json({ error: 'Access denied' });
+      const catDocIds = catIds.length > 0
+        ? (await db.queryAll('SELECT id FROM docs WHERE category_id = ANY($1::text[]) AND workspace_id = $2', [catIds, workspace_id])).map(r => r.id)
+        : [];
+      accessibleDocIds = [...new Set([...catDocIds, ...directDocIds])];
+    }
+    let paramIdx = 1;
+    let query = `SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM docs WHERE workspace_id = $${paramIdx++}`;
     const params = [workspace_id];
-    if (category_id) { query += ' AND category_id = ?'; params.push(category_id); }
+    if (accessibleDocIds !== null) {
+      query += ` AND id = ANY($${paramIdx++}::text[])`;
+      params.push(accessibleDocIds);
+    }
+    if (category_id) { query += ` AND category_id = $${paramIdx++}`; params.push(category_id); }
     query += ' ORDER BY sort_order, created_at';
-    res.json(db.prepare(query).all(...params));
+    res.json(await db.queryAll(query, params));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/docs/tree error:', err);
@@ -888,11 +1164,11 @@ app.get('/api/docs/tree', (req, res) => {
   }
 });
 
-app.get('/api/docs/:id', (req, res) => {
+app.get('/api/docs/:id', async (req, res) => {
   try {
-    const doc = db.prepare('SELECT * FROM docs WHERE id = ?').get(req.params.id);
+    await assertDocReadAccess(req.user.id, req.params.id);
+    const doc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [req.params.id]);
     if (!doc) return res.status(404).json({ error: 'Document not found' });
-    assertWorkspaceAccess(req.user.id, doc.workspace_id);
     res.json(doc);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -901,12 +1177,10 @@ app.get('/api/docs/:id', (req, res) => {
   }
 });
 
-app.get('/api/docs/:id/children', (req, res) => {
+app.get('/api/docs/:id/children', async (req, res) => {
   try {
-    const doc = db.prepare('SELECT id, workspace_id FROM docs WHERE id = ?').get(req.params.id);
-    if (!doc) return res.status(404).json({ error: 'Document not found' });
-    assertWorkspaceAccess(req.user.id, doc.workspace_id);
-    res.json(db.prepare('SELECT * FROM docs WHERE parent_id = ? ORDER BY sort_order, created_at').all(req.params.id));
+    await assertDocReadAccess(req.user.id, req.params.id);
+    res.json(await db.queryAll('SELECT * FROM docs WHERE parent_id = $1 ORDER BY sort_order, created_at', [req.params.id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/docs/:id/children error:', err);
@@ -914,23 +1188,18 @@ app.get('/api/docs/:id/children', (req, res) => {
   }
 });
 
-// Single recursive CTE replaces the old N+1 while-loop (one DB round-trip regardless of depth)
-const stmtDocBreadcrumbs = db.prepare(`
-  WITH RECURSIVE tree(id, title, parent_id, depth) AS (
-    SELECT id, title, parent_id, 0 FROM docs WHERE id = ?
-    UNION ALL
-    SELECT d.id, d.title, d.parent_id, t.depth + 1
-    FROM docs d INNER JOIN tree t ON d.id = t.parent_id
-  )
-  SELECT id, title FROM tree ORDER BY depth DESC
-`);
-
-app.get('/api/docs/:id/breadcrumbs', (req, res) => {
+app.get('/api/docs/:id/breadcrumbs', async (req, res) => {
   try {
-    const doc = db.prepare('SELECT id, workspace_id FROM docs WHERE id = ?').get(req.params.id);
-    if (!doc) return res.status(404).json({ error: 'Document not found' });
-    assertWorkspaceAccess(req.user.id, doc.workspace_id);
-    const breadcrumbs = stmtDocBreadcrumbs.all(req.params.id);
+    await assertDocReadAccess(req.user.id, req.params.id);
+    const breadcrumbs = await db.queryAll(`
+      WITH RECURSIVE tree(id, title, parent_id, depth) AS (
+        SELECT id, title, parent_id, 0 FROM docs WHERE id = $1
+        UNION ALL
+        SELECT d.id, d.title, d.parent_id, t.depth + 1
+        FROM docs d INNER JOIN tree t ON d.id = t.parent_id
+      )
+      SELECT id, title FROM tree ORDER BY depth DESC
+    `, [req.params.id]);
     if (breadcrumbs.length === 0) return res.status(404).json({ error: 'Document not found' });
     res.json(breadcrumbs);
   } catch (err) {
@@ -940,37 +1209,161 @@ app.get('/api/docs/:id/breadcrumbs', (req, res) => {
   }
 });
 
-app.post('/api/docs', writeLimiter, (req, res) => {
+app.get('/api/docs/:id/members', async (req, res) => {
+  try {
+    await assertDocReadAccess(req.user.id, req.params.id);
+    const members = await db.queryAll(`
+      SELECT dm.doc_id, dm.user_id, dm.role, dm.joined_at, u.name, u.email
+      FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id
+      WHERE dm.doc_id = $1 ORDER BY dm.joined_at ASC
+    `, [req.params.id]);
+    res.json(members);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/docs/:id/members error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/docs/:id/members', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    // Only workspace/category members or doc editors can invite
+    if (access.scope === 'doc' && access.role !== 'editor') {
+      return res.status(403).json({ error: 'Only editors can invite members' });
+    }
+    const { email, role } = req.body;
+    if (!email) return res.status(400).json({ error: 'email is required' });
+    if (!['editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'role must be editor or viewer' });
+    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [email.toLowerCase().trim()]);
+    if (!invitee) return res.status(404).json({ error: 'User not found' });
+    const doc = await db.queryOne('SELECT workspace_id FROM docs WHERE id = $1', [req.params.id]);
+    // Check invitee is not already a workspace member (they already have full access)
+    const alreadyWsMember = await db.queryOne(
+      'SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+      [doc.workspace_id, invitee.id]
+    );
+    if (alreadyWsMember) return res.status(400).json({ error: 'User is already a workspace member' });
+    await db.execute(
+      'INSERT INTO doc_members (doc_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT (doc_id, user_id) DO UPDATE SET role = EXCLUDED.role',
+      [req.params.id, invitee.id, role]
+    );
+    const member = await db.queryOne(
+      'SELECT dm.doc_id, dm.user_id, dm.role, dm.joined_at, u.name, u.email FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id WHERE dm.doc_id = $1 AND dm.user_id = $2',
+      [req.params.id, invitee.id]
+    );
+    res.json(member);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/docs/:id/members error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    if (access.scope === 'doc' && access.role !== 'editor') {
+      return res.status(403).json({ error: 'Only editors can manage members' });
+    }
+    const { role } = req.body;
+    if (!['editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'role must be editor or viewer' });
+    const updated = await db.execute(
+      'UPDATE doc_members SET role = $1 WHERE doc_id = $2 AND user_id = $3',
+      [role, req.params.id, req.params.userId]
+    );
+    if (updated.rowCount === 0) return res.status(404).json({ error: 'Member not found' });
+    const member = await db.queryOne(
+      'SELECT dm.doc_id, dm.user_id, dm.role, dm.joined_at, u.name, u.email FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id WHERE dm.doc_id = $1 AND dm.user_id = $2',
+      [req.params.id, req.params.userId]
+    );
+    res.json(member);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/docs/:id/members/:userId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
+  try {
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    // Allow self-removal or editors/workspace members to remove others
+    if (req.params.userId !== req.user.id) {
+      if (access.scope === 'doc' && access.role !== 'editor') {
+        return res.status(403).json({ error: 'Only editors can remove members' });
+      }
+    }
+    await db.execute('DELETE FROM doc_members WHERE doc_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/docs/:id/members/:userId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/docs/:id/assignable-users', async (req, res) => {
+  try {
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    const doc = await db.queryOne('SELECT workspace_id, category_id FROM docs WHERE id = $1', [req.params.id]);
+    // Get all workspace members + category members (if doc belongs to a category)
+    const wsMembers = await db.queryAll(
+      'SELECT u.id, u.name, u.email FROM workspace_members wm INNER JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1',
+      [access.workspace_id || doc.workspace_id]
+    );
+    let catMembers = [];
+    if (doc.category_id) {
+      catMembers = await db.queryAll(
+        'SELECT u.id, u.name, u.email FROM category_members cm INNER JOIN users u ON u.id = cm.user_id WHERE cm.category_id = $1',
+        [doc.category_id]
+      );
+    }
+    const seen = new Set();
+    const users = [];
+    for (const u of [...wsMembers, ...catMembers]) {
+      if (!seen.has(u.id)) { seen.add(u.id); users.push(u); }
+    }
+    res.json(users);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/docs/:id/assignable-users error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/docs', writeLimiter, async (req, res) => {
   try {
     const { title, content, parent_id, category_id, workspace_id } = req.body;
     if (title !== undefined && String(title).length > 500) {
       return res.status(400).json({ error: 'Title too long (max 500 chars)' });
     }
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     if (parent_id) {
-      const parentExists = db.prepare('SELECT id FROM docs WHERE id = ? AND workspace_id = ?').get(parent_id, workspace_id);
+      const parentExists = await db.queryOne('SELECT id FROM docs WHERE id = $1 AND workspace_id = $2', [parent_id, workspace_id]);
       if (!parentExists) return res.status(400).json({ error: 'Parent document not found' });
     }
     if (category_id) {
-      const catExists = db.prepare('SELECT id FROM categories WHERE id = ? AND workspace_id = ?').get(category_id, workspace_id);
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [category_id, workspace_id]);
       if (!catExists) return res.status(400).json({ error: 'Category not found' });
     }
     const id = uuidv4();
     const estimatedDocBytes = Buffer.byteLength((title || 'Untitled') + (content || ''), 'utf8') + 200;
-    const docQuota = checkStorageQuota(req.user.id, estimatedDocBytes);
+    const docQuota = await checkStorageQuota(req.user.id, estimatedDocBytes);
     if (!docQuota.allowed) {
       return res.status(413).json({
         error: `Storage quota exceeded (${formatBytes(docQuota.current)} used of ${formatBytes(docQuota.limit)}). Delete some content or ask an admin to increase your limit.`,
       });
     }
-    const insertDoc = db.transaction(() => {
-      const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS ? AND workspace_id = ?').get(parent_id || null, workspace_id || '');
-      db.prepare('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(id, title || 'Untitled', content || '', parent_id || null, category_id || null, maxOrder.next, workspace_id || '');
+    await db.transaction(async (client) => {
+      const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NOT DISTINCT FROM $1 AND workspace_id = $2', [parent_id || null, workspace_id || '']);
+      await client.execute('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [id, title || 'Untitled', content || '', parent_id || null, category_id || null, maxOrder.next, workspace_id || '']);
     });
-    insertDoc();
-    addStorage(req.user.id, estimatedDocBytes);
-    res.json(db.prepare('SELECT * FROM docs WHERE id = ?').get(id));
+    await addStorage(req.user.id, estimatedDocBytes);
+    const newDoc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [id]);
+    broadcastEntityChange(workspace_id, 'doc', 'create', id, newDoc);
+    res.json(newDoc);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/docs error:', err);
@@ -978,11 +1371,14 @@ app.post('/api/docs', writeLimiter, (req, res) => {
   }
 });
 
-app.put('/api/docs/:id', (req, res) => {
+app.put('/api/docs/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT id, content, workspace_id FROM docs WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT id, content, workspace_id FROM docs WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Document not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    if (access.scope === 'doc' && access.role !== 'editor') {
+      return res.status(403).json({ error: 'You need editor access to modify this document' });
+    }
 
     if (req.body.title !== undefined && String(req.body.title).length > 500) {
       return res.status(400).json({ error: 'Title too long (max 500 chars)' });
@@ -991,16 +1387,15 @@ app.put('/api/docs/:id', (req, res) => {
       if (req.body.parent_id === req.params.id) {
         return res.status(400).json({ error: 'Document cannot be its own parent' });
       }
-      const parentExists = db.prepare('SELECT id, parent_id FROM docs WHERE id = ?').get(req.body.parent_id);
+      const parentExists = await db.queryOne('SELECT id, parent_id FROM docs WHERE id = $1', [req.body.parent_id]);
       if (!parentExists) return res.status(400).json({ error: 'Parent document not found' });
-      // Check circular reference
       let check = parentExists;
       let depth = 0;
       while (check && check.parent_id && depth < 50) {
         if (check.parent_id === req.params.id) {
           return res.status(400).json({ error: 'Circular parent reference detected' });
         }
-        check = db.prepare('SELECT id, parent_id FROM docs WHERE id = ?').get(check.parent_id);
+        check = await db.queryOne('SELECT id, parent_id FROM docs WHERE id = $1', [check.parent_id]);
         depth++;
       }
     }
@@ -1008,19 +1403,19 @@ app.put('/api/docs/:id', (req, res) => {
     const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
     const updates = [];
     const params = [];
+    let paramIdx = 1;
     for (const field of fields) {
-      if (req.body[field] !== undefined) { updates.push(`${field} = ?`); params.push(req.body[field]); }
+      if (req.body[field] !== undefined) { updates.push(`${field} = $${paramIdx++}`); params.push(req.body[field]); }
     }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
 
-    // If content is growing, enforce storage quota for the delta
     let contentDeltaBytes = 0;
     if (req.body.content !== undefined) {
       const oldBytes = Buffer.byteLength(existing.content || '', 'utf8');
       const newBytes = Buffer.byteLength(req.body.content || '', 'utf8');
       contentDeltaBytes = newBytes - oldBytes;
       if (contentDeltaBytes > 0) {
-        const quota = checkStorageQuota(req.user.id, contentDeltaBytes);
+        const quota = await checkStorageQuota(req.user.id, contentDeltaBytes);
         if (!quota.allowed) {
           return res.status(413).json({
             error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
@@ -1029,12 +1424,14 @@ app.put('/api/docs/:id', (req, res) => {
       }
     }
 
-    updates.push("updated_at = datetime('now')");
+    updates.push('updated_at = NOW()');
     params.push(req.params.id);
-    db.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    if (contentDeltaBytes > 0) addStorage(req.user.id, contentDeltaBytes);
-    else if (contentDeltaBytes < 0) freeStorage(req.user.id, -contentDeltaBytes);
-    res.json(db.prepare('SELECT * FROM docs WHERE id = ?').get(req.params.id));
+    await db.execute(`UPDATE docs SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+    if (contentDeltaBytes > 0) await addStorage(req.user.id, contentDeltaBytes);
+    else if (contentDeltaBytes < 0) await freeStorage(req.user.id, -contentDeltaBytes);
+    const updatedDoc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(existing.workspace_id, 'doc', 'update', req.params.id, updatedDoc);
+    res.json(updatedDoc);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('PUT /api/docs/:id error:', err);
@@ -1042,34 +1439,31 @@ app.put('/api/docs/:id', (req, res) => {
   }
 });
 
-app.delete('/api/docs/:id', writeLimiter, (req, res) => {
+app.delete('/api/docs/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT id, workspace_id FROM docs WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT id, workspace_id FROM docs WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Document not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
-    // Collect this doc + all descendant docs (recursive children)
-    const allDocIds = db.prepare(`
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    const allDocIdsRows = await db.queryAll(`
       WITH RECURSIVE tree(id) AS (
-        SELECT id FROM docs WHERE id = ?
+        SELECT id FROM docs WHERE id = $1
         UNION ALL
         SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
       )
       SELECT id FROM tree
-    `).all(req.params.id).map(r => r.id);
-    // Compute total size of all docs being deleted so we can free storage
-    const ph = allDocIds.map(() => '?').join(',');
-    const docsToDelete = db.prepare(`SELECT title, content FROM docs WHERE id IN (${ph})`).all(...allDocIds);
+    `, [req.params.id]);
+    const allDocIds = allDocIdsRows.map(r => r.id);
+    const docsToDelete = await db.queryAll('SELECT title, content FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
     const totalBytes = docsToDelete.reduce(
       (sum, d) => sum + Buffer.byteLength((d.title || '') + (d.content || ''), 'utf8') + 200, 0
     );
-    const deleteDoc = db.transaction(() => {
-      // Delete associated shares
-      db.prepare(`DELETE FROM shares WHERE doc_id IN (${ph})`).run(...allDocIds);
-      // Delete all docs in the subtree
-      db.prepare(`DELETE FROM docs WHERE id IN (${ph})`).run(...allDocIds);
+    await db.transaction(async (client) => {
+      await client.execute('DELETE FROM shares WHERE doc_id = ANY($1::text[])', [allDocIds]);
+      await client.execute('DELETE FROM doc_members WHERE doc_id = ANY($1::text[])', [allDocIds]);
+      await client.execute('DELETE FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
     });
-    deleteDoc();
-    freeStorage(req.user.id, totalBytes);
+    await freeStorage(req.user.id, totalBytes);
+    broadcastEntityChange(existing.workspace_id, 'doc', 'delete', req.params.id, { id: req.params.id, deletedIds: allDocIds });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1120,33 +1514,39 @@ function computeTaskMetrics(tasks) {
   return { total, completed, inProgress, stalled, todo, completionRate: total > 0 ? Math.round((completed / total) * 100) : 0, startDate, endDate, totalWorkloadDays: Math.round(totalTimeDays * 10) / 10 };
 }
 
-function loadTasksForCategory(categoryId, workspaceId) {
+async function loadTasksForCategory(categoryId, workspaceId) {
   let tasks = [];
   let categoryName = 'All Tasks';
   if (categoryId) {
-    const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId);
+    const cat = await db.queryOne('SELECT * FROM categories WHERE id = $1', [categoryId]);
     if (cat) {
       categoryName = cat.name;
-      const wsFilter = workspaceId ? ' AND workspace_id = ?' : '';
-      const wsArgs = workspaceId ? [workspaceId] : [];
       if (cat.type === 'project') {
-        tasks = db.prepare(`SELECT * FROM tasks WHERE work_for = ?${wsFilter} ORDER BY sort_order, task_number`).all(cat.name, ...wsArgs).map(parseTaskRow);
+        let q = 'SELECT * FROM tasks WHERE work_for = $1';
+        const p = [cat.name];
+        if (workspaceId) { q += ' AND workspace_id = $2'; p.push(workspaceId); }
+        q += ' ORDER BY sort_order, task_number';
+        tasks = (await db.queryAll(q, p)).map(parseTaskRow);
       } else {
-        tasks = db.prepare(`SELECT * FROM tasks WHERE category_id = ?${wsFilter} ORDER BY sort_order, task_number`).all(categoryId, ...wsArgs).map(parseTaskRow);
+        let q = 'SELECT * FROM tasks WHERE category_id = $1';
+        const p = [categoryId];
+        if (workspaceId) { q += ' AND workspace_id = $2'; p.push(workspaceId); }
+        q += ' ORDER BY sort_order, task_number';
+        tasks = (await db.queryAll(q, p)).map(parseTaskRow);
       }
     }
   } else if (workspaceId) {
-    tasks = db.prepare('SELECT * FROM tasks WHERE workspace_id = ? ORDER BY sort_order, task_number').all(workspaceId).map(parseTaskRow);
+    tasks = (await db.queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number', [workspaceId])).map(parseTaskRow);
   } else {
-    tasks = db.prepare('SELECT * FROM tasks ORDER BY sort_order, task_number').all().map(parseTaskRow);
+    tasks = (await db.queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number')).map(parseTaskRow);
   }
   return { tasks, categoryName };
 }
 
-app.post('/api/shares', writeLimiter, (req, res) => {
+app.post('/api/shares', writeLimiter, async (req, res) => {
   try {
     const { category_id, doc_id, scope, mode, is_public, workspace_id } = req.body;
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     const modeVal = ['view', 'edit'].includes(mode) ? mode : 'view';
     const hasDoc = !!(doc_id && String(doc_id).trim());
     const scopeVal = normalizeShareScope(scope, { hasDocument: hasDoc });
@@ -1154,15 +1554,15 @@ app.post('/api/shares', writeLimiter, (req, res) => {
 
     let existing;
     if (doc_id) {
-      existing = db.prepare('SELECT * FROM shares WHERE doc_id = ? AND mode = ? AND is_public = ?').get(doc_id, modeVal, isPublicVal);
+      existing = await db.queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3', [doc_id, modeVal, isPublicVal]);
     } else {
-      existing = db.prepare('SELECT * FROM shares WHERE category_id IS ? AND doc_id IS NULL AND mode = ? AND is_public = ?').get(category_id || null, modeVal, isPublicVal);
+      existing = await db.queryOne('SELECT * FROM shares WHERE category_id IS NOT DISTINCT FROM $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3', [category_id || null, modeVal, isPublicVal]);
     }
     if (existing) return res.json(existing);
 
     const id = uuidv4();
-    db.prepare('INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, category_id || null, doc_id || null, scopeVal, modeVal, isPublicVal, workspace_id || '');
-    const share = db.prepare('SELECT * FROM shares WHERE id = ?').get(id);
+    await db.execute('INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, category_id || null, doc_id || null, scopeVal, modeVal, isPublicVal, workspace_id || '']);
+    const share = await db.queryOne('SELECT * FROM shares WHERE id = $1', [id]);
     res.json(share);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1171,21 +1571,21 @@ app.post('/api/shares', writeLimiter, (req, res) => {
   }
 });
 
-app.get('/api/shares', (req, res) => {
+app.get('/api/shares', async (req, res) => {
   try {
     const { category_id, doc_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     if (doc_id) {
-      return res.json(db.prepare('SELECT * FROM shares WHERE doc_id = ? AND workspace_id = ?').all(doc_id, workspace_id));
+      return res.json(await db.queryAll('SELECT * FROM shares WHERE doc_id = $1 AND workspace_id = $2', [doc_id, workspace_id]));
     }
     if (category_id) {
-      return res.json(db.prepare('SELECT * FROM shares WHERE category_id = ? AND doc_id IS NULL AND workspace_id = ?').all(category_id, workspace_id));
+      return res.json(await db.queryAll('SELECT * FROM shares WHERE category_id = $1 AND doc_id IS NULL AND workspace_id = $2', [category_id, workspace_id]));
     }
     if (req.query.category_id === '' || req.query.all_tasks === '1') {
-      return res.json(db.prepare('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND workspace_id = ?').all(workspace_id));
+      return res.json(await db.queryAll('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND workspace_id = $1', [workspace_id]));
     }
-    res.json(db.prepare('SELECT * FROM shares WHERE workspace_id = ?').all(workspace_id));
+    res.json(await db.queryAll('SELECT * FROM shares WHERE workspace_id = $1', [workspace_id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/shares error:', err);
@@ -1193,12 +1593,12 @@ app.get('/api/shares', (req, res) => {
   }
 });
 
-app.delete('/api/shares/:id', (req, res) => {
+app.delete('/api/shares/:id', writeLimiter, async (req, res) => {
   try {
-    const existing = db.prepare('SELECT id, workspace_id FROM shares WHERE id = ?').get(req.params.id);
+    const existing = await db.queryOne('SELECT id, workspace_id FROM shares WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Share not found' });
-    assertWorkspaceAccess(req.user.id, existing.workspace_id);
-    db.prepare('DELETE FROM shares WHERE id = ?').run(req.params.id);
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    await db.execute('DELETE FROM shares WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1207,19 +1607,19 @@ app.delete('/api/shares/:id', (req, res) => {
   }
 });
 
-app.get('/api/public/share/:id', (req, res) => {
+app.get('/api/public/share/:id', async (req, res) => {
   try {
-    const share = db.prepare('SELECT * FROM shares WHERE id = ?').get(req.params.id);
+    const share = await db.queryOne('SELECT * FROM shares WHERE id = $1', [req.params.id]);
     if (!share) return res.status(404).json({ error: 'Share not found' });
     if (!share.is_public) return res.status(403).json({ error: 'This share is private' });
 
     if (share.doc_id) {
-      const doc = db.prepare('SELECT * FROM docs WHERE id = ?').get(share.doc_id);
+      const doc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [share.doc_id]);
       if (!doc) return res.status(404).json({ error: 'Document not found' });
       return res.json({ share, doc, type: 'document' });
     }
 
-    const { tasks, categoryName } = loadTasksForCategory(share.category_id, share.workspace_id);
+    const { tasks, categoryName } = await loadTasksForCategory(share.category_id, share.workspace_id);
     const metrics = computeTaskMetrics(tasks);
 
     const isEdit = share.mode === 'edit';
@@ -1246,7 +1646,6 @@ app.get('/api/public/share/:id', (req, res) => {
 
 app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
   try {
-    // Require BACKUP_TOKEN env var for download auth
     const backupToken = process.env.BACKUP_TOKEN;
     if (backupToken) {
       const auth = req.headers.authorization;
@@ -1269,21 +1668,21 @@ app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
 
 // ── Stats ──
 
-app.get('/api/stats', (req, res) => {
+app.get('/api/stats', async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    const row = db.prepare(`
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const row = await db.queryOne(`
       SELECT
         COUNT(*) as total,
         SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as inProgress,
+        SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as "inProgress",
         SUM(CASE WHEN status = 'Stalled' THEN 1 ELSE 0 END) as stalled
       FROM tasks
-      WHERE workspace_id = ?
-    `).get(workspace_id);
-    res.json({ total: row.total, completed: row.completed, inProgress: row.inProgress, stalled: row.stalled });
+      WHERE workspace_id = $1
+    `, [workspace_id]);
+    res.json({ total: parseInt(row.total, 10), completed: parseInt(row.completed, 10), inProgress: parseInt(row.inProgress, 10), stalled: parseInt(row.stalled, 10) });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/stats error:', err);
@@ -1374,13 +1773,12 @@ Rules:
       return res.status(502).json({ error: 'Failed to parse AI response' });
     }
 
-    // Sanitize
-    const VALID_PRIORITIES = ['Important', 'Normal', 'Low'];
-    const VALID_STATUSES = ['Completed', 'In process', 'Stalled', 'Todo'];
+    const VALID_PRIORITIES_AI = ['Important', 'Normal', 'Low'];
+    const VALID_STATUSES_AI = ['Completed', 'In process', 'Stalled', 'Todo'];
     const out = {};
     if (parsed.title && typeof parsed.title === 'string') out.title = parsed.title.trim();
-    if (parsed.priority && VALID_PRIORITIES.includes(parsed.priority)) out.priority = parsed.priority;
-    if (parsed.status && VALID_STATUSES.includes(parsed.status)) out.status = parsed.status;
+    if (parsed.priority && VALID_PRIORITIES_AI.includes(parsed.priority)) out.priority = parsed.priority;
+    if (parsed.status && VALID_STATUSES_AI.includes(parsed.status)) out.status = parsed.status;
     if (parsed.estimate_deadline && typeof parsed.estimate_deadline === 'string') out.estimate_deadline = parsed.estimate_deadline;
     if (parsed.work_for && typeof parsed.work_for === 'string') out.work_for = parsed.work_for.trim();
     if (parsed.notes && typeof parsed.notes === 'string') out.notes = parsed.notes.trim();
@@ -1398,7 +1796,7 @@ Rules:
 
 app.post('/api/ai/chat', async (req, res) => {
   try {
-    const chatCfg = getAiConfig();
+    const chatCfg = await getAiConfig();
     if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
       return res.status(503).json({
         error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.',
@@ -1408,9 +1806,8 @@ app.post('/api/ai/chat', async (req, res) => {
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array required' });
     }
-    // Verify workspace membership if context contains workspace_id
     if (context?.workspace_id) {
-      assertWorkspaceAccess(req.user.id, context.workspace_id);
+      await assertWorkspaceAccess(req.user.id, context.workspace_id);
     }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -1431,7 +1828,7 @@ app.post('/api/ai/chat', async (req, res) => {
 // ── AI agent chat – streaming (SSE) ──
 
 app.post('/api/ai/chat/stream', async (req, res) => {
-  const streamCfg = getAiConfig();
+  const streamCfg = await getAiConfig();
   if (!streamCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
     return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.' });
   }
@@ -1439,10 +1836,9 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'messages array required' });
   }
-  // Verify workspace membership if context contains workspace_id
   try {
     if (context?.workspace_id) {
-      assertWorkspaceAccess(req.user.id, context.workspace_id);
+      await assertWorkspaceAccess(req.user.id, context.workspace_id);
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1476,9 +1872,9 @@ app.post('/api/ai/chat/stream', async (req, res) => {
 
 // ── AI config management ──────────────────────────────────────────────────
 
-app.get('/api/ai/config', (req, res) => {
+app.get('/api/ai/config', async (req, res) => {
   try {
-    const cfg = getAiConfig();
+    const cfg = await getAiConfig();
     const { openai_api_key, ...safeCfg } = cfg;
     const allTools = getTools([]);
     const preview = buildSystemPrompt({}, cfg);
@@ -1498,10 +1894,10 @@ app.get('/api/ai/config', (req, res) => {
   }
 });
 
-app.put('/api/ai/config', requireAdmin, (req, res) => {
+app.put('/api/ai/config', requireAdmin, async (req, res) => {
   try {
     const patch = req.body || {};
-    const updated = setAiConfig(patch);
+    const updated = await setAiConfig(patch);
     const { openai_api_key, ...safeUpdated } = updated;
     const allTools = getTools([]);
     const preview = buildSystemPrompt({}, updated);
@@ -1522,28 +1918,29 @@ app.put('/api/ai/config', requireAdmin, (req, res) => {
 });
 
 // ── Helper: log activity ──────────────────────────────────────────────────
-function logActivity(workspaceId, userId, userName, action, entityType, entityId, entityTitle, meta = {}) {
+async function logActivity(workspaceId, userId, userName, action, entityType, entityId, entityTitle, meta = {}) {
   try {
-    db.prepare(
-      'INSERT INTO activity_log (id, workspace_id, user_id, user_name, action, entity_type, entity_id, entity_title, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(uuidv4(), workspaceId || '', userId || '', userName || '', action, entityType, entityId, entityTitle, JSON.stringify(meta));
+    await db.execute(
+      'INSERT INTO activity_log (id, workspace_id, user_id, user_name, action, entity_type, entity_id, entity_title, meta) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [uuidv4(), workspaceId || '', userId || '', userName || '', action, entityType, entityId, entityTitle, JSON.stringify(meta)]
+    );
   } catch (_) { /* non-fatal */ }
 }
 
 // ── Task Comments ─────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/comments', (req, res) => {
+app.get('/api/tasks/:id/comments', async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
-    const rows = db.prepare(`
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    const rows = await db.queryAll(`
       SELECT tc.*, u.name as user_name, u.email as user_email
       FROM task_comments tc
       LEFT JOIN users u ON u.id = tc.user_id
-      WHERE tc.task_id = ?
+      WHERE tc.task_id = $1
       ORDER BY tc.created_at ASC
-    `).all(req.params.id);
+    `, [req.params.id]);
     res.json(rows);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1551,64 +1948,67 @@ app.get('/api/tasks/:id/comments', (req, res) => {
   }
 });
 
-/** Extract @mention usernames from comment content and create notifications. */
-function processMentions(content, workspaceId, actorId, taskId, taskTitle, commentId) {
+async function processMentions(content, workspaceId, actorId, taskId, taskTitle, commentId) {
   try {
     const mentioned = new Set();
     for (const m of String(content).matchAll(/@([\w.-]+)/g)) {
       mentioned.add(m[1].toLowerCase());
     }
     for (const username of mentioned) {
-      const target = db.prepare('SELECT id FROM users WHERE (LOWER(name) = ? OR LOWER(email) = ?) AND id != ?').get(username, username, actorId);
+      const target = await db.queryOne('SELECT id FROM users WHERE (LOWER(name) = $1 OR LOWER(email) = $1) AND id != $2', [username, actorId]);
       if (!target) continue;
-      const isMember = db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(workspaceId, target.id);
+      const isMember = await db.queryOne('SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [workspaceId, target.id]);
       if (!isMember) continue;
-      db.prepare(
-        `INSERT OR IGNORE INTO notifications (id, user_id, workspace_id, type, title, body, entity_type, entity_id, created_at)
-         VALUES (?, ?, ?, 'mention', 'You were mentioned', ?, 'task', ?, datetime('now'))`
-      ).run(uuidv4(), target.id, workspaceId, `You were mentioned in a comment on "${taskTitle}"`, taskId);
+      await db.execute(
+        `INSERT INTO notifications (id, user_id, workspace_id, type, title, body, entity_type, entity_id, created_at)
+         VALUES ($1, $2, $3, 'mention', 'You were mentioned', $4, 'task', $5, NOW())
+         ON CONFLICT DO NOTHING`,
+        [uuidv4(), target.id, workspaceId, `You were mentioned in a comment on "${taskTitle}"`, taskId]
+      );
     }
   } catch (_) { /* notification failures must not break the request */ }
 }
 
-app.post('/api/tasks/:id/comments', writeLimiter, (req, res) => {
+app.post('/api/tasks/:id/comments', writeLimiter, async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, title, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, title, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
     const { content, content_html, parent_comment_id } = req.body || {};
     if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
     if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
 
-    // Validate parent comment if threading
     if (parent_comment_id) {
-      const parent = db.prepare('SELECT id FROM task_comments WHERE id = ? AND task_id = ?').get(parent_comment_id, req.params.id);
+      const parent = await db.queryOne('SELECT id FROM task_comments WHERE id = $1 AND task_id = $2', [parent_comment_id, req.params.id]);
       if (!parent) return res.status(400).json({ error: 'Parent comment not found' });
     }
 
     const id = uuidv4();
     const plainContent = String(content).trim();
     const htmlContent = content_html ? String(content_html).slice(0, 50000) : '';
-    db.prepare(
-      'INSERT INTO task_comments (id, task_id, user_id, content, content_html, parent_comment_id, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, req.params.id, req.user.id, plainContent, htmlContent, parent_comment_id || null, task.workspace_id);
+    await db.execute(
+      'INSERT INTO task_comments (id, task_id, user_id, content, content_html, parent_comment_id, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [id, req.params.id, req.user.id, plainContent, htmlContent, parent_comment_id || null, task.workspace_id]
+    );
 
-    const user = req.user.id !== '__api_token__' ? db.prepare('SELECT name FROM users WHERE id = ?').get(req.user.id) : null;
-    logActivity(task.workspace_id, req.user.id, user?.name || req.user.email || '', 'comment', 'task', task.id, task.title);
-    processMentions(plainContent, task.workspace_id, req.user.id, task.id, task.title, id);
+    const user = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
+    await logActivity(task.workspace_id, req.user.id, user?.name || req.user.email || '', 'comment', 'task', task.id, task.title);
+    await processMentions(plainContent, task.workspace_id, req.user.id, task.id, task.title, id);
 
-    res.json(db.prepare('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = ?').get(id));
+    const newComment = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [id]);
+    broadcastEntityChange(task.workspace_id, 'comment', 'create', id, { ...newComment, task_id: req.params.id });
+    res.json(newComment);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.put('/api/comments/:id', writeLimiter, (req, res) => {
+app.put('/api/comments/:id', writeLimiter, async (req, res) => {
   try {
-    const comment = db.prepare('SELECT * FROM task_comments WHERE id = ?').get(req.params.id);
+    const comment = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
-    assertWorkspaceAccess(req.user.id, comment.workspace_id);
+    await assertWorkspaceAccess(req.user.id, comment.workspace_id);
     if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
       return res.status(403).json({ error: 'Can only edit your own comments' });
     }
@@ -1618,28 +2018,132 @@ app.put('/api/comments/:id', writeLimiter, (req, res) => {
 
     const plainContent = String(content).trim();
     const htmlContent = content_html ? String(content_html).slice(0, 50000) : (comment.content_html || '');
-    db.prepare('UPDATE task_comments SET content = ?, content_html = ?, updated_at = datetime(?) WHERE id = ?')
-      .run(plainContent, htmlContent, new Date().toISOString(), req.params.id);
+    await db.execute('UPDATE task_comments SET content = $1, content_html = $2, updated_at = $3::timestamptz WHERE id = $4',
+      [plainContent, htmlContent, new Date().toISOString(), req.params.id]);
 
-    res.json(db.prepare('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = ?').get(req.params.id));
+    const updatedComment = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'comment', 'update', req.params.id, updatedComment);
+    res.json(updatedComment);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.delete('/api/comments/:id', writeLimiter, (req, res) => {
+app.delete('/api/comments/:id', writeLimiter, async (req, res) => {
   try {
-    const comment = db.prepare('SELECT * FROM task_comments WHERE id = ?').get(req.params.id);
+    const comment = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
-    assertWorkspaceAccess(req.user.id, comment.workspace_id);
+    await assertWorkspaceAccess(req.user.id, comment.workspace_id);
     if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
-      const role = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(comment.workspace_id, req.user.id);
+      const role = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [comment.workspace_id, req.user.id]);
       if (!role || (role.role !== 'owner' && role.role !== 'admin')) {
         return res.status(403).json({ error: 'Can only delete your own comments' });
       }
     }
-    db.prepare('DELETE FROM task_comments WHERE id = ?').run(req.params.id);
+    await db.execute('DELETE FROM task_comments WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'comment', 'delete', req.params.id, { id: req.params.id, task_id: comment.task_id });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Doc Comments ─────────────────────────────────────────────────────────
+
+app.get('/api/docs/:id/comments', requireAuth, async (req, res) => {
+  try {
+    const doc = await db.queryOne('SELECT id, workspace_id FROM docs WHERE id = $1', [req.params.id]);
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+    await assertWorkspaceAccess(req.user.id, doc.workspace_id);
+    const rows = await db.queryAll(`
+      SELECT dc.*, u.name as user_name, u.email as user_email
+      FROM doc_comments dc
+      LEFT JOIN users u ON u.id = dc.user_id
+      WHERE dc.doc_id = $1
+      ORDER BY dc.created_at ASC
+    `, [req.params.id]);
+    res.json(rows);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/docs/:id/comments', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const doc = await db.queryOne('SELECT id, title, workspace_id FROM docs WHERE id = $1', [req.params.id]);
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+    await assertWorkspaceAccess(req.user.id, doc.workspace_id);
+    const { content, content_html, parent_comment_id } = req.body || {};
+    if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
+    if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
+
+    if (parent_comment_id) {
+      const parent = await db.queryOne('SELECT id FROM doc_comments WHERE id = $1 AND doc_id = $2', [parent_comment_id, req.params.id]);
+      if (!parent) return res.status(400).json({ error: 'Parent comment not found' });
+    }
+
+    const id = uuidv4();
+    const plainContent = String(content).trim();
+    const htmlContent = content_html ? String(content_html).slice(0, 50000) : '';
+    await db.execute(
+      'INSERT INTO doc_comments (id, doc_id, user_id, content, content_html, parent_comment_id, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [id, req.params.id, req.user.id, plainContent, htmlContent, parent_comment_id || null, doc.workspace_id]
+    );
+
+    const user = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
+    await logActivity(doc.workspace_id, req.user.id, user?.name || req.user.email || '', 'comment', 'doc', doc.id, doc.title);
+
+    const newComment = await db.queryOne('SELECT dc.*, u.name as user_name, u.email as user_email FROM doc_comments dc LEFT JOIN users u ON u.id = dc.user_id WHERE dc.id = $1', [id]);
+    broadcastEntityChange(doc.workspace_id, 'comment', 'create', id, { ...newComment, doc_id: req.params.id });
+    res.json(newComment);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/doc-comments/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const comment = await db.queryOne('SELECT * FROM doc_comments WHERE id = $1', [req.params.id]);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+    await assertWorkspaceAccess(req.user.id, comment.workspace_id);
+    if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
+      return res.status(403).json({ error: 'Can only edit your own comments' });
+    }
+    const { content, content_html } = req.body || {};
+    if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
+    if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
+
+    const plainContent = String(content).trim();
+    const htmlContent = content_html ? String(content_html).slice(0, 50000) : (comment.content_html || '');
+    await db.execute('UPDATE doc_comments SET content = $1, content_html = $2, updated_at = $3::timestamptz WHERE id = $4',
+      [plainContent, htmlContent, new Date().toISOString(), req.params.id]);
+
+    const updatedComment = await db.queryOne('SELECT dc.*, u.name as user_name, u.email as user_email FROM doc_comments dc LEFT JOIN users u ON u.id = dc.user_id WHERE dc.id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'comment', 'update', req.params.id, updatedComment);
+    res.json(updatedComment);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/doc-comments/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const comment = await db.queryOne('SELECT * FROM doc_comments WHERE id = $1', [req.params.id]);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+    await assertWorkspaceAccess(req.user.id, comment.workspace_id);
+    if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
+      const role = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [comment.workspace_id, req.user.id]);
+      if (!role || (role.role !== 'owner' && role.role !== 'admin')) {
+        return res.status(403).json({ error: 'Can only delete your own comments' });
+      }
+    }
+    await db.execute('DELETE FROM doc_comments WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'comment', 'delete', req.params.id, { id: req.params.id, doc_id: comment.doc_id });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1649,22 +2153,22 @@ app.delete('/api/comments/:id', writeLimiter, (req, res) => {
 
 // ── Task Dependencies ─────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/dependencies', requireAuth, (req, res) => {
+app.get('/api/tasks/:id/dependencies', requireAuth, async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
 
-    const blockedBy = db.prepare(`
+    const blockedBy = await db.queryAll(`
       SELECT td.id, td.type, td.depends_on_id as dependency_id, t.title, t.status, t.priority, t.task_number
       FROM task_dependencies td INNER JOIN tasks t ON t.id = td.depends_on_id
-      WHERE td.task_id = ?
-    `).all(req.params.id);
-    const blocks = db.prepare(`
+      WHERE td.task_id = $1
+    `, [req.params.id]);
+    const blocks = await db.queryAll(`
       SELECT td.id, td.type, td.task_id as dependent_id, t.title, t.status, t.priority, t.task_number
       FROM task_dependencies td INNER JOIN tasks t ON t.id = td.task_id
-      WHERE td.depends_on_id = ?
-    `).all(req.params.id);
+      WHERE td.depends_on_id = $1
+    `, [req.params.id]);
 
     res.json({ blocked_by: blockedBy, blocks });
   } catch (err) {
@@ -1673,35 +2177,35 @@ app.get('/api/tasks/:id/dependencies', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/tasks/:id/dependencies', requireAuth, writeLimiter, (req, res) => {
+app.post('/api/tasks/:id/dependencies', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
 
     const { depends_on_id, type = 'blocks' } = req.body || {};
     if (!depends_on_id) return res.status(400).json({ error: 'depends_on_id is required' });
     if (!['blocks', 'relates_to'].includes(type)) return res.status(400).json({ error: 'type must be "blocks" or "relates_to"' });
     if (depends_on_id === req.params.id) return res.status(400).json({ error: 'A task cannot depend on itself' });
 
-    const targetTask = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(depends_on_id);
+    const targetTask = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [depends_on_id]);
     if (!targetTask) return res.status(404).json({ error: 'Dependency task not found' });
     if (targetTask.workspace_id !== task.workspace_id) return res.status(400).json({ error: 'Dependencies must be within the same workspace' });
 
-    // Circular dependency check for 'blocks' type
     if (type === 'blocks') {
-      const chain = db.prepare(
-        'WITH RECURSIVE dep_chain(task_id) AS (SELECT task_id FROM task_dependencies WHERE depends_on_id = ? AND type = "blocks" UNION ALL SELECT td.task_id FROM task_dependencies td INNER JOIN dep_chain dc ON dc.task_id = td.depends_on_id WHERE td.type = "blocks") SELECT task_id FROM dep_chain WHERE task_id = ?'
-      ).get(req.params.id, depends_on_id);
+      const chain = await db.queryOne(
+        "WITH RECURSIVE dep_chain(task_id) AS (SELECT task_id FROM task_dependencies WHERE depends_on_id = $1 AND type = 'blocks' UNION ALL SELECT td.task_id FROM task_dependencies td INNER JOIN dep_chain dc ON dc.task_id = td.depends_on_id WHERE td.type = 'blocks') SELECT task_id FROM dep_chain WHERE task_id = $2",
+        [req.params.id, depends_on_id]
+      );
       if (chain) return res.status(400).json({ error: 'This would create a circular dependency' });
     }
 
     const id = uuidv4();
     try {
-      db.prepare('INSERT INTO task_dependencies (id, task_id, depends_on_id, type, workspace_id) VALUES (?, ?, ?, ?, ?)')
-        .run(id, req.params.id, depends_on_id, type, task.workspace_id);
+      await db.execute('INSERT INTO task_dependencies (id, task_id, depends_on_id, type, workspace_id) VALUES ($1, $2, $3, $4, $5)',
+        [id, req.params.id, depends_on_id, type, task.workspace_id]);
     } catch (insertErr) {
-      if (String(insertErr.message).includes('UNIQUE')) return res.status(409).json({ error: 'Dependency already exists' });
+      if (insertErr.code === '23505') return res.status(409).json({ error: 'Dependency already exists' });
       throw insertErr;
     }
     res.status(201).json({ id, task_id: req.params.id, depends_on_id, type, workspace_id: task.workspace_id });
@@ -1711,12 +2215,12 @@ app.post('/api/tasks/:id/dependencies', requireAuth, writeLimiter, (req, res) =>
   }
 });
 
-app.delete('/api/tasks/:id/dependencies/:depId', requireAuth, writeLimiter, (req, res) => {
+app.delete('/api/tasks/:id/dependencies/:depId', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const dep = db.prepare('SELECT * FROM task_dependencies WHERE id = ? AND task_id = ?').get(req.params.depId, req.params.id);
+    const dep = await db.queryOne('SELECT * FROM task_dependencies WHERE id = $1 AND task_id = $2', [req.params.depId, req.params.id]);
     if (!dep) return res.status(404).json({ error: 'Dependency not found' });
-    assertWorkspaceAccess(req.user.id, dep.workspace_id);
-    db.prepare('DELETE FROM task_dependencies WHERE id = ?').run(req.params.depId);
+    await assertWorkspaceAccess(req.user.id, dep.workspace_id);
+    await db.execute('DELETE FROM task_dependencies WHERE id = $1', [req.params.depId]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1726,15 +2230,15 @@ app.delete('/api/tasks/:id/dependencies/:depId', requireAuth, writeLimiter, (req
 
 // ── Saved Views ───────────────────────────────────────────────────────────
 
-app.get('/api/views', requireAuth, (req, res) => {
+app.get('/api/views', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    // Return views owned by the user OR shared views in the same workspace
-    const views = db.prepare(
-      'SELECT sv.*, u.name as owner_name FROM saved_views sv LEFT JOIN users u ON u.id = sv.user_id WHERE sv.workspace_id = ? AND (sv.user_id = ? OR sv.is_shared = 1) ORDER BY sv.created_at DESC'
-    ).all(workspace_id, req.user.id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const views = await db.queryAll(
+      'SELECT sv.*, u.name as owner_name FROM saved_views sv LEFT JOIN users u ON u.id = sv.user_id WHERE sv.workspace_id = $1 AND (sv.user_id = $2 OR sv.is_shared = 1) ORDER BY sv.created_at DESC',
+      [workspace_id, req.user.id]
+    );
     res.json(views.map(v => ({ ...v, config: safeJsonParse(v.config, {}) })));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1742,18 +2246,19 @@ app.get('/api/views', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/views', requireAuth, writeLimiter, (req, res) => {
+app.post('/api/views', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { workspace_id, name, description, config, is_shared } = req.body || {};
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     const id = uuidv4();
     const configJson = JSON.stringify(config || {});
-    db.prepare(
-      'INSERT INTO saved_views (id, workspace_id, user_id, name, description, config, is_shared) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, workspace_id, req.user.id, String(name).trim().slice(0, 100), description ? String(description).slice(0, 500) : '', configJson, is_shared ? 1 : 0);
-    const view = db.prepare('SELECT * FROM saved_views WHERE id = ?').get(id);
+    await db.execute(
+      'INSERT INTO saved_views (id, workspace_id, user_id, name, description, config, is_shared) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [id, workspace_id, req.user.id, String(name).trim().slice(0, 100), description ? String(description).slice(0, 500) : '', configJson, is_shared ? 1 : 0]
+    );
+    const view = await db.queryOne('SELECT * FROM saved_views WHERE id = $1', [id]);
     res.status(201).json({ ...view, config: safeJsonParse(view.config, {}) });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1761,13 +2266,13 @@ app.post('/api/views', requireAuth, writeLimiter, (req, res) => {
   }
 });
 
-app.put('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
+app.put('/api/views/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const view = db.prepare('SELECT * FROM saved_views WHERE id = ?').get(req.params.id);
+    const view = await db.queryOne('SELECT * FROM saved_views WHERE id = $1', [req.params.id]);
     if (!view) return res.status(404).json({ error: 'View not found' });
-    assertWorkspaceAccess(req.user.id, view.workspace_id);
+    await assertWorkspaceAccess(req.user.id, view.workspace_id);
     if (view.user_id !== req.user.id && req.user.id !== '__api_token__') {
-      const role = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(view.workspace_id, req.user.id);
+      const role = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [view.workspace_id, req.user.id]);
       if (!role || (role.role !== 'owner' && role.role !== 'admin')) {
         return res.status(403).json({ error: 'Only the view owner or workspace admins can edit it' });
       }
@@ -1775,11 +2280,11 @@ app.put('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
     const { name, description, config, is_shared } = req.body || {};
     const updatedName = name !== undefined ? String(name).trim().slice(0, 100) : view.name;
     const updatedDesc = description !== undefined ? String(description).slice(0, 500) : view.description;
-    const updatedConfig = config !== undefined ? JSON.stringify(config) : view.config;
+    const updatedConfig = config !== undefined ? JSON.stringify(config) : (typeof view.config === 'string' ? view.config : JSON.stringify(view.config));
     const updatedShared = is_shared !== undefined ? (is_shared ? 1 : 0) : view.is_shared;
-    db.prepare('UPDATE saved_views SET name = ?, description = ?, config = ?, is_shared = ?, updated_at = datetime(?) WHERE id = ?')
-      .run(updatedName, updatedDesc, updatedConfig, updatedShared, new Date().toISOString(), req.params.id);
-    const updated = db.prepare('SELECT * FROM saved_views WHERE id = ?').get(req.params.id);
+    await db.execute('UPDATE saved_views SET name = $1, description = $2, config = $3, is_shared = $4, updated_at = $5::timestamptz WHERE id = $6',
+      [updatedName, updatedDesc, updatedConfig, updatedShared, new Date().toISOString(), req.params.id]);
+    const updated = await db.queryOne('SELECT * FROM saved_views WHERE id = $1', [req.params.id]);
     res.json({ ...updated, config: safeJsonParse(updated.config, {}) });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1787,18 +2292,18 @@ app.put('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
   }
 });
 
-app.delete('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
+app.delete('/api/views/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const view = db.prepare('SELECT * FROM saved_views WHERE id = ?').get(req.params.id);
+    const view = await db.queryOne('SELECT * FROM saved_views WHERE id = $1', [req.params.id]);
     if (!view) return res.status(404).json({ error: 'View not found' });
-    assertWorkspaceAccess(req.user.id, view.workspace_id);
+    await assertWorkspaceAccess(req.user.id, view.workspace_id);
     if (view.user_id !== req.user.id && req.user.id !== '__api_token__') {
-      const role = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(view.workspace_id, req.user.id);
+      const role = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [view.workspace_id, req.user.id]);
       if (!role || (role.role !== 'owner' && role.role !== 'admin')) {
         return res.status(403).json({ error: 'Only the view owner or workspace admins can delete it' });
       }
     }
-    db.prepare('DELETE FROM saved_views WHERE id = ?').run(req.params.id);
+    await db.execute('DELETE FROM saved_views WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1808,18 +2313,18 @@ app.delete('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
 
 // ── Sprints / Cycles ─────────────────────────────────────────────────────
 
-app.get('/api/sprints', requireAuth, (req, res) => {
+app.get('/api/sprints', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    const sprints = db.prepare('SELECT * FROM sprints WHERE workspace_id = ? ORDER BY created_at DESC').all(workspace_id);
-    // Attach task counts
-    const withCounts = sprints.map(s => {
-      const total = db.prepare('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = ? AND workspace_id = ?').get(s.id, workspace_id).n;
-      const done  = db.prepare('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = ? AND workspace_id = ? AND status = ?').get(s.id, workspace_id, 'Completed').n;
-      return { ...s, task_count: total, completed_count: done };
-    });
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const sprints = await db.queryAll('SELECT * FROM sprints WHERE workspace_id = $1 ORDER BY created_at DESC', [workspace_id]);
+    const withCounts = [];
+    for (const s of sprints) {
+      const total = (await db.queryOne('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = $1 AND workspace_id = $2', [s.id, workspace_id])).n;
+      const done  = (await db.queryOne("SELECT COUNT(*) as n FROM tasks WHERE sprint_id = $1 AND workspace_id = $2 AND status = 'Completed'", [s.id, workspace_id])).n;
+      withCounts.push({ ...s, task_count: parseInt(total, 10), completed_count: parseInt(done, 10) });
+    }
     res.json(withCounts);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1827,67 +2332,73 @@ app.get('/api/sprints', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/sprints', requireAuth, writeLimiter, (req, res) => {
+app.post('/api/sprints', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { workspace_id, name, goal, start_date, end_date, status } = req.body || {};
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
     if (String(name).trim().length > 120) return res.status(400).json({ error: 'Sprint name too long (max 120)' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     const validStatuses = new Set(['planning', 'active', 'completed']);
     const sp_status = validStatuses.has(status) ? status : 'planning';
     const id = uuidv4();
-    db.prepare(
-      'INSERT INTO sprints (id, workspace_id, name, goal, start_date, end_date, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, workspace_id, String(name).trim(), goal ? String(goal).slice(0, 500) : '', start_date || null, end_date || null, sp_status);
-    res.status(201).json(db.prepare('SELECT * FROM sprints WHERE id = ?').get(id));
+    await db.execute(
+      'INSERT INTO sprints (id, workspace_id, name, goal, start_date, end_date, status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [id, workspace_id, String(name).trim(), goal ? String(goal).slice(0, 500) : '', start_date || null, end_date || null, sp_status]
+    );
+    const newSprint = await db.queryOne('SELECT * FROM sprints WHERE id = $1', [id]);
+    broadcastEntityChange(workspace_id, 'sprint', 'create', id, newSprint);
+    res.status(201).json(newSprint);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.put('/api/sprints/:id', requireAuth, writeLimiter, (req, res) => {
+app.put('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const sprint = db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id);
+    const sprint = await db.queryOne('SELECT * FROM sprints WHERE id = $1', [req.params.id]);
     if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
-    assertWorkspaceAccess(req.user.id, sprint.workspace_id);
+    await assertWorkspaceAccess(req.user.id, sprint.workspace_id);
     const { name, goal, start_date, end_date, status } = req.body || {};
     const updates = [];
     const params = [];
+    let paramIdx = 1;
     if (name !== undefined) {
       const n = String(name).trim();
       if (!n) return res.status(400).json({ error: 'name cannot be empty' });
       if (n.length > 120) return res.status(400).json({ error: 'Sprint name too long (max 120)' });
-      updates.push('name = ?'); params.push(n);
+      updates.push(`name = $${paramIdx++}`); params.push(n);
     }
-    if (goal !== undefined) { updates.push('goal = ?'); params.push(String(goal).slice(0, 500)); }
-    if (start_date !== undefined) { updates.push('start_date = ?'); params.push(start_date || null); }
-    if (end_date !== undefined) { updates.push('end_date = ?'); params.push(end_date || null); }
+    if (goal !== undefined) { updates.push(`goal = $${paramIdx++}`); params.push(String(goal).slice(0, 500)); }
+    if (start_date !== undefined) { updates.push(`start_date = $${paramIdx++}`); params.push(start_date || null); }
+    if (end_date !== undefined) { updates.push(`end_date = $${paramIdx++}`); params.push(end_date || null); }
     if (status !== undefined) {
       const validStatuses = new Set(['planning', 'active', 'completed']);
       if (!validStatuses.has(status)) return res.status(400).json({ error: 'status must be planning, active, or completed' });
-      updates.push('status = ?'); params.push(status);
+      updates.push(`status = $${paramIdx++}`); params.push(status);
     }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
-    updates.push("updated_at = datetime('now')");
+    updates.push('updated_at = NOW()');
     params.push(req.params.id);
-    db.prepare(`UPDATE sprints SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    res.json(db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id));
+    await db.execute(`UPDATE sprints SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+    const updatedSprint = await db.queryOne('SELECT * FROM sprints WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(sprint.workspace_id, 'sprint', 'update', req.params.id, updatedSprint);
+    res.json(updatedSprint);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.delete('/api/sprints/:id', requireAuth, writeLimiter, (req, res) => {
+app.delete('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const sprint = db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id);
+    const sprint = await db.queryOne('SELECT * FROM sprints WHERE id = $1', [req.params.id]);
     if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
-    assertWorkspaceAccess(req.user.id, sprint.workspace_id);
-    // Unassign tasks from this sprint before deleting
-    db.prepare('UPDATE tasks SET sprint_id = NULL WHERE sprint_id = ?').run(req.params.id);
-    db.prepare('DELETE FROM sprints WHERE id = ?').run(req.params.id);
+    await assertWorkspaceAccess(req.user.id, sprint.workspace_id);
+    await db.execute('UPDATE tasks SET sprint_id = NULL WHERE sprint_id = $1', [req.params.id]);
+    await db.execute('DELETE FROM sprints WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(sprint.workspace_id, 'sprint', 'delete', req.params.id, { id: req.params.id });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1897,43 +2408,45 @@ app.delete('/api/sprints/:id', requireAuth, writeLimiter, (req, res) => {
 
 // ── Tags ──────────────────────────────────────────────────────────────────
 
-app.get('/api/tags', (req, res) => {
+app.get('/api/tags', async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    res.json(db.prepare('SELECT * FROM tags WHERE workspace_id = ? ORDER BY name').all(workspace_id));
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    res.json(await db.queryAll('SELECT * FROM tags WHERE workspace_id = $1 ORDER BY name', [workspace_id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.post('/api/tags', writeLimiter, (req, res) => {
+app.post('/api/tags', writeLimiter, async (req, res) => {
   try {
     const { name, color, workspace_id } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
     if (String(name).trim().length > 50) return res.status(400).json({ error: 'Tag name too long (max 50)' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     const id = uuidv4();
     try {
-      db.prepare('INSERT INTO tags (id, name, color, workspace_id) VALUES (?, ?, ?, ?)').run(id, String(name).trim(), color || '#007aff', workspace_id);
+      await db.execute('INSERT INTO tags (id, name, color, workspace_id) VALUES ($1, $2, $3, $4)', [id, String(name).trim(), color || '#007aff', workspace_id]);
     } catch (e) {
-      if (e.message.includes('UNIQUE')) return res.status(409).json({ error: 'Tag with this name already exists' });
+      if (e.code === '23505') return res.status(409).json({ error: 'Tag with this name already exists' });
       throw e;
     }
-    res.json(db.prepare('SELECT * FROM tags WHERE id = ?').get(id));
+    const newTag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [id]);
+    broadcastEntityChange(workspace_id, 'tag', 'create', id, newTag);
+    res.json(newTag);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.put('/api/tags/:id', writeLimiter, (req, res) => {
+app.put('/api/tags/:id', writeLimiter, async (req, res) => {
   try {
-    const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id);
+    const tag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [req.params.id]);
     if (!tag) return res.status(404).json({ error: 'Tag not found' });
-    assertWorkspaceAccess(req.user.id, tag.workspace_id);
+    await assertWorkspaceAccess(req.user.id, tag.workspace_id);
     const { name, color } = req.body || {};
     if (name === undefined && color === undefined) return res.status(400).json({ error: 'No fields to update' });
     if (name !== undefined) {
@@ -1941,9 +2454,9 @@ app.put('/api/tags/:id', writeLimiter, (req, res) => {
       if (!trimmed) return res.status(400).json({ error: 'Tag name cannot be empty' });
       if (trimmed.length > 50) return res.status(400).json({ error: 'Tag name too long (max 50)' });
       try {
-        db.prepare('UPDATE tags SET name = ? WHERE id = ?').run(trimmed, req.params.id);
+        await db.execute('UPDATE tags SET name = $1 WHERE id = $2', [trimmed, req.params.id]);
       } catch (e) {
-        if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || (e.message && e.message.includes('UNIQUE'))) {
+        if (e.code === '23505') {
           return res.status(409).json({ error: 'A tag with this name already exists in this workspace' });
         }
         throw e;
@@ -1951,21 +2464,24 @@ app.put('/api/tags/:id', writeLimiter, (req, res) => {
     }
     if (color !== undefined) {
       const colorVal = String(color).trim().slice(0, 30);
-      db.prepare('UPDATE tags SET color = ? WHERE id = ?').run(colorVal, req.params.id);
+      await db.execute('UPDATE tags SET color = $1 WHERE id = $2', [colorVal, req.params.id]);
     }
-    res.json(db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id));
+    const updatedTag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(tag.workspace_id, 'tag', 'update', req.params.id, updatedTag);
+    res.json(updatedTag);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.delete('/api/tags/:id', writeLimiter, (req, res) => {
+app.delete('/api/tags/:id', writeLimiter, async (req, res) => {
   try {
-    const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id);
+    const tag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [req.params.id]);
     if (!tag) return res.status(404).json({ error: 'Tag not found' });
-    assertWorkspaceAccess(req.user.id, tag.workspace_id);
-    db.prepare('DELETE FROM tags WHERE id = ?').run(req.params.id);
+    await assertWorkspaceAccess(req.user.id, tag.workspace_id);
+    await db.execute('DELETE FROM tags WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(tag.workspace_id, 'tag', 'delete', req.params.id, { id: req.params.id });
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1973,34 +2489,35 @@ app.delete('/api/tags/:id', writeLimiter, (req, res) => {
   }
 });
 
-app.get('/api/tasks/:id/tags', (req, res) => {
+app.get('/api/tasks/:id/tags', async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
-    res.json(db.prepare('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = ?').all(req.params.id));
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    res.json(await db.queryAll('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = $1', [req.params.id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.put('/api/tasks/:id/tags', writeLimiter, (req, res) => {
+app.put('/api/tasks/:id/tags', writeLimiter, async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
     const { tagIds } = req.body || {};
     if (!Array.isArray(tagIds)) return res.status(400).json({ error: 'tagIds array required' });
-    const setTags = db.transaction(() => {
-      db.prepare('DELETE FROM task_tags WHERE task_id = ?').run(req.params.id);
+    await db.transaction(async (client) => {
+      await client.execute('DELETE FROM task_tags WHERE task_id = $1', [req.params.id]);
       for (const tagId of tagIds) {
-        const tag = db.prepare('SELECT id FROM tags WHERE id = ? AND workspace_id = ?').get(tagId, task.workspace_id);
-        if (tag) db.prepare('INSERT OR IGNORE INTO task_tags (task_id, tag_id, workspace_id) VALUES (?, ?, ?)').run(req.params.id, tagId, task.workspace_id);
+        const tag = await client.queryOne('SELECT id FROM tags WHERE id = $1 AND workspace_id = $2', [tagId, task.workspace_id]);
+        if (tag) await client.execute('INSERT INTO task_tags (task_id, tag_id, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [req.params.id, tagId, task.workspace_id]);
       }
     });
-    setTags();
-    res.json(db.prepare('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = ?').all(req.params.id));
+    const updatedTags = await db.queryAll('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = $1', [req.params.id]);
+    broadcastEntityChange(task.workspace_id, 'task', 'update', req.params.id, { id: req.params.id, tags: updatedTags });
+    res.json(updatedTags);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
@@ -2009,15 +2526,15 @@ app.put('/api/tasks/:id/tags', writeLimiter, (req, res) => {
 
 // ── Time Entries ──────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/time-entries', (req, res) => {
+app.get('/api/tasks/:id/time-entries', async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
-    const rows = db.prepare(`
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    const rows = await db.queryAll(`
       SELECT te.*, u.name as user_name FROM time_entries te
       LEFT JOIN users u ON u.id = te.user_id
-      WHERE te.task_id = ? ORDER BY te.started_at DESC`).all(req.params.id);
+      WHERE te.task_id = $1 ORDER BY te.started_at DESC`, [req.params.id]);
     const total = rows.reduce((s, r) => s + (r.duration_minutes || 0), 0);
     res.json({ entries: rows, total_minutes: total });
   } catch (err) {
@@ -2026,11 +2543,11 @@ app.get('/api/tasks/:id/time-entries', (req, res) => {
   }
 });
 
-app.post('/api/tasks/:id/time-entries', writeLimiter, (req, res) => {
+app.post('/api/tasks/:id/time-entries', writeLimiter, async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
     const { started_at, ended_at, duration_minutes, note } = req.body || {};
     if (!started_at) return res.status(400).json({ error: 'started_at is required' });
     let durMins = null;
@@ -2043,21 +2560,21 @@ app.post('/api/tasks/:id/time-entries', writeLimiter, (req, res) => {
     }
     if (durMins !== null && durMins < 0) return res.status(400).json({ error: 'duration_minutes cannot be negative' });
     const id = uuidv4();
-    db.prepare('INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_minutes, note, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, req.params.id, req.user.id, started_at, ended_at || null, durMins, note || '', task.workspace_id);
-    res.json(db.prepare('SELECT te.*, u.name as user_name FROM time_entries te LEFT JOIN users u ON u.id = te.user_id WHERE te.id = ?').get(id));
+    await db.execute('INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_minutes, note, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [id, req.params.id, req.user.id, started_at, ended_at || null, durMins, note || '', task.workspace_id]);
+    res.json(await db.queryOne('SELECT te.*, u.name as user_name FROM time_entries te LEFT JOIN users u ON u.id = te.user_id WHERE te.id = $1', [id]));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.delete('/api/time-entries/:id', writeLimiter, (req, res) => {
+app.delete('/api/time-entries/:id', writeLimiter, async (req, res) => {
   try {
-    const entry = db.prepare('SELECT * FROM time_entries WHERE id = ?').get(req.params.id);
+    const entry = await db.queryOne('SELECT * FROM time_entries WHERE id = $1', [req.params.id]);
     if (!entry) return res.status(404).json({ error: 'Time entry not found' });
-    assertWorkspaceAccess(req.user.id, entry.workspace_id);
-    db.prepare('DELETE FROM time_entries WHERE id = ?').run(req.params.id);
+    await assertWorkspaceAccess(req.user.id, entry.workspace_id);
+    await db.execute('DELETE FROM time_entries WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2067,12 +2584,12 @@ app.delete('/api/time-entries/:id', writeLimiter, (req, res) => {
 
 // ── Subtasks ──────────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/subtasks', (req, res) => {
+app.get('/api/tasks/:id/subtasks', async (req, res) => {
   try {
-    const task = db.prepare('SELECT id, workspace_id FROM tasks WHERE id = ?').get(req.params.id);
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
-    assertWorkspaceAccess(req.user.id, task.workspace_id);
-    res.json(db.prepare('SELECT * FROM tasks WHERE parent_task_id = ? ORDER BY sort_order, task_number').all(req.params.id).map(parseTaskRow));
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    res.json((await db.queryAll('SELECT * FROM tasks WHERE parent_task_id = $1 ORDER BY sort_order, task_number', [req.params.id])).map(parseTaskRow));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
@@ -2081,19 +2598,20 @@ app.get('/api/tasks/:id/subtasks', (req, res) => {
 
 // ── Activity Log ──────────────────────────────────────────────────────────
 
-app.get('/api/activity', (req, res) => {
+app.get('/api/activity', async (req, res) => {
   try {
     const { workspace_id, entity_id, limit = '50', offset = '0' } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     const lim = Math.min(parseInt(limit, 10) || 50, 200);
     const off = parseInt(offset, 10) || 0;
-    let query = 'SELECT * FROM activity_log WHERE workspace_id = ?';
+    let paramIdx = 1;
+    let query = `SELECT * FROM activity_log WHERE workspace_id = $${paramIdx++}`;
     const params = [workspace_id];
-    if (entity_id) { query += ' AND entity_id = ?'; params.push(entity_id); }
-    query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+    if (entity_id) { query += ` AND entity_id = $${paramIdx++}`; params.push(entity_id); }
+    query += ` ORDER BY created_at DESC LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
     params.push(lim, off);
-    const rows = db.prepare(query).all(...params);
+    const rows = await db.queryAll(query, params);
     res.json({ rows, limit: lim, offset: off });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2103,20 +2621,18 @@ app.get('/api/activity', (req, res) => {
 
 // ── Import / Export ───────────────────────────────────────────────────────
 
-app.get('/api/export/tasks', (req, res) => {
+app.get('/api/export/tasks', async (req, res) => {
   try {
     const { workspace_id, format = 'json' } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
-    const tasks = db.prepare('SELECT * FROM tasks WHERE workspace_id = ? ORDER BY sort_order, task_number').all(workspace_id).map(parseTaskRow);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const tasks = (await db.queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number', [workspace_id])).map(parseTaskRow);
     if (format === 'csv') {
       const cols = ['task_number','title','priority','status','work_for','assignees','estimate_deadline','end_date','start_date','time_to_do','notes','result','description','external_links','created_at','updated_at'];
       const lines = [cols.join(',')];
       for (const t of tasks) {
         lines.push(cols.map(c => {
           const raw = String(t[c] || '');
-          // Escape double-quotes, then strip newlines/carriage-returns so a single
-          // CSV cell can never span multiple lines (RFC 4180 compliant escaping)
           const escaped = raw.replace(/"/g, '""').replace(/[\r\n]+/g, ' ');
           return `"${escaped}"`;
         }).join(','));
@@ -2133,38 +2649,36 @@ app.get('/api/export/tasks', (req, res) => {
   }
 });
 
-app.post('/api/import/tasks', writeLimiter, (req, res) => {
+app.post('/api/import/tasks', writeLimiter, async (req, res) => {
   try {
     const { workspace_id, tasks: importTasks } = req.body || {};
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
-    assertWorkspaceAccess(req.user.id, workspace_id);
+    await assertWorkspaceAccess(req.user.id, workspace_id);
     if (!Array.isArray(importTasks) || importTasks.length === 0) {
       return res.status(400).json({ error: 'tasks array is required and must not be empty' });
     }
     if (importTasks.length > 1000) return res.status(400).json({ error: 'Max 1000 tasks per import' });
 
     const created = [];
-    const insertMany = db.transaction(() => {
-      // Compute starting counters once outside the loop to avoid N+1 MAX queries
-      let nextNum = (db.prepare('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = ?').get(workspace_id).m || 0) + 1;
-      let nextOrd = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) as m FROM tasks WHERE workspace_id = ?').get(workspace_id).m || 0) + 1;
+    await db.transaction(async (client) => {
+      let nextNum = ((await client.queryOne('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
+      let nextOrd = ((await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
+
       for (const t of importTasks) {
         if (!t.title || !String(t.title).trim()) continue;
         const id = uuidv4();
         const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
         const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
-        db.prepare(`INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, '', '', '[]', ?)`).run(
-          id, nextNum++, String(t.title).trim(), priority, status,
+        await client.execute(`INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, '{}', $17, '', '', '[]', $18)`,
+          [id, nextNum++, String(t.title).trim(), priority, status,
           t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
           t.estimate_deadline || '', t.end_date || '', t.description || '',
           t.external_links || '', t.result || '', t.category_id || null,
-          nextOrd++, t.start_date || vietnamDateStr(), workspace_id
-        );
+          nextOrd++, t.start_date || vietnamDateStr(), workspace_id]);
         created.push(id);
       }
     });
-    insertMany();
     res.json({ success: true, imported: created.length, ids: created });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2174,10 +2688,10 @@ app.post('/api/import/tasks', writeLimiter, (req, res) => {
 
 // ── User Timezone & Email Settings ────────────────────────────────────────
 
-app.get('/api/auth/profile/settings', (req, res) => {
+app.get('/api/auth/profile/settings', async (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.json({ timezone: 'Asia/Ho_Chi_Minh', email_notify: '' });
-    const user = db.prepare('SELECT timezone, email_notify FROM users WHERE id = ?').get(req.user.id);
+    const user = await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json(user);
   } catch (err) {
@@ -2185,24 +2699,25 @@ app.get('/api/auth/profile/settings', (req, res) => {
   }
 });
 
-app.put('/api/auth/profile/settings', writeLimiter, (req, res) => {
+app.put('/api/auth/profile/settings', writeLimiter, async (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(403).json({ error: 'Not available for API token users' });
     const { timezone, email_notify } = req.body || {};
     const allowed = ['Africa/Abidjan','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Sao_Paulo','Europe/London','Europe/Paris','Europe/Berlin','Europe/Moscow','Asia/Dubai','Asia/Kolkata','Asia/Dhaka','Asia/Bangkok','Asia/Ho_Chi_Minh','Asia/Shanghai','Asia/Tokyo','Asia/Seoul','Australia/Sydney','Pacific/Auckland'];
     const updates = [];
     const params = [];
+    let paramIdx = 1;
     if (timezone !== undefined) {
       if (!allowed.includes(timezone)) return res.status(400).json({ error: 'Invalid timezone' });
-      updates.push('timezone = ?'); params.push(timezone);
+      updates.push(`timezone = $${paramIdx++}`); params.push(timezone);
     }
     if (email_notify !== undefined) {
-      updates.push('email_notify = ?'); params.push(String(email_notify).slice(0, 200));
+      updates.push(`email_notify = $${paramIdx++}`); params.push(String(email_notify).slice(0, 200));
     }
     if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
     params.push(req.user.id);
-    db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    res.json(db.prepare('SELECT timezone, email_notify FROM users WHERE id = ?').get(req.user.id));
+    await db.execute(`UPDATE users SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+    res.json(await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]));
   } catch (err) {
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -2210,7 +2725,7 @@ app.put('/api/auth/profile/settings', writeLimiter, (req, res) => {
 
 // ── Send email notification via SMTP ─────────────────────────────────────
 
-app.post('/api/notifications/test-email', writeLimiter, (req, res) => {
+app.post('/api/notifications/test-email', writeLimiter, async (req, res) => {
   try {
     const smtpHost = process.env.SMTP_HOST;
     const smtpUser = process.env.SMTP_USER;
@@ -2218,7 +2733,7 @@ app.post('/api/notifications/test-email', writeLimiter, (req, res) => {
     if (!smtpHost || !smtpUser || !smtpPass) {
       return res.status(503).json({ error: 'SMTP not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS env vars.' });
     }
-    const user = db.prepare('SELECT email, email_notify FROM users WHERE id = ?').get(req.user.id);
+    const user = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.user.id]);
     const toEmail = user?.email_notify || user?.email;
     if (!toEmail) return res.status(400).json({ error: 'No email address configured for this user' });
 
@@ -2241,17 +2756,6 @@ app.post('/api/notifications/test-email', writeLimiter, (req, res) => {
   }
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Patch task create/update to emit activity log entries
-// ────────────────────────────────────────────────────────────────────────────
-// Re-wrap POST /api/tasks and PUT /api/tasks/:id to log activity events.
-// (These patches run in the existing handlers via express middleware chain;
-//  instead we handle it inline by overriding the original route handlers above
-//  and adding logActivity calls inline in those handlers.)
-//
-// The logActivity calls are added directly into the POST /api/tasks and
-// PUT /api/tasks/:id handlers below as lightweight non-breaking additions.
-
 app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
 });
@@ -2261,8 +2765,18 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
-startReminderScheduler();
+async function main() {
+  await db.initSchema();
+  startReminderScheduler();
+  const http = require('http');
+  const server = http.createServer(app);
+  attachWebSocket(server);
+  server.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+main().catch((err) => {
+  console.error('[FATAL] Failed to start server:', err);
+  process.exit(1);
 });

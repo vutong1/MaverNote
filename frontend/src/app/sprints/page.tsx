@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useEntityChangeListener } from '@/lib/use-entity-change';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -182,6 +183,11 @@ function SprintsInner() {
   }, [workspaceId]);
 
   useEffect(() => { loadSprints(); }, [loadSprints]);
+
+  useEntityChangeListener((msg) => {
+    if (msg.entity_type === 'sprint') loadSprints();
+    if (msg.entity_type === 'task') loadSprintTasks();
+  });
 
   // ── Load tasks for selected sprint ─────────────────────────────────────
   const loadSprintTasks = useCallback(async () => {

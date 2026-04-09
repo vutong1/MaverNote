@@ -17,12 +17,14 @@ import DocumentView from '@/components/DocumentView';
 import FolderView from '@/components/FolderView';
 import TaskDetailModal from '@/components/TaskDetailModal';
 import ShareModal from '@/components/ShareModal';
+import CategoryMembersModal from '@/components/CategoryMembersModal';
 import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
 import GanttView from '@/components/GanttView';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortConfig, ViewMode } from '@/types';
 import {
   NATIVE_TASK_FIELDS,
@@ -99,6 +101,7 @@ function HomeInner() {
   const [taskDetailId, setTaskDetailId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [manageMembersCategoryId, setManageMembersCategoryId] = useState<string | null>(null);
   const [undoInFlight, setUndoInFlight] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const undoStack = useRef<Array<{ label: string; undo: () => Promise<void> }>>([])
@@ -213,6 +216,10 @@ function HomeInner() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEntityChangeListener((msg) => {
+    if (msg.entity_type === 'task' || msg.entity_type === 'category') loadData();
+  });
 
   useEffect(() => {
     if (viewMode === 'today' && groupBy) setGroupBy(null);
@@ -702,6 +709,7 @@ function HomeInner() {
           onDeleteCategory={handleDeleteCategory}
           onDuplicateCategory={handleDuplicateCategory}
           onMoveCategory={handleCategoryTreeDrop}
+          onManageMembers={(catId) => setManageMembersCategoryId(catId)}
         />
       </div>
 
@@ -897,6 +905,7 @@ function HomeInner() {
         categories={categories}
         defaultCategoryId={selectedCategory}
         projectNames={projectNames}
+        workspaceId={workspaceId}
       />
 
       {taskDetailTask && (
@@ -912,6 +921,13 @@ function HomeInner() {
         onClose={() => setShowShare(false)}
         categoryId={selectedCategory}
         categoryName={selectedCatName}
+      />
+
+      <CategoryMembersModal
+        open={!!manageMembersCategoryId}
+        onClose={() => setManageMembersCategoryId(null)}
+        categoryId={manageMembersCategoryId || ''}
+        categoryName={categories.find(c => c.id === manageMembersCategoryId)?.name || ''}
       />
 
       <QuickCaptureBar

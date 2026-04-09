@@ -55,6 +55,8 @@ export const api = {
       }),
     removeMember: (id: string, userId: string) =>
       fetchJSON<{ success: boolean }>(`/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
+    assignableUsers: (id: string) =>
+      fetchJSON<import('@/types').AssignableUser[]>(`/workspaces/${id}/assignable-users`),
   },
 
   categories: {
@@ -65,6 +67,20 @@ export const api = {
       fetchJSON<import('@/types').Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) =>
       fetchJSON<{ success: boolean }>(`/categories/${id}`, { method: 'DELETE' }),
+    listMembers: (id: string) =>
+      fetchJSON<import('@/types').CategoryMember[]>(`/categories/${id}/members`),
+    inviteMember: (id: string, email: string, role: string = 'member') =>
+      fetchJSON<{ success: boolean; user_id: string; role: string }>(`/categories/${id}/members`, {
+        method: 'POST', body: JSON.stringify({ email, role }),
+      }),
+    updateMember: (id: string, userId: string, role: string) =>
+      fetchJSON<{ success: boolean }>(`/categories/${id}/members/${userId}`, {
+        method: 'PUT', body: JSON.stringify({ role }),
+      }),
+    removeMember: (id: string, userId: string) =>
+      fetchJSON<{ success: boolean }>(`/categories/${id}/members/${userId}`, { method: 'DELETE' }),
+    assignableUsers: (id: string) =>
+      fetchJSON<import('@/types').AssignableUser[]>(`/categories/${id}/assignable-users`),
   },
 
   tasks: {
@@ -102,6 +118,16 @@ export const api = {
       fetchJSON<import('@/types').Doc>(`/docs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) =>
       fetchJSON<{ success: boolean }>(`/docs/${id}`, { method: 'DELETE' }),
+    listMembers: (id: string) =>
+      fetchJSON<import('@/types').DocMember[]>(`/docs/${id}/members`),
+    inviteMember: (id: string, email: string, role: 'editor' | 'viewer') =>
+      fetchJSON<import('@/types').DocMember>(`/docs/${id}/members`, { method: 'POST', body: JSON.stringify({ email, role }) }),
+    updateMember: (id: string, userId: string, role: 'editor' | 'viewer') =>
+      fetchJSON<import('@/types').DocMember>(`/docs/${id}/members/${userId}`, { method: 'PUT', body: JSON.stringify({ role }) }),
+    removeMember: (id: string, userId: string) =>
+      fetchJSON<{ success: boolean }>(`/docs/${id}/members/${userId}`, { method: 'DELETE' }),
+    assignableUsers: (id: string) =>
+      fetchJSON<import('@/types').AssignableUser[]>(`/docs/${id}/assignable-users`),
   },
 
   shares: {
@@ -281,6 +307,7 @@ export const api = {
     me: () => fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number | null }>('/auth/me'),
     refresh: () => fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/refresh', { method: 'POST', body: '{}' }),
     logout: () => fetchJSON<{ success: boolean }>('/auth/logout', { method: 'POST', body: '{}' }),
+    wsTicket: () => fetchJSON<{ ticket: string }>('/auth/ws-ticket'),
     updateProfile: (data: { name?: string; password?: string }) =>
       fetchJSON<{ user: import('@/types').User }>('/auth/profile', {
         method: 'PUT', body: JSON.stringify(data),
@@ -342,6 +369,21 @@ export const api = {
       }),
     delete: (commentId: string) =>
       fetchJSON<{ success: boolean }>(`/comments/${commentId}`, { method: 'DELETE' }),
+  },
+
+  docComments: {
+    list: (docId: string) =>
+      fetchJSON<import('@/types').DocComment[]>(`/docs/${docId}/comments`),
+    create: (docId: string, data: { content: string; content_html?: string; parent_comment_id?: string }) =>
+      fetchJSON<import('@/types').DocComment>(`/docs/${docId}/comments`, {
+        method: 'POST', body: JSON.stringify(data),
+      }),
+    update: (commentId: string, data: { content: string; content_html?: string }) =>
+      fetchJSON<import('@/types').DocComment>(`/doc-comments/${commentId}`, {
+        method: 'PUT', body: JSON.stringify(data),
+      }),
+    delete: (commentId: string) =>
+      fetchJSON<{ success: boolean }>(`/doc-comments/${commentId}`, { method: 'DELETE' }),
   },
 
   tags: {

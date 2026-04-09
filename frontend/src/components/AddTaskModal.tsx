@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Task, Category } from '@/types';
-import { X } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Task, Category, AssignableUser } from '@/types';
+import { api } from '@/lib/api';
+import { X, ChevronDown, Check } from 'lucide-react';
 
 interface AddTaskModalProps {
   open: boolean;
@@ -11,6 +12,7 @@ interface AddTaskModalProps {
   categories: Category[];
   defaultCategoryId?: string | null;
   projectNames: string[];
+  workspaceId?: string;
 }
 
 const EMPTY_FORM = {
@@ -75,8 +77,13 @@ function AppleTextarea({ className = '', ...props }: React.TextareaHTMLAttribute
   );
 }
 
-export default function AddTaskModal({ open, onClose, onSubmit, categories, defaultCategoryId, projectNames }: AddTaskModalProps) {
+export default function AddTaskModal({ open, onClose, onSubmit, categories, defaultCategoryId, projectNames, workspaceId }: AddTaskModalProps) {
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -84,21 +91,59 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
       ...EMPTY_FORM,
       category_id: defaultCategoryId || '',
     });
+    setSelectedUserIds([]);
+    setUserSearch('');
   }, [open, defaultCategoryId]);
+
+  // Fetch assignable users when a category is selected or modal opens
+  const fetchAssignableUsers = useCallback(async () => {
+    if (!open) return;
+    try {
+      if (formData.category_id) {
+        const users = await api.categories.assignableUsers(formData.category_id);
+        setAssignableUsers(users);
+      } else if (workspaceId) {
+        const users = await api.workspaces.assignableUsers(workspaceId);
+        setAssignableUsers(users);
+      }
+    } catch { setAssignableUsers([]); }
+  }, [open, formData.category_id, workspaceId]);
+
+  useEffect(() => { fetchAssignableUsers(); }, [fetchAssignableUsers]);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!showUserDropdown) return;
+    const handler = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowUserDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showUserDropdown]);
 
   if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.title.trim()) return;
+    // Build assignees text from selected user names for backward compat
+    const selectedNames = selectedUserIds
+      .map(uid => assignableUsers.find(u => u.id === uid)?.name || '')
+      .filter(Boolean)
+      .join(', ');
     onSubmit({
       ...formData,
       category_id: formData.category_id || null,
+      assignees: selectedNames || formData.assignees,
+      assigned_user_ids: selectedUserIds.length > 0 ? selectedUserIds : undefined,
     });
     setFormData({
       ...EMPTY_FORM,
       category_id: defaultCategoryId || '',
     });
+    setSelectedUserIds([]);
   };
 
   const projects = categories.filter((c) => c.type === 'project' || c.type === 'folder' || c.type === 'document');
@@ -185,12 +230,91 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
 
           <div>
             <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Assignees</label>
-            <AppleInput
-              type="text"
-              value={formData.assignees}
-              onChange={(e) => setFormData({ ...formData, assignees: e.target.value })}
-              placeholder="e.g. An, Bình (comma-separated)"
-            />
+            {assignableUsers.length > 0 ? (
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowUserDropdown(!showUserDropdown)}
+                  className="w-full px-3.5 py-2.5 text-[13px] rounded-xl flex items-center justify-between gap-2 transition-all text-left"
+                  style={{ background: 'var(--input-bg)', border: '1px solid var(--input-border)', color: 'var(--text-primary)' }}
+                >
+                  <span className="truncate">
+                    {selectedUserIds.length === 0
+                      ? 'Select assignees...'
+                      : selectedUserIds.map(uid => assignableUsers.find(u => u.id === uid)?.name || uid).join(', ')}
+                  </span>
+                  <ChevronDown size={14} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+                </button>
+                {selectedUserIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {selectedUserIds.map(uid => {
+                      const u = assignableUsers.find(x => x.id === uid);
+                      return (
+                        <span key={uid} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium" style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                          {u?.name || u?.email || uid}
+                          <button type="button" onClick={() => setSelectedUserIds(prev => prev.filter(x => x !== uid))} className="hover:opacity-70">
+                            <X size={10} />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {showUserDropdown && (
+                  <div className="absolute z-50 mt-1 w-full rounded-xl shadow-lg border max-h-52 overflow-y-auto" style={{ background: 'var(--card-bg-solid)', borderColor: 'var(--border-color)' }}>
+                    <div className="p-2 border-b" style={{ borderColor: 'var(--border-color)' }}>
+                      <input
+                        type="text"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Search users..."
+                        className="w-full px-2.5 py-1.5 text-[12px] rounded-lg outline-none"
+                        style={{ background: 'var(--input-bg)', color: 'var(--text-primary)' }}
+                        autoFocus
+                      />
+                    </div>
+                    {assignableUsers
+                      .filter(u => {
+                        if (!userSearch) return true;
+                        const q = userSearch.toLowerCase();
+                        return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                      })
+                      .map(u => {
+                        const selected = selectedUserIds.includes(u.id);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] hover:bg-[var(--sidebar-hover)] transition-colors"
+                            onClick={() => {
+                              setSelectedUserIds(prev =>
+                                selected ? prev.filter(x => x !== u.id) : [...prev, u.id]
+                              );
+                            }}
+                          >
+                            <span className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0"
+                              style={{ background: 'var(--primary-bg)', color: 'var(--primary)' }}>
+                              {(u.name || u.email)[0]?.toUpperCase()}
+                            </span>
+                            <div className="flex-1 text-left min-w-0">
+                              <div className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>{u.name || 'Unnamed'}</div>
+                              <div className="truncate" style={{ color: 'var(--text-tertiary)', fontSize: '10px' }}>{u.email}</div>
+                            </div>
+                            {selected && <Check size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <AppleInput
+                type="text"
+                value={formData.assignees}
+                onChange={(e) => setFormData({ ...formData, assignees: e.target.value })}
+                placeholder="e.g. An, Bình (comma-separated)"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

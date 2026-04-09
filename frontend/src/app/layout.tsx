@@ -6,6 +6,7 @@ import { AuthProvider } from "@/lib/auth-context";
 import { WorkspaceProvider } from "@/lib/workspace-context";
 import NotificationBridge from "@/components/NotificationBridge";
 import RightDock from "@/components/RightDock";
+import { WsProvider } from "@/lib/ws-context";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -38,11 +39,13 @@ export default function RootLayout({
       <body className="h-full antialiased" style={{ fontFamily: "var(--font-inter), -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif" }}>
         <ThemeProvider>
           <AuthProvider>
-            <WorkspaceProvider>
-              <NotificationBridge />
-              <RightDock />
-              {children}
-            </WorkspaceProvider>
+            <WsProvider>
+              <WorkspaceProvider>
+                <NotificationBridge />
+                <RightDock />
+                {children}
+              </WorkspaceProvider>
+            </WsProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

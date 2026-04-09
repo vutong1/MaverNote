@@ -3,7 +3,9 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
-import { Doc, DocBreadcrumb } from '@/types';
+import { useCollabDoc } from '@/lib/use-collab-doc';
+import { useAuth } from '@/lib/auth-context';
+import { Doc, DocBreadcrumb, DocComment } from '@/types';
 
 const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
 import {
@@ -15,8 +17,13 @@ import {
   Trash2,
   CornerDownRight,
   Share2,
+  MessageSquare,
+  Send,
+  X,
+  Users,
 } from 'lucide-react';
 import DocShareModal from '@/components/DocShareModal';
+import DocMembersModal from '@/components/DocMembersModal';
 
 interface DocumentViewProps {
   categoryId: string;
@@ -103,6 +110,7 @@ function DocTreeItem({
 
 export default function DocumentView({ categoryId, categoryName }: DocumentViewProps) {
   const { currentWorkspace } = useWorkspace();
+  const { user } = useAuth();
   const workspaceId = currentWorkspace?.id ?? '';
   const [allDocs, setAllDocs] = useState<Doc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
@@ -114,9 +122,18 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   const [editTitle, setEditTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [showDocShare, setShowDocShare] = useState(false);
+  const [showDocMembers, setShowDocMembers] = useState(false);
+  // Comment panel state
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState<DocComment[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [commentSending, setCommentSending] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeDocIdRef = useRef<string | null>(null);
   activeDocIdRef.current = activeDocId;
+
+  const { ydoc, connected: collabConnected, presence } = useCollabDoc(editing ? activeDocId : null);
 
   const loadTree = useCallback(async () => {
     const docs = await api.docs.tree(workspaceId, categoryId);
@@ -135,9 +152,13 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       setBreadcrumbs([]);
       setChildren([]);
       setEditing(false);
+      setShowComments(false);
+      setShowDocShare(false);
+      setShowDocMembers(false);
+      setComments([]);
+      setCommentsLoaded(false);
       return;
     }
-
     let cancelled = false;
     (async () => {
       const [doc, crumbs, kids] = await Promise.all([
@@ -154,10 +175,41 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
     })();
     return () => {
       cancelled = true;
-      // Cancel any pending autosave for the previous doc
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     };
   }, [activeDocId]);
+
+  useEffect(() => {
+    if (!activeDocId || !showComments) return;
+    if (commentsLoaded) return;
+    api.docComments.list(activeDocId)
+      .then(data => { setComments(data); setCommentsLoaded(true); })
+      .catch(() => setCommentsLoaded(true));
+  }, [activeDocId, showComments, commentsLoaded]);
+
+  const handleSendComment = async () => {
+    if (!activeDocId || !commentDraft.trim() || commentSending) return;
+    setCommentSending(true);
+    try {
+      const c = await api.docComments.create(activeDocId, { content: commentDraft.trim() });
+      setComments(prev => [...prev, c]);
+      setCommentDraft('');
+    } finally {
+      setCommentSending(false);
+    }
+  };
+
+  const handleDeleteComment = async (id: string) => {
+    await api.docComments.delete(id).catch(() => {});
+    setComments(prev => prev.filter(c => c.id !== id));
+  };
+
+  const toggleComments = () => {
+    setShowComments(prev => {
+      if (!prev) setCommentsLoaded(false);
+      return !prev;
+    });
+  };
 
   const autoSave = useCallback(
     (content: string, title: string) => {
@@ -165,7 +217,6 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       const docIdAtCallTime = activeDocIdRef.current;
       saveTimer.current = setTimeout(async () => {
         if (!docIdAtCallTime) return;
-        // Discard if user already switched to a different doc
         if (docIdAtCallTime !== activeDocIdRef.current) return;
         setSaving(true);
         await api.docs.update(docIdAtCallTime, { content, title });
@@ -203,9 +254,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
     if (!confirm('Delete this document and all its children?')) return;
     await api.docs.delete(id);
     await loadTree();
-    if (activeDocId === id) {
-      setActiveDocId(null);
-    }
+    if (activeDocId === id) setActiveDocId(null);
   };
 
   const rootDocs = allDocs.filter((d) => d.parent_id === null);
@@ -216,6 +265,14 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
         <DocShareModal
           open={showDocShare}
           onClose={() => setShowDocShare(false)}
+          docId={activeDocId}
+          docTitle={activeDoc?.title ?? 'Untitled'}
+        />
+      )}
+      {activeDocId && (
+        <DocMembersModal
+          open={showDocMembers}
+          onClose={() => setShowDocMembers(false)}
           docId={activeDocId}
           docTitle={activeDoc?.title ?? 'Untitled'}
         />
@@ -258,129 +315,231 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
         </div>
       </div>
 
-      {/* Doc content area */}
+      {/* Doc content + optional comment panel */}
       <div className="flex-1 flex flex-col min-w-0 bg-[var(--background)]">
         {!activeDoc ? (
           <div className="flex-1 flex items-center justify-center text-[var(--text-tertiary)] text-sm">
             <div className="text-center space-y-2">
               <FileText size={40} className="mx-auto text-[var(--border-color)]" />
               <div>Select a document or create a new one</div>
-              <button
-                onClick={() => createDoc(null)}
-                className="text-blue-600 hover:underline text-xs"
-              >
+              <button onClick={() => createDoc(null)} className="text-blue-600 hover:underline text-xs">
                 + New Document
               </button>
             </div>
           </div>
         ) : (
-          <>
-            {/* Breadcrumbs + controls */}
-            <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border-color)] bg-[var(--background)]">
-              <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)] min-w-0">
-                {breadcrumbs.map((b, i) => (
-                  <span key={b.id} className="flex items-center gap-1 min-w-0">
-                    {i > 0 && <ChevronRight size={10} className="shrink-0 text-[var(--border-color)]" />}
-                    <button
-                      onClick={() => setActiveDocId(b.id)}
-                      className={`truncate hover:text-[var(--primary)] ${
-                        b.id === activeDocId ? 'font-semibold text-[var(--text-primary)]' : ''
-                      }`}
-                    >
-                      {b.title}
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {saving && <span className="text-[10px] text-[var(--text-tertiary)]">Saving…</span>}
-                <button
-                  onClick={() => setEditing(!editing)}
-                  className={`p-1.5 rounded hover:bg-[var(--sidebar-hover)] ${
-                    editing ? 'text-[var(--primary)] bg-[var(--primary-light)]' : 'text-[var(--text-tertiary)]'
-                  }`}
-                  title={editing ? 'Preview' : 'Edit'}
-                >
-                  {editing ? <Eye size={14} /> : <Pencil size={14} />}
-                </button>
-                <button
-                  onClick={() => setShowDocShare(true)}
-                  className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)]"
-                  title="Share document"
-                >
-                  <Share2 size={14} />
-                </button>
-                <button
-                  onClick={() => createDoc(activeDocId)}
-                  className="p-1.5 rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
-                  title="Create sub-document"
-                >
-                  <CornerDownRight size={14} />
-                </button>
-                <button
-                  onClick={() => activeDocId && deleteDoc(activeDocId)}
-                  className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--danger)]"
-                  title="Delete"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-
-            {/* Title */}
-            <div className="px-6 pt-5 bg-[var(--background)]">
-              {editing ? (
-                <input
-                  value={editTitle}
-                  onChange={(e) => handleTitleChange(e.target.value)}
-                  className="w-full text-2xl font-bold text-[var(--text-primary)] border-none outline-none bg-transparent placeholder-[var(--text-tertiary)]"
-                  placeholder="Untitled"
-                />
-              ) : (
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-                  {activeDoc.title || 'Untitled'}
-                </h1>
-              )}
-              <div className="text-[10px] text-[var(--text-tertiary)] mt-1">
-                Last updated: {new Date(activeDoc.updated_at).toLocaleString()}
-              </div>
-            </div>
-
-            {/* Content orientation fix for dark mode */}
-            <div className="flex-1 overflow-y-auto px-6 py-4 pb-28 bg-[var(--background)]">
-              <Suspense fallback={<div className="text-sm text-[var(--text-tertiary)]">Loading editor...</div>}>
-                <RichTextEditor
-                  content={editContent}
-                  onUpdate={handleContentChange}
-                  editable={editing}
-                />
-              </Suspense>
-
-              {/* Child documents */}
-              {children.length > 0 && (
-                <div className="mt-6 border-t border-[var(--border-color)] pt-4">
-                  <h3 className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wider mb-2">
-                    Sub-documents ({children.length})
-                  </h3>
-                  <div className="space-y-1">
-                    {children.map((child) => (
+          <div className="flex flex-1 min-h-0">
+            {/* Main doc column */}
+            <div className="flex flex-col flex-1 min-w-0">
+              {/* Breadcrumbs + controls */}
+              <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border-color)] bg-[var(--background)]">
+                <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)] min-w-0">
+                  {breadcrumbs.map((b, i) => (
+                    <span key={b.id} className="flex items-center gap-1 min-w-0">
+                      {i > 0 && <ChevronRight size={10} className="shrink-0 text-[var(--border-color)]" />}
                       <button
-                        key={child.id}
-                        onClick={() => setActiveDocId(child.id)}
-                        className="flex items-center gap-2 w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--primary-light)] rounded-lg transition-colors"
+                        onClick={() => setActiveDocId(b.id)}
+                        className={`truncate hover:text-[var(--primary)] ${b.id === activeDocId ? 'font-semibold text-[var(--text-primary)]' : ''}`}
                       >
-                        <FileText size={14} className="text-[var(--primary)] shrink-0" />
-                        <span className="truncate">{child.title}</span>
-                        <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">
-                          {new Date(child.updated_at).toLocaleDateString()}
-                        </span>
+                        {b.title}
                       </button>
-                    ))}
-                  </div>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {saving && <span className="text-[10px] text-[var(--text-tertiary)]">Saving&hellip;</span>}
+                  <button
+                    onClick={() => setEditing(!editing)}
+                    className={`p-1.5 rounded hover:bg-[var(--sidebar-hover)] ${editing ? 'text-[var(--primary)] bg-[var(--primary-light)]' : 'text-[var(--text-tertiary)]'}`}
+                    title={editing ? 'Preview' : 'Edit'}
+                  >
+                    {editing ? <Eye size={14} /> : <Pencil size={14} />}
+                  </button>
+                  <button
+                    onClick={toggleComments}
+                    className={`p-1.5 rounded hover:bg-[var(--sidebar-hover)] relative ${showComments ? 'text-[var(--primary)] bg-[var(--primary-light)]' : 'text-[var(--text-tertiary)]'}`}
+                    title="Comments"
+                  >
+                    <MessageSquare size={14} />
+                    {comments.length > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[var(--primary)] text-white text-[8px] flex items-center justify-center font-bold">
+                        {comments.length > 9 ? '9+' : comments.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    onClick={() => setShowDocShare(true)}
+                    className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)]"
+                    title="Share document"
+                  >
+                    <Share2 size={14} />
+                  </button>
+                  <button
+                    onClick={() => setShowDocMembers(true)}
+                    className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--primary)]"
+                    title="Manage document members"
+                  >
+                    <Users size={14} />
+                  </button>
+                  <button
+                    onClick={() => createDoc(activeDocId)}
+                    className="p-1.5 rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
+                    title="Create sub-document"
+                  >
+                    <CornerDownRight size={14} />
+                  </button>
+                  <button
+                    onClick={() => activeDocId && deleteDoc(activeDocId)}
+                    className="p-1.5 rounded hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] hover:text-[var(--danger)]"
+                    title="Delete"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Title */}
+              <div className="px-6 pt-5 bg-[var(--background)]">
+                {editing ? (
+                  <input
+                    value={editTitle}
+                    onChange={(e) => handleTitleChange(e.target.value)}
+                    className="w-full text-2xl font-bold text-[var(--text-primary)] border-none outline-none bg-transparent placeholder-[var(--text-tertiary)]"
+                    placeholder="Untitled"
+                  />
+                ) : (
+                  <h1 className="text-2xl font-bold text-[var(--text-primary)]">{activeDoc.title || 'Untitled'}</h1>
+                )}
+                <div className="text-[10px] text-[var(--text-tertiary)] mt-1">
+                  Last updated: {new Date(activeDoc.updated_at).toLocaleString()}
+                </div>
+              </div>
+
+              {/* Presence indicator */}
+              {editing && presence.length > 0 && (
+                <div className="flex items-center gap-1 px-6 py-1 bg-[var(--primary-light)] text-xs text-[var(--text-secondary)]">
+                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                  {presence.length} user{presence.length !== 1 ? 's' : ''} editing:
+                  {presence.slice(0, 5).map((u) => (
+                    <span key={u.user_id} className="ml-1 font-medium">{u.name || u.email}</span>
+                  ))}
+                  {presence.length > 5 && <span className="ml-1">+{presence.length - 5} more</span>}
                 </div>
               )}
+
+              {/* Content */}
+              <div className="flex-1 overflow-y-auto px-6 py-4 pb-28 bg-[var(--background)]">
+                <Suspense fallback={<div className="text-sm text-[var(--text-tertiary)]">Loading editor...</div>}>
+                  <RichTextEditor
+                    content={editContent}
+                    onUpdate={handleContentChange}
+                    editable={editing}
+                    ydoc={editing ? ydoc : undefined}
+                    userName={user?.name || user?.email || 'Anonymous'}
+                  />
+                </Suspense>
+
+                {children.length > 0 && (
+                  <div className="mt-6 border-t border-[var(--border-color)] pt-4">
+                    <h3 className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wider mb-2">
+                      Sub-documents ({children.length})
+                    </h3>
+                    <div className="space-y-1">
+                      {children.map((child) => (
+                        <button
+                          key={child.id}
+                          onClick={() => setActiveDocId(child.id)}
+                          className="flex items-center gap-2 w-full px-3 py-2 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--primary-light)] rounded-lg transition-colors"
+                        >
+                          <FileText size={14} className="text-[var(--primary)] shrink-0" />
+                          <span className="truncate">{child.title}</span>
+                          <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">
+                            {new Date(child.updated_at).toLocaleDateString()}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </>
+
+            {/* Comment panel */}
+            {showComments && (
+              <div className="w-[300px] min-w-[300px] border-l border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border-color)]">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Comments {commentsLoaded && `(${comments.length})`}
+                  </span>
+                  <button
+                    onClick={() => setShowComments(false)}
+                    className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                  {!commentsLoaded && (
+                    <div className="text-[12px] text-center py-6 text-[var(--text-tertiary)]">Loading&hellip;</div>
+                  )}
+                  {commentsLoaded && comments.length === 0 && (
+                    <div className="text-[12px] text-center py-8 text-[var(--text-tertiary)]">No comments yet. Be the first!</div>
+                  )}
+                  {comments.map(c => (
+                    <div
+                      key={c.id}
+                      className="group rounded-xl p-3"
+                      style={{ background: 'var(--background)', border: '1px solid var(--border-color)' }}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {c.user_name || c.user_email || 'User'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                            {new Date(c.created_at).toLocaleString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(c.id)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-[12px] leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--text-secondary)' }}>
+                        {c.content}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-3 border-t border-[var(--border-color)] space-y-2">
+                  <textarea
+                    value={commentDraft}
+                    onChange={e => setCommentDraft(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSendComment(); }}
+                    placeholder="Write a comment… (Ctrl+Enter)"
+                    rows={3}
+                    className="w-full p-2.5 text-[12px] rounded-xl resize-none focus:outline-none focus:ring-1"
+                    style={{ background: 'var(--input-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendComment}
+                    disabled={commentSending || !commentDraft.trim()}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl btn-apple-primary text-[12px] disabled:opacity-50"
+                  >
+                    <Send size={12} />
+                    {commentSending ? 'Sending\u2026' : 'Send'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

@@ -12,12 +12,15 @@ import Image from '@tiptap/extension-image';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
+import Collaboration from '@tiptap/extension-collaboration';
+import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
+import type { Doc as YDoc } from 'yjs';
 
 function stripWrappingTags(html: string): string {
   return html.replace(/<\/?(?:p|div|span)(?:\s[^>]*)?>/gi, '').trim();
@@ -76,6 +79,11 @@ interface RichTextEditorProps {
   content: string;
   onUpdate: (html: string) => void;
   editable?: boolean;
+  /** When provided, enables Yjs CRDT collaborative editing */
+  ydoc?: YDoc | null;
+  /** User info for collaboration cursors */
+  userName?: string;
+  userColor?: string;
 }
 
 const FONT_FAMILIES = [
@@ -133,7 +141,7 @@ function ToolbarSep() {
   return <div className="w-px h-5 bg-gray-200 mx-0.5" />;
 }
 
-export default function RichTextEditor({ content, onUpdate, editable = true }: RichTextEditorProps) {
+export default function RichTextEditor({ content, onUpdate, editable = true, ydoc, userName, userColor }: RichTextEditorProps) {
   const [showFontFamily, setShowFontFamily] = useState(false);
   const [showFontSize, setShowFontSize] = useState(false);
   const [showTextColor, setShowTextColor] = useState(false);
@@ -143,12 +151,13 @@ export default function RichTextEditor({ content, onUpdate, editable = true }: R
 
   const htmlContent = useMemo(() => ensureHtml(content), [content]);
 
-  const editor = useEditor({
-    extensions: [
+  // Build extension list — add collaboration when ydoc is present
+  const extensions = useMemo(() => {
+    const base = [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
-        // These are added manually below to allow custom config
-        // 'link' is not in StarterKit by default, but 'underline' might be in some versions
+        // When collaborating, Yjs handles undo/redo history
+        ...(ydoc ? { history: false } : {}),
       }),
       Underline,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
@@ -166,8 +175,22 @@ export default function RichTextEditor({ content, onUpdate, editable = true }: R
       TableRow,
       TableCell,
       TableHeader,
-    ],
-    content: htmlContent,
+    ];
+    if (ydoc) {
+      base.push(
+        Collaboration.configure({ document: ydoc }) as unknown as typeof base[number],
+        CollaborationCursor.configure({
+          provider: null, // We manage awareness via our own WS layer
+          user: { name: userName || 'Anonymous', color: userColor || '#3b82f6' },
+        }) as unknown as typeof base[number],
+      );
+    }
+    return base;
+  }, [ydoc, userName, userColor]);
+
+  const editor = useEditor({
+    extensions,
+    content: ydoc ? undefined : htmlContent, // Yjs manages content when collaborative
     editable,
     immediatelyRender: false,
     onUpdate: ({ editor: ed }) => {
@@ -186,12 +209,12 @@ export default function RichTextEditor({ content, onUpdate, editable = true }: R
   }, [editor, editable]);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || ydoc) return; // Yjs manages content in collaborative mode
     const html = ensureHtml(content);
     if (editor.getHTML() !== html) {
       editor.commands.setContent(html, { emitUpdate: false });
     }
-  }, [content, editor]);
+  }, [content, editor, ydoc]);
 
   const addLink = useCallback(() => {
     if (!editor) return;
