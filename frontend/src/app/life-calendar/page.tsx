@@ -232,9 +232,12 @@ export default function LifeCalendarPage() {
 
   const isMobile = windowSize.w < 640;
 
+  // Year view is always overview — no detail/zoom-in mode
+  const effectiveZoomMode = calView === 'year' ? 'overview' : zoomMode;
+
   // Responsive label widths: hide or shrink labels on mobile overview
   const labelW = useMemo(() => {
-    if (zoomMode === 'overview' && isMobile) {
+    if (effectiveZoomMode === 'overview' && isMobile) {
       if (calView === 'week') return 0;  // hide labels on mobile week overview
       if (calView === 'month') return 20;
       return 36;
@@ -242,11 +245,11 @@ export default function LifeCalendarPage() {
     if (calView === 'week') return 34;
     if (calView === 'month') return 42;
     return 64;
-  }, [zoomMode, isMobile, calView]);
+  }, [effectiveZoomMode, isMobile, calView]);
 
   // Dynamic cell size: overview = fits entire viewport, detail = fixed 11/22/32px
   const { cellSize, gapPx } = useMemo(() => {
-    if (zoomMode === 'detail') {
+    if (effectiveZoomMode === 'detail') {
       if (calView === 'week') return { cellSize: 11, gapPx: 2 };
       if (calView === 'month') return { cellSize: 22, gapPx: 3 };
       return { cellSize: 32, gapPx: 6 };
@@ -262,10 +265,12 @@ export default function LifeCalendarPage() {
     if (calView === 'week') { rows = lifeExpectancy; cols = WEEKS_PER_YEAR; gap = 1; }
     else if (calView === 'month') { rows = lifeExpectancy; cols = 12; gap = 1; }
     else { rows = Math.ceil(lifeExpectancy / 10); cols = 10; gap = isMobile ? 2 : 4; }
-    const ch = (availH - (rows - 1) * gap) / rows;
+    // Year view always shows a "+0..+9" column header row — deduct its height
+    const yearHeaderH = calView === 'year' ? (isMobile ? 14 : 18) : 0;
+    const ch = (availH - yearHeaderH - (rows - 1) * gap) / rows;
     const cw = (availW - (cols - 1) * gap) / cols;
     return { cellSize: Math.max(2, Math.floor(Math.min(ch, cw))), gapPx: gap };
-  }, [zoomMode, calView, lifeExpectancy, windowSize, isMobile, labelW]);
+  }, [effectiveZoomMode, calView, lifeExpectancy, windowSize, isMobile, labelW]);
 
   const saveSettings = useCallback(() => {
     localStorage.setItem('life_calendar_birth_year', String(birthYear));
@@ -360,6 +365,8 @@ export default function LifeCalendarPage() {
           <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(totalWeeks - weeksLived).toLocaleString()}</span> remaining</span>
           <span><span className="font-semibold" style={{ color: 'var(--primary)' }}>{yearsLived}</span> years old</span>
         </div>
+        {/* Zoom toggle — hidden for year view (always overview) */}
+        {calView !== 'year' && (
         <button
           type="button"
           onClick={() => setZoomMode(m => m === 'overview' ? 'detail' : 'overview')}
@@ -370,6 +377,7 @@ export default function LifeCalendarPage() {
           {zoomMode === 'overview' ? <ZoomIn size={isMobile ? 12 : 13} /> : <ZoomOut size={isMobile ? 12 : 13} />}
           <span className="hidden sm:inline">{zoomMode === 'overview' ? 'Zoom in' : 'Overview'}</span>
         </button>
+        )}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); setSettingsOpen(true); }}
@@ -382,12 +390,12 @@ export default function LifeCalendarPage() {
 
       {/* Main */}
       <div
-        className={`flex-1 px-2 sm:px-6 ${zoomMode === 'overview' ? 'overflow-hidden' : 'overflow-auto'}`}
+        className={`flex-1 px-2 sm:px-6 ${effectiveZoomMode === 'overview' ? 'overflow-hidden' : 'overflow-auto'}`}
         style={{ paddingTop: isMobile ? 48 : 56 }}
       >
         {/* Legend — hidden on mobile overview to save space */}
-        {!(isMobile && zoomMode === 'overview') && (
-          <div className={`flex flex-wrap gap-2 sm:gap-3 ${zoomMode === 'overview' ? 'mb-2' : 'mb-4 sm:mb-5'} py-2 text-[10px] sm:text-[11px]`} style={{ color: 'var(--text-secondary)' }}>
+        {!(isMobile && effectiveZoomMode === 'overview') && (
+          <div className={`flex flex-wrap gap-2 sm:gap-3 ${effectiveZoomMode === 'overview' ? 'mb-2' : 'mb-4 sm:mb-5'} py-2 text-[10px] sm:text-[11px]`} style={{ color: 'var(--text-secondary)' }}>
             <LegendDot color={colors.past} label="Past" />
             <LegendDot color={colors.current} label={`Current ${calView}`} />
             <LegendDot color={hexWithOpacity(colors.future, 0.22)} label="Future" />
@@ -403,7 +411,7 @@ export default function LifeCalendarPage() {
           /* ── WEEK VIEW ─────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            {zoomMode === 'detail' && (
+            {effectiveZoomMode === 'detail' && (
             <div className="flex items-center mb-1" style={{ gap: `${gapPx}px` }}>
               <div style={{ width: labelW }} />
               {Array.from({ length: WEEKS_PER_YEAR }, (_, w) => (
@@ -423,16 +431,16 @@ export default function LifeCalendarPage() {
             )}
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: zoomMode === 'overview' ? cellSize : undefined }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: effectiveZoomMode === 'overview' ? cellSize : undefined }}>
                 {labelW > 0 && (
                 <div
                   className="shrink-0 text-right overflow-hidden"
                   style={{
                     width: labelW,
-                    height: zoomMode === 'overview' ? cellSize : undefined,
+                    height: effectiveZoomMode === 'overview' ? cellSize : undefined,
                     lineHeight: '1',
                     paddingRight: isMobile ? 2 : 6,
-                    fontSize: zoomMode === 'overview' ? Math.max(5, Math.min(9, cellSize)) : 9,
+                    fontSize: effectiveZoomMode === 'overview' ? Math.max(5, Math.min(9, cellSize)) : 9,
                     fontWeight: 500,
                     display: 'flex',
                     alignItems: 'center',
@@ -467,7 +475,7 @@ export default function LifeCalendarPage() {
                         );
                       }}
                       title={`Age ${year}, week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className={`shrink-0 focus:outline-none ${zoomMode === 'detail' ? 'transition-transform hover:scale-150 hover:z-10' : 'hover:opacity-75'}`}
+                      className={`shrink-0 focus:outline-none ${effectiveZoomMode === 'detail' ? 'transition-transform hover:scale-150 hover:z-10' : 'hover:opacity-75'}`}
                       style={{
                         width: cellSize,
                         height: cellSize,
@@ -486,7 +494,7 @@ export default function LifeCalendarPage() {
           /* ── MONTH VIEW ────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            {zoomMode === 'detail' && (
+            {effectiveZoomMode === 'detail' && (
             <div className="flex items-center mb-1.5" style={{ gap: `${gapPx}px` }}>
               <div style={{ width: labelW }} />
               {monthHeaders.map((m, i) => (
@@ -507,15 +515,15 @@ export default function LifeCalendarPage() {
             )}
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: zoomMode === 'overview' ? cellSize : undefined }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: effectiveZoomMode === 'overview' ? cellSize : undefined }}>
                 <div
                   className="shrink-0 text-right overflow-hidden"
                   style={{
                     width: labelW,
-                    height: zoomMode === 'overview' ? cellSize : undefined,
+                    height: effectiveZoomMode === 'overview' ? cellSize : undefined,
                     lineHeight: '1',
                     paddingRight: isMobile ? 2 : 8,
-                    fontSize: zoomMode === 'overview' ? Math.max(5, Math.min(10, cellSize)) : 10,
+                    fontSize: effectiveZoomMode === 'overview' ? Math.max(5, Math.min(10, cellSize)) : 10,
                     fontWeight: 500,
                     display: 'flex',
                     alignItems: 'center',
@@ -548,7 +556,7 @@ export default function LifeCalendarPage() {
                         )
                       }
                       title={`${MONTH_SHORT[absMonth]} ${absYear} (age ${year})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className={`shrink-0 focus:outline-none ${zoomMode === 'detail' ? 'transition-transform hover:scale-125 hover:z-10' : 'hover:opacity-75'}`}
+                      className={`shrink-0 focus:outline-none ${effectiveZoomMode === 'detail' ? 'transition-transform hover:scale-125 hover:z-10' : 'hover:opacity-75'}`}
                       style={{
                         width: cellSize,
                         height: cellSize,
@@ -565,8 +573,8 @@ export default function LifeCalendarPage() {
           /* ── YEAR VIEW ─────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            <div className="flex items-center mb-2" style={{ gap: `${gapPx}px` }}>
-              <div style={{ width: labelW + 2 }} />
+            <div className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
+              <div style={{ width: labelW }} />
               {Array.from({ length: 10 }, (_, i) => (
                 <div
                   key={i}
@@ -579,10 +587,21 @@ export default function LifeCalendarPage() {
             </div>
 
             {Array.from({ length: Math.ceil(lifeExpectancy / 10) }, (_, decade) => (
-              <div key={decade} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
+              <div key={decade} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px`, height: cellSize }}>
                 <div
                   className="font-semibold shrink-0 text-right overflow-hidden"
-                  style={{ width: labelW, paddingRight: isMobile ? 4 : 8, fontSize: isMobile ? 9 : 11, color: 'var(--text-secondary)', userSelect: 'none' }}
+                  style={{
+                    width: labelW,
+                    height: cellSize,
+                    lineHeight: '1',
+                    paddingRight: isMobile ? 4 : 8,
+                    fontSize: isMobile ? 9 : 11,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    color: 'var(--text-secondary)',
+                    userSelect: 'none',
+                  }}
                 >
                   {isMobile ? `${decade * 10}` : `Age ${decade * 10}`}
                 </div>
@@ -608,13 +627,13 @@ export default function LifeCalendarPage() {
                         )
                       }
                       title={`${calYear} (age ${yi})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className={`shrink-0 focus:outline-none flex flex-col items-center justify-center ${zoomMode === 'detail' ? 'rounded-lg transition-transform hover:scale-110 hover:z-10' : 'hover:opacity-75'}`}
+                      className={`shrink-0 focus:outline-none flex flex-col items-center justify-center ${effectiveZoomMode === 'detail' ? 'rounded-lg transition-transform hover:scale-110 hover:z-10' : 'hover:opacity-75'}`}
                       style={{
                         width: cellSize,
                         height: cellSize,
                         background,
                         border,
-                        borderRadius: cellSize <= 8 ? 2 : zoomMode === 'detail' ? 8 : 4,
+                        borderRadius: cellSize <= 8 ? 2 : effectiveZoomMode === 'detail' ? 8 : 4,
                       }}
                     >
                       {cellSize >= 20 && (
@@ -636,8 +655,8 @@ export default function LifeCalendarPage() {
           </div>
         )}
 
-        {/* Stats strip — detail mode only */}
-        {zoomMode === 'detail' && (
+        {/* Stats strip — detail mode only, not shown for year view */}
+        {effectiveZoomMode === 'detail' && (
           <div className="mt-8 flex flex-wrap gap-6 text-[13px] border-t border-[var(--border-color)] pt-5">
             <Stat label="Total weeks" value={totalWeeks.toLocaleString()} />
             <Stat label="Weeks lived" value={weeksLived.toLocaleString()} />
