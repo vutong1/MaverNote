@@ -24,7 +24,7 @@ function getWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   const host = window.location.hostname;
   const wsPort = process.env.NEXT_PUBLIC_WS_PORT || '4000';
-  return `${proto}://${host}:${wsPort}`;
+  return `${proto}://${host}:${wsPort}/ws`;
 }
 
 // ---------------------------------------------------------------------------
