@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Task } from '@/types';
-import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle } from 'lucide-react';
+import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, ZoomIn, ZoomOut } from 'lucide-react';
 
 // ── Config ───────────────────────────────────────────────────────────────────
 const LIFE_EXPECTANCY_DEFAULT = 90;
@@ -133,6 +133,11 @@ export default function LifeCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [popup, setPopup] = useState<CellPopup | null>(null);
+  const [zoomMode, setZoomMode] = useState<'overview' | 'detail'>(() => {
+    if (typeof window === 'undefined') return 'overview';
+    return (localStorage.getItem('life_calendar_zoom') as 'overview' | 'detail') || 'overview';
+  });
+  const [windowSize, setWindowSize] = useState({ w: 1280, h: 720 });
 
   useEffect(() => { if (!user) router.replace('/login'); }, [user, router]);
 
@@ -148,6 +153,17 @@ export default function LifeCalendarPage() {
   useEffect(() => {
     localStorage.setItem('life_calendar_view', calView);
   }, [calView]);
+
+  useEffect(() => {
+    localStorage.setItem('life_calendar_zoom', zoomMode);
+  }, [zoomMode]);
+
+  useEffect(() => {
+    const update = () => setWindowSize({ w: window.innerWidth, h: window.innerHeight });
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
   const birthDate = useMemo(() => {
     const d = new Date(birthYear, birthMonth, birthDay);
@@ -213,6 +229,26 @@ export default function LifeCalendarPage() {
     }
     return map;
   }, [tasks, birthDate, lifeExpectancy]);
+
+  // Dynamic cell size: overview = fits entire viewport, detail = fixed 11/22/32px
+  const { cellSize, gapPx } = useMemo(() => {
+    if (zoomMode === 'detail') {
+      if (calView === 'week') return { cellSize: 11, gapPx: 2 };
+      if (calView === 'month') return { cellSize: 22, gapPx: 3 };
+      return { cellSize: 32, gapPx: 6 };
+    }
+    // Overview: compute max cell size that fits all rows + cols in viewport
+    const HEADER_H = 56, OVERHEAD = 80; // legend + padding
+    const availH = windowSize.h - HEADER_H - OVERHEAD;
+    const availW = windowSize.w - 36 - 32; // label col + side padding
+    let rows: number, cols: number, gap: number;
+    if (calView === 'week') { rows = lifeExpectancy; cols = WEEKS_PER_YEAR; gap = 1; }
+    else if (calView === 'month') { rows = lifeExpectancy; cols = 12; gap = 2; }
+    else { rows = Math.ceil(lifeExpectancy / 10); cols = 10; gap = 4; }
+    const ch = (availH - (rows - 1) * gap) / rows;
+    const cw = (availW - (cols - 1) * gap) / cols;
+    return { cellSize: Math.max(2, Math.floor(Math.min(ch, cw))), gapPx: gap };
+  }, [zoomMode, calView, lifeExpectancy, windowSize]);
 
   const saveSettings = useCallback(() => {
     localStorage.setItem('life_calendar_birth_year', String(birthYear));
@@ -304,8 +340,18 @@ export default function LifeCalendarPage() {
         </div>
         <button
           type="button"
+          onClick={() => setZoomMode(m => m === 'overview' ? 'detail' : 'overview')}
+          className="ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition"
+          style={{ color: zoomMode === 'overview' ? 'var(--primary)' : 'var(--text-secondary)', borderColor: zoomMode === 'overview' ? 'var(--primary)' : undefined }}
+          title={zoomMode === 'overview' ? 'Zoom in – scrollable detail view' : 'Overview – full life in one screen'}
+        >
+          {zoomMode === 'overview' ? <ZoomIn size={13} /> : <ZoomOut size={13} />}
+          <span className="hidden sm:inline">{zoomMode === 'overview' ? 'Zoom in' : 'Overview'}</span>
+        </button>
+        <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); setSettingsOpen(true); }}
-          className="ml-3 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition"
+          className="ml-2 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition"
           style={{ color: 'var(--text-secondary)' }}
         >
           Settings
@@ -313,9 +359,9 @@ export default function LifeCalendarPage() {
       </div>
 
       {/* Main */}
-      <div className="flex-1 pt-14 px-4 sm:px-6 py-6 overflow-auto">
+      <div className={`flex-1 pt-14 px-4 sm:px-6 py-4 ${zoomMode === 'overview' ? 'overflow-hidden' : 'overflow-auto'}`}>
         {/* Legend */}
-        <div className="flex flex-wrap gap-4 mb-5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+        <div className={`flex flex-wrap gap-3 ${zoomMode === 'overview' ? 'mb-2' : 'mb-5'} text-[11px]`} style={{ color: 'var(--text-secondary)' }}>
           <LegendDot color={colors.past} label="Past" />
           <LegendDot color={colors.current} label={`Current ${calView}`} />
           <LegendDot color={hexWithOpacity(colors.future, 0.22)} label="Future" />
@@ -330,14 +376,15 @@ export default function LifeCalendarPage() {
           /* ── WEEK VIEW ─────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            <div className="flex items-center mb-1" style={{ gap: '2px' }}>
+            {zoomMode === 'detail' && (
+            <div className="flex items-center mb-1" style={{ gap: `${gapPx}px` }}>
               <div style={{ width: 36 }} />
               {Array.from({ length: WEEKS_PER_YEAR }, (_, w) => (
                 <div
                   key={w}
                   className="text-center text-[9px] shrink-0 font-medium"
                   style={{
-                    width: 11,
+                    width: cellSize,
                     color: (w + 1) % 4 === 1 ? 'var(--text-tertiary)' : 'transparent',
                     userSelect: 'none',
                   }}
@@ -346,14 +393,18 @@ export default function LifeCalendarPage() {
                 </div>
               ))}
             </div>
+            )}
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: '2px', marginBottom: '2px' }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
                 <div
-                  className="text-[9px] font-medium shrink-0 text-right pr-1.5"
+                  className="shrink-0 text-right overflow-hidden"
                   style={{
                     width: 34,
-                    color: year % 5 === 0 ? 'var(--text-secondary)' : 'transparent',
+                    paddingRight: 6,
+                    fontSize: zoomMode === 'overview' ? Math.max(6, Math.min(9, cellSize + 1)) : 9,
+                    fontWeight: 500,
+                    color: year % (zoomMode === 'overview' && cellSize < 8 ? 10 : 5) === 0 ? 'var(--text-secondary)' : 'transparent',
                     userSelect: 'none',
                   }}
                 >
@@ -382,8 +433,16 @@ export default function LifeCalendarPage() {
                         );
                       }}
                       title={`Age ${year}, week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className="shrink-0 rounded-[1.5px] transition-transform hover:scale-150 hover:z-10 focus:outline-none"
-                      style={{ width: 11, height: 11, background, border, position: 'relative' }}
+                      className={`shrink-0 focus:outline-none ${zoomMode === 'detail' ? 'transition-transform hover:scale-150 hover:z-10' : 'hover:opacity-75'}`}
+                      style={{
+                        width: cellSize,
+                        height: cellSize,
+                        background,
+                        border,
+                        borderRadius: cellSize <= 3 ? 0.5 : cellSize <= 8 ? 1.5 : 3,
+                        position: 'relative',
+                        flexShrink: 0,
+                      }}
                     />
                   );
                 })}
@@ -393,13 +452,19 @@ export default function LifeCalendarPage() {
           /* ── MONTH VIEW ────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            <div className="flex items-center mb-1.5" style={{ gap: '3px' }}>
+            <div className="flex items-center mb-1.5" style={{ gap: `${gapPx}px` }}>
               <div style={{ width: 44 }} />
               {monthHeaders.map((m, i) => (
                 <div
                   key={i}
-                  className="text-center text-[10px] font-medium shrink-0"
-                  style={{ width: 22, color: 'var(--text-tertiary)', userSelect: 'none' }}
+                  className="text-center font-medium shrink-0 overflow-hidden"
+                  style={{
+                    width: cellSize,
+                    fontSize: Math.max(6, Math.min(10, cellSize - 2)),
+                    color: 'var(--text-tertiary)',
+                    userSelect: 'none',
+                    opacity: zoomMode === 'overview' && cellSize < 8 ? 0 : 1,
+                  }}
                 >
                   {m}
                 </div>
@@ -407,12 +472,15 @@ export default function LifeCalendarPage() {
             </div>
 
             {Array.from({ length: lifeExpectancy }, (_, year) => (
-              <div key={year} className="flex items-center" style={{ gap: '3px', marginBottom: '3px' }}>
+              <div key={year} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
                 <div
-                  className="text-[10px] font-medium shrink-0 text-right pr-2"
+                  className="shrink-0 text-right overflow-hidden"
                   style={{
                     width: 42,
-                    color: year % 5 === 0 ? 'var(--text-secondary)' : 'transparent',
+                    paddingRight: 8,
+                    fontSize: zoomMode === 'overview' ? Math.max(6, Math.min(10, cellSize + 1)) : 10,
+                    fontWeight: 500,
+                    color: year % (zoomMode === 'overview' && cellSize < 10 ? 10 : 5) === 0 ? 'var(--text-secondary)' : 'transparent',
                     userSelect: 'none',
                   }}
                 >
@@ -440,8 +508,14 @@ export default function LifeCalendarPage() {
                         )
                       }
                       title={`${MONTH_SHORT[absMonth]} ${absYear} (age ${year})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className="shrink-0 rounded-[2px] transition-transform hover:scale-125 hover:z-10 focus:outline-none"
-                      style={{ width: 22, height: 22, background, border }}
+                      className={`shrink-0 focus:outline-none ${zoomMode === 'detail' ? 'transition-transform hover:scale-125 hover:z-10' : 'hover:opacity-75'}`}
+                      style={{
+                        width: cellSize,
+                        height: cellSize,
+                        background,
+                        border,
+                        borderRadius: cellSize <= 4 ? 1 : cellSize <= 10 ? 2 : 4,
+                      }}
                     />
                   );
                 })}
@@ -451,13 +525,13 @@ export default function LifeCalendarPage() {
           /* ── YEAR VIEW ─────────────────────────────────────────────────── */
           <div className="flex justify-center">
           <div>
-            <div className="flex items-center mb-2" style={{ gap: '6px' }}>
+            <div className="flex items-center mb-2" style={{ gap: `${gapPx}px` }}>
               <div style={{ width: 66 }} />
               {Array.from({ length: 10 }, (_, i) => (
                 <div
                   key={i}
                   className="text-center text-[10px] font-medium shrink-0"
-                  style={{ width: 32, color: 'var(--text-tertiary)', userSelect: 'none' }}
+                  style={{ width: cellSize, color: 'var(--text-tertiary)', userSelect: 'none' }}
                 >
                   +{i}
                 </div>
@@ -465,7 +539,7 @@ export default function LifeCalendarPage() {
             </div>
 
             {Array.from({ length: Math.ceil(lifeExpectancy / 10) }, (_, decade) => (
-              <div key={decade} className="flex items-center" style={{ gap: '6px', marginBottom: '6px' }}>
+              <div key={decade} className="flex items-center" style={{ gap: `${gapPx}px`, marginBottom: `${gapPx}px` }}>
                 <div
                   className="text-[11px] font-semibold shrink-0 text-right pr-2"
                   style={{ width: 64, color: 'var(--text-secondary)', userSelect: 'none' }}
@@ -474,7 +548,7 @@ export default function LifeCalendarPage() {
                 </div>
                 {Array.from({ length: 10 }, (_, col) => {
                   const yi = decade * 10 + col;
-                  if (yi >= lifeExpectancy) return <div key={col} style={{ width: 32, height: 32 }} />;
+                  if (yi >= lifeExpectancy) return <div key={col} style={{ width: cellSize, height: cellSize }} />;
                   const isPast = yi < currentYearIndex;
                   const isCurrent = yi === currentYearIndex;
                   const hasTasks = tasksByYear.has(yi);
@@ -494,15 +568,25 @@ export default function LifeCalendarPage() {
                         )
                       }
                       title={`${calYear} (age ${yi})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
-                      className="shrink-0 rounded-lg transition-transform hover:scale-110 hover:z-10 focus:outline-none flex flex-col items-center justify-center"
-                      style={{ width: 32, height: 32, background, border }}
+                      className={`shrink-0 focus:outline-none flex flex-col items-center justify-center ${zoomMode === 'detail' ? 'rounded-lg transition-transform hover:scale-110 hover:z-10' : 'hover:opacity-75'}`}
+                      style={{
+                        width: cellSize,
+                        height: cellSize,
+                        background,
+                        border,
+                        borderRadius: cellSize <= 8 ? 2 : zoomMode === 'detail' ? 8 : 4,
+                      }}
                     >
-                      <span style={{ fontSize: 8, fontWeight: 700, color: isPast || isCurrent ? 'rgba(255,255,255,0.85)' : hexWithOpacity(colors.future, 0.6), lineHeight: 1 }}>
-                        {calYear}
-                      </span>
-                      <span style={{ fontSize: 7, color: isPast || isCurrent ? 'rgba(255,255,255,0.5)' : hexWithOpacity(colors.future, 0.35), lineHeight: 1, marginTop: 1 }}>
-                        {yi}
-                      </span>
+                      {cellSize >= 20 && (
+                        <>
+                          <span style={{ fontSize: Math.max(7, Math.floor(cellSize * 0.22)), fontWeight: 700, color: isPast || isCurrent ? 'rgba(255,255,255,0.85)' : hexWithOpacity(colors.future, 0.6), lineHeight: 1 }}>
+                            {calYear}
+                          </span>
+                          <span style={{ fontSize: Math.max(6, Math.floor(cellSize * 0.18)), color: isPast || isCurrent ? 'rgba(255,255,255,0.5)' : hexWithOpacity(colors.future, 0.35), lineHeight: 1, marginTop: 1 }}>
+                            {yi}
+                          </span>
+                        </>
+                      )}
                     </button>
                   );
                 })}
@@ -512,17 +596,19 @@ export default function LifeCalendarPage() {
           </div>
         )}
 
-        {/* Stats strip */}
-        <div className="mt-8 flex flex-wrap gap-6 text-[13px] border-t border-[var(--border-color)] pt-5">
-          <Stat label="Total weeks" value={totalWeeks.toLocaleString()} />
-          <Stat label="Weeks lived" value={weeksLived.toLocaleString()} />
-          <Stat label="Weeks remaining" value={(totalWeeks - weeksLived).toLocaleString()} />
-          <Stat label="% of life lived" value={`${Math.min(100, (weeksLived / totalWeeks) * 100).toFixed(1)}%`} />
-          <Stat
-            label={`${calView === 'week' ? 'Weeks' : calView === 'month' ? 'Months' : 'Years'} with tasks`}
-            value={(calView === 'week' ? tasksByWeek : calView === 'month' ? tasksByMonth : tasksByYear).size.toLocaleString()}
-          />
-        </div>
+        {/* Stats strip — detail mode only */}
+        {zoomMode === 'detail' && (
+          <div className="mt-8 flex flex-wrap gap-6 text-[13px] border-t border-[var(--border-color)] pt-5">
+            <Stat label="Total weeks" value={totalWeeks.toLocaleString()} />
+            <Stat label="Weeks lived" value={weeksLived.toLocaleString()} />
+            <Stat label="Weeks remaining" value={(totalWeeks - weeksLived).toLocaleString()} />
+            <Stat label="% of life lived" value={`${Math.min(100, (weeksLived / totalWeeks) * 100).toFixed(1)}%`} />
+            <Stat
+              label={`${calView === 'week' ? 'Weeks' : calView === 'month' ? 'Months' : 'Years'} with tasks`}
+              value={(calView === 'week' ? tasksByWeek : calView === 'month' ? tasksByMonth : tasksByYear).size.toLocaleString()}
+            />
+          </div>
+        )}
       </div>
 
       {/* ── Cell popup ──────────────────────────────────────────────────────── */}
