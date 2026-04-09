@@ -46,7 +46,6 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
   const [showAccessMenu, setShowAccessMenu] = useState(false);
   const accessBtnRef = useRef<HTMLButtonElement>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   // Member invite state
   const [inviteEmail, setInviteEmail] = useState('');
@@ -55,15 +54,6 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [inviteError, setInviteError] = useState('');
   const [members, setMembers] = useState<CategoryMember[]>([]);
   const [membersLoaded, setMembersLoaded] = useState(false);
-
-  useEffect(() => {
-    if (showAccessMenu && accessBtnRef.current) {
-      const r = accessBtnRef.current.getBoundingClientRect();
-      // Align dropdown's right edge with button's right edge
-      const dropdownWidth = 224; // w-56 = 14rem = 224px
-      setMenuPos({ top: r.bottom + 6, left: Math.max(8, r.right - dropdownWidth) });
-    }
-  }, [showAccessMenu]);
 
   const loadShares = useCallback(async () => {
     if (!open) return;
@@ -336,12 +326,12 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                     <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
                   </button>
 
-                  {showAccessMenu && menuPos && (
-                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true">
+                  {showAccessMenu && (
+                    <>
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true" />
                       <div
-                        className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
-                        onClick={e => e.stopPropagation()}
+                        className="absolute right-0 top-full mt-1.5 z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        style={{ borderColor: 'var(--border-color)' }}
                       >
                         <button
                           type="button"
@@ -376,7 +366,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                           {accessLevel === 'edit' && <Check size={14} style={{ color: 'var(--orange)' }} className="shrink-0" />}
                         </button>
                       </div>
-                      </div>
+                    </>
                   )}
                 </div>
               </div>

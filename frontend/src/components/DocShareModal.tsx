@@ -42,14 +42,6 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
   const [showAccessMenu, setShowAccessMenu] = useState(false);
   const accessBtnRef = useRef<HTMLButtonElement>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
-
-  useEffect(() => {
-    if (showAccessMenu && accessBtnRef.current) {
-      const r = accessBtnRef.current.getBoundingClientRect();
-      setMenuPos({ top: r.bottom + 4, left: r.left });
-    }
-  }, [showAccessMenu]);
 
   const loadShares = useCallback(async () => {
     if (!open || !docId) return;
@@ -165,12 +157,12 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                     </span>
                     <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
                   </button>
-                  {showAccessMenu && menuPos && (
-                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true">
+                  {showAccessMenu && (
+                    <>
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true" />
                       <div
-                        className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ top: menuPos.top, left: menuPos.left, borderColor: 'var(--border-color)' }}
-                        onClick={e => e.stopPropagation()}
+                        className="absolute left-0 top-full mt-1.5 z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        style={{ borderColor: 'var(--border-color)' }}
                       >
                         <button
                           type="button"
@@ -195,7 +187,7 @@ export default function DocShareModal({ open, onClose, docId, docTitle }: DocSha
                           </div>
                         </button>
                       </div>
-                      </div>
+                    </>
                   )}
                 </div>
                 <button
