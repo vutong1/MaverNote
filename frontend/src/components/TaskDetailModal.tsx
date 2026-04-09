@@ -107,7 +107,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [description, setDescription] = useState(task.description || '');
   const [isEditingDesc, setIsEditingDesc] = useState(false);
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string; dotColor: string }[]>([]);
-  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks' | 'dependencies'>('details');
 
   // Tags state
   const [allTags, setAllTags] = useState<Tag[]>([]);
@@ -131,6 +131,13 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   // Subtasks state
   const [subtasks, setSubtasks] = useState<Task[]>([]);
   const [subtasksLoaded, setSubtasksLoaded] = useState(false);
+
+  // Dependencies state
+  const [deps, setDeps] = useState<import('@/types').TaskDependencies | null>(null);
+  const [depsLoaded, setDepsLoaded] = useState(false);
+  const [depSearch, setDepSearch] = useState('');
+  const [depType, setDepType] = useState<'blocks' | 'relates_to'>('blocks');
+  const [depAdding, setDepAdding] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -171,7 +178,10 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     if (activeTab === 'subtasks' && !subtasksLoaded) {
       api.subtasks.list(task.id).then(data => { setSubtasks(data); setSubtasksLoaded(true); }).catch(() => setSubtasksLoaded(true));
     }
-  }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, task.id]);
+    if (activeTab === 'dependencies' && !depsLoaded) {
+      api.dependencies.list(task.id).then(data => { setDeps(data); setDepsLoaded(true); }).catch(() => setDepsLoaded(true));
+    }
+  }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, depsLoaded, task.id]);
 
   const handleSaveDescription = () => {
     setIsEditingDesc(false);
@@ -184,7 +194,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     if (!commentDraft.trim()) return;
     setCommentSending(true);
     try {
-      const c = await api.comments.create(task.id, commentDraft.trim());
+      const c = await api.comments.create(task.id, { content: commentDraft.trim() });
       setComments(prev => [...prev, c]);
       setCommentDraft('');
     } catch { /* ignore */ }
@@ -246,6 +256,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     { key: 'comments' as const, label: 'Comments', icon: <MessageSquare size={13} /> },
     { key: 'time' as const, label: 'Time', icon: <Timer size={13} /> },
     { key: 'subtasks' as const, label: 'Subtasks', icon: <GitBranch size={13} /> },
+    { key: 'dependencies' as const, label: 'Deps', icon: <GitBranch size={13} /> },
   ];
 
   return (
@@ -564,6 +575,94 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {activeTab === 'dependencies' && (
+            <section className="space-y-5">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>
+                Dependencies
+              </h3>
+              {!depsLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+
+              {depsLoaded && deps && (
+                <>
+                  {/* Blocked by */}
+                  <div>
+                    <div className="text-[12px] font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Blocked by ({deps.blocked_by.length})</div>
+                    {deps.blocked_by.length === 0 && <div className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>None</div>}
+                    <div className="space-y-1.5">
+                      {deps.blocked_by.map(dep => (
+                        <div key={dep.id} className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ border: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }}>
+                          <span className="text-[12px] font-mono text-mav-tertiary">#{dep.task_number}</span>
+                          <span className="text-[13px] flex-1">{dep.title}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400">{dep.type}</span>
+                          <button type="button" onClick={async () => {
+                            await api.dependencies.delete(task.id, dep.id);
+                            setDeps(prev => prev ? { ...prev, blocked_by: prev.blocked_by.filter(d => d.id !== dep.id) } : prev);
+                          }} className="text-[11px] text-red-500 hover:text-red-700 px-1">✕</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Blocks */}
+                  <div>
+                    <div className="text-[12px] font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Blocks ({deps.blocks.length})</div>
+                    {deps.blocks.length === 0 && <div className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>None</div>}
+                    <div className="space-y-1.5">
+                      {deps.blocks.map(dep => (
+                        <div key={dep.id} className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ border: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }}>
+                          <span className="text-[12px] font-mono text-mav-tertiary">#{dep.task_number}</span>
+                          <span className="text-[13px] flex-1">{dep.title}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400">{dep.type}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Add dependency */}
+                  <div className="pt-2 border-t border-[var(--border-color)]">
+                    <div className="text-[12px] font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Add dependency</div>
+                    <div className="flex gap-2 flex-wrap">
+                      <input
+                        type="text"
+                        value={depSearch}
+                        onChange={e => setDepSearch(e.target.value)}
+                        placeholder="Task ID (UUID)"
+                        className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                        style={{ color: 'var(--text-primary)' }}
+                      />
+                      <select
+                        value={depType}
+                        onChange={e => setDepType(e.target.value as 'blocks' | 'relates_to')}
+                        className="px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        <option value="blocks">blocks</option>
+                        <option value="relates_to">relates to</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={depAdding || !depSearch.trim()}
+                        onClick={async () => {
+                          setDepAdding(true);
+                          try {
+                            await api.dependencies.create(task.id, { depends_on_id: depSearch.trim(), type: depType });
+                            const updated = await api.dependencies.list(task.id);
+                            setDeps(updated);
+                            setDepSearch('');
+                          } catch { /* ignore */ }
+                          setDepAdding(false);
+                        }}
+                        className="px-4 py-2 text-[12px] font-medium text-white bg-[var(--primary)] hover:opacity-90 rounded-lg disabled:opacity-50 transition-opacity"
+                      >
+                        {depAdding ? '…' : 'Add'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </section>
           )}
         </div>

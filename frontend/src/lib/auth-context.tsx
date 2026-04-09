@@ -8,6 +8,7 @@ interface AuthCtx {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  completeTotpLogin: (temp_token: string, code: string) => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<string>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -83,7 +84,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     // /auth/login sets the httpOnly cookie; response carries user + token expiry
-    const { user: u, tokenExpiresAt } = await api.auth.login(email, password);
+    const result = await api.auth.login(email, password);
+    if (result.requiresTOTP) {
+      // Throw a typed error so the login page can show the TOTP prompt
+      const err = new Error('2FA_REQUIRED') as Error & { temp_token: string };
+      err.temp_token = result.temp_token;
+      throw err;
+    }
+    setUser(result.user);
+    cancelRefreshTimer.current();
+    cancelRefreshTimer.current = scheduleTokenRefresh(result.tokenExpiresAt, silentRefresh);
+  }, [silentRefresh]);
+
+  const completeTotpLogin = useCallback(async (temp_token: string, code: string) => {
+    const { user: u, tokenExpiresAt } = await api.auth.totp.verify(temp_token, code);
     setUser(u);
     cancelRefreshTimer.current();
     cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
@@ -102,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, completeTotpLogin, register, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

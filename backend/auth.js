@@ -1,6 +1,10 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const nodemailer = require('nodemailer');
+const speakeasy = require('speakeasy');
+const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./database');
 
@@ -139,8 +143,14 @@ router.post('/login', (req, res) => {
       return res.status(403).json({ error: 'Account pending approval. Please wait for admin to approve your access.' });
     }
     clearLoginAttempts(ip);
-    db.prepare('UPDATE users SET last_login_at = datetime(?) WHERE id = ?').run(new Date().toISOString(), user.id);
 
+    // If 2FA is enabled, issue a short-lived temp token and require TOTP verification
+    if (user.totp_enabled) {
+      const tempToken = jwt.sign({ sub: user.id }, JWT_SECRET + ':2fa_pending', { expiresIn: '5m' });
+      return res.json({ requiresTOTP: true, temp_token: tempToken });
+    }
+
+    db.prepare('UPDATE users SET last_login_at = datetime(?) WHERE id = ?').run(new Date().toISOString(), user.id);
     const token = signToken(user);
     const payload = jwt.decode(token);
     res.cookie(COOKIE_NAME, token, cookieOptions());
@@ -394,6 +404,274 @@ router.get('/admin/stats', requireAuth, requireAdmin, (req, res) => {
     });
   } catch (err) {
     console.error('GET /api/admin/stats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Password Reset
+// ══════════════════════════════════════════════════════════════════════════════
+
+function createMailTransport() {
+  const host = process.env.SMTP_HOST;
+  const port = parseInt(process.env.SMTP_PORT || '587', 10);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  const from = process.env.SMTP_FROM || user;
+  if (!host || !user || !pass) return null;
+  return { transport: nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } }), from };
+}
+
+// POST /api/auth/forgot-password
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) return res.status(400).json({ error: 'Email is required' });
+    const emailStr = String(email).trim().toLowerCase();
+
+    // Always return 200 to prevent email enumeration
+    const user = db.prepare('SELECT id, name, email FROM users WHERE email = ? COLLATE NOCASE').get(emailStr);
+    if (!user) return res.json({ success: true, message: 'If that email exists, a reset link has been sent.' });
+
+    // Invalidate any existing valid tokens for this user
+    db.prepare('UPDATE password_reset_tokens SET used_at = datetime("now") WHERE user_id = ? AND used_at IS NULL').run(user.id);
+
+    // Generate a secure random token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour
+
+    db.prepare(
+      'INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)'
+    ).run(uuidv4(), user.id, tokenHash, expiresAt);
+
+    const frontendOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const resetUrl = `${frontendOrigin}/reset-password?token=${rawToken}`;
+
+    const mailer = createMailTransport();
+    if (mailer) {
+      try {
+        await mailer.transport.sendMail({
+          from: mailer.from,
+          to: user.email,
+          subject: 'Reset your MaverNote password',
+          text: `Hi ${user.name || user.email},\n\nClick the link below to reset your password (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, please ignore this email.`,
+          html: `<p>Hi ${user.name || user.email},</p><p>Click below to reset your password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
+        });
+      } catch (mailErr) {
+        console.error('[Auth] Failed to send reset email:', mailErr);
+        // Don't expose mail errors to client
+      }
+    } else {
+      // Dev mode: log token to console
+      console.log(`[Auth][DEV] Password reset token for ${user.email}: ${rawToken}`);
+      console.log(`[Auth][DEV] Reset URL: ${resetUrl}`);
+    }
+
+    res.json({ success: true, message: 'If that email exists, a reset link has been sent.' });
+  } catch (err) {
+    console.error('POST /api/auth/forgot-password error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/auth/reset-password
+router.post('/reset-password', (req, res) => {
+  try {
+    const { token, password } = req.body || {};
+    if (!token || !password) return res.status(400).json({ error: 'Token and password are required' });
+    if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+
+    const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
+    const row = db.prepare(
+      'SELECT * FROM password_reset_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime("now")'
+    ).get(tokenHash);
+
+    if (!row) return res.status(400).json({ error: 'Invalid or expired reset token' });
+
+    const newHash = bcrypt.hashSync(String(password), 12);
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = datetime(?) WHERE id = ?')
+        .run(newHash, new Date().toISOString(), row.user_id);
+      db.prepare('UPDATE password_reset_tokens SET used_at = datetime("now") WHERE id = ?')
+        .run(row.id);
+    })();
+
+    res.json({ success: true, message: 'Password updated successfully. Please log in.' });
+  } catch (err) {
+    console.error('POST /api/auth/reset-password error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 2FA / TOTP
+// ══════════════════════════════════════════════════════════════════════════════
+
+// POST /api/auth/2fa/setup — generate secret + QR code URI
+router.post('/2fa/setup', requireAuth, async (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use 2FA' });
+    const user = db.prepare('SELECT totp_enabled FROM users WHERE id = ?').get(req.user.id);
+    if (user?.totp_enabled) return res.status(400).json({ error: '2FA is already enabled. Disable it first.' });
+
+    const secret = speakeasy.generateSecret({ name: `MaverNote (${req.user.email})`, issuer: 'MaverNote', length: 20 });
+    // Temporarily store the secret (unverified) on the user row
+    db.prepare('UPDATE users SET totp_secret = ? WHERE id = ?').run(secret.base32, req.user.id);
+
+    const qrDataUrl = await qrcode.toDataURL(secret.otpauth_url);
+    res.json({ secret: secret.base32, otpauth_url: secret.otpauth_url, qr_code: qrDataUrl });
+  } catch (err) {
+    console.error('POST /api/auth/2fa/setup error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/auth/2fa/verify-setup — confirm TOTP code matches, enable 2FA
+router.post('/2fa/verify-setup', requireAuth, (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use 2FA' });
+    const { code } = req.body || {};
+    if (!code) return res.status(400).json({ error: 'TOTP code is required' });
+
+    const user = db.prepare('SELECT totp_secret, totp_enabled FROM users WHERE id = ?').get(req.user.id);
+    if (!user?.totp_secret) return res.status(400).json({ error: 'Run 2FA setup first' });
+    if (user.totp_enabled) return res.status(400).json({ error: '2FA already enabled' });
+
+    const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
+    if (!valid) return res.status(400).json({ error: 'Invalid TOTP code. Please try again.' });
+
+    db.prepare('UPDATE users SET totp_enabled = 1, updated_at = datetime(?) WHERE id = ?')
+      .run(new Date().toISOString(), req.user.id);
+    res.json({ success: true, message: '2FA enabled successfully.' });
+  } catch (err) {
+    console.error('POST /api/auth/2fa/verify-setup error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/auth/2fa/disable
+router.post('/2fa/disable', requireAuth, (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use 2FA' });
+    const { password, code } = req.body || {};
+    if (!password) return res.status(400).json({ error: 'Current password is required to disable 2FA' });
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Incorrect password' });
+
+    if (user.totp_enabled) {
+      if (!code) return res.status(400).json({ error: 'TOTP code is required to disable 2FA' });
+      const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
+      if (!valid) return res.status(400).json({ error: 'Invalid TOTP code' });
+    }
+
+    db.prepare('UPDATE users SET totp_secret = NULL, totp_enabled = 0, updated_at = datetime(?) WHERE id = ?')
+      .run(new Date().toISOString(), req.user.id);
+    res.json({ success: true, message: '2FA disabled.' });
+  } catch (err) {
+    console.error('POST /api/auth/2fa/disable error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/auth/2fa/verify — called during login step-2 to exchange a temp token
+router.post('/2fa/verify', (req, res) => {
+  try {
+    const { temp_token, code } = req.body || {};
+    if (!temp_token || !code) return res.status(400).json({ error: 'temp_token and code required' });
+
+    let decoded;
+    try {
+      decoded = jwt.verify(temp_token, JWT_SECRET + ':2fa_pending');
+    } catch {
+      return res.status(400).json({ error: 'Invalid or expired 2FA session. Please log in again.' });
+    }
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(decoded.sub);
+    if (!user) return res.status(401).json({ error: 'User not found' });
+
+    const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
+    if (!valid) return res.status(400).json({ error: 'Invalid authenticator code' });
+
+    const token = signToken(user);
+    const payload = jwt.decode(token);
+    db.prepare('UPDATE users SET last_login_at = datetime(?) WHERE id = ?').run(new Date().toISOString(), user.id);
+    res.cookie(COOKIE_NAME, token, cookieOptions());
+    res.json({ user: sanitizeUser(user), tokenExpiresAt: payload.exp });
+  } catch (err) {
+    console.error('POST /api/auth/2fa/verify error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// GDPR: Data Export & Account Deletion
+// ══════════════════════════════════════════════════════════════════════════════
+
+// GET /api/auth/me/export — download all personal data as JSON
+router.get('/me/export', requireAuth, (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Not available for API tokens' });
+    const userId = req.user.id;
+
+    const user = db.prepare('SELECT id, email, name, role, created_at, last_login_at, timezone FROM users WHERE id = ?').get(userId);
+    const workspaces = db.prepare('SELECT w.* FROM workspaces w INNER JOIN workspace_members wm ON wm.workspace_id = w.id WHERE wm.user_id = ?').all(userId);
+    const tasks = db.prepare('SELECT * FROM tasks WHERE workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?)').all(userId);
+    const docs = db.prepare('SELECT * FROM docs WHERE workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?)').all(userId);
+    const comments = db.prepare('SELECT * FROM task_comments WHERE user_id = ?').all(userId);
+    const timeEntries = db.prepare('SELECT * FROM time_entries WHERE user_id = ?').all(userId);
+    const activity = db.prepare('SELECT * FROM activity_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 1000').all(userId);
+
+    const export_data = {
+      exported_at: new Date().toISOString(),
+      user,
+      workspaces,
+      tasks,
+      docs,
+      comments,
+      time_entries: timeEntries,
+      activity_log: activity,
+    };
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="mavernote_export_${userId}.json"`);
+    res.json(export_data);
+  } catch (err) {
+    console.error('GET /api/auth/me/export error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// DELETE /api/auth/me — permanently delete account (GDPR right to erasure)
+router.delete('/me', requireAuth, (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Not available for API tokens' });
+    const { password } = req.body || {};
+    if (!password) return res.status(400).json({ error: 'Current password required to confirm account deletion' });
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (user.role === 'admin') return res.status(400).json({ error: 'Admins cannot self-delete. Ask another admin to remove this account.' });
+    if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Incorrect password' });
+
+    // Delete all workspaces the user owns (cascades to tasks, docs, categories, etc.)
+    const ownedWorkspaces = db.prepare("SELECT workspace_id FROM workspace_members WHERE user_id = ? AND role = 'owner'").all(req.user.id);
+    db.transaction(() => {
+      for (const { workspace_id } of ownedWorkspaces) {
+        db.prepare('DELETE FROM workspaces WHERE id = ?').run(workspace_id);
+      }
+      // Remove from all other workspaces
+      db.prepare('DELETE FROM workspace_members WHERE user_id = ?').run(req.user.id);
+      // Delete user record
+      db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+    })();
+
+    res.clearCookie(COOKIE_NAME, { path: '/', sameSite: 'strict', secure: isSecureContext, httpOnly: true });
+    res.json({ success: true, message: 'Account and all associated data have been permanently deleted.' });
+  } catch (err) {
+    console.error('DELETE /api/auth/me error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

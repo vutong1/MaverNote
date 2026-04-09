@@ -268,7 +268,10 @@ export const api = {
 
   auth: {
     login: (email: string, password: string) =>
-      fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/login', {
+      fetchJSON<
+        | { user: import('@/types').User; tokenExpiresAt: number; requiresTOTP?: never }
+        | { requiresTOTP: true; temp_token: string; user?: never }
+      >('/auth/login', {
         method: 'POST', body: JSON.stringify({ email, password }),
       }),
     register: (email: string, password: string, name?: string) =>
@@ -281,6 +284,32 @@ export const api = {
     updateProfile: (data: { name?: string; password?: string }) =>
       fetchJSON<{ user: import('@/types').User }>('/auth/profile', {
         method: 'PUT', body: JSON.stringify(data),
+      }),
+    forgotPassword: (email: string) =>
+      fetchJSON<{ success: boolean; message: string }>('/auth/forgot-password', {
+        method: 'POST', body: JSON.stringify({ email }),
+      }),
+    resetPassword: (token: string, password: string) =>
+      fetchJSON<{ success: boolean; message: string }>('/auth/reset-password', {
+        method: 'POST', body: JSON.stringify({ token, password }),
+      }),
+    totp: {
+      setup: () => fetchJSON<import('@/types').TotpSetupResponse>('/auth/2fa/setup', { method: 'POST', body: '{}' }),
+      verifySetup: (code: string) =>
+        fetchJSON<{ success: boolean }>('/auth/2fa/verify-setup', { method: 'POST', body: JSON.stringify({ code }) }),
+      disable: (password: string, code?: string) =>
+        fetchJSON<{ success: boolean }>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password, code }) }),
+      verify: (temp_token: string, code: string) =>
+        fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/2fa/verify', {
+          method: 'POST', body: JSON.stringify({ temp_token, code }),
+        }),
+    },
+    exportData: () => {
+      window.open(`${API_BASE}/auth/me/export`, '_blank');
+    },
+    deleteAccount: (password: string) =>
+      fetchJSON<{ success: boolean; message: string }>('/auth/me', {
+        method: 'DELETE', body: JSON.stringify({ password }),
       }),
   },
 
@@ -303,9 +332,13 @@ export const api = {
   comments: {
     list: (taskId: string) =>
       fetchJSON<import('@/types').TaskComment[]>(`/tasks/${taskId}/comments`),
-    create: (taskId: string, content: string) =>
+    create: (taskId: string, data: { content: string; content_html?: string; parent_comment_id?: string }) =>
       fetchJSON<import('@/types').TaskComment>(`/tasks/${taskId}/comments`, {
-        method: 'POST', body: JSON.stringify({ content }),
+        method: 'POST', body: JSON.stringify(data),
+      }),
+    update: (commentId: string, data: { content: string; content_html?: string }) =>
+      fetchJSON<import('@/types').TaskComment>(`/comments/${commentId}`, {
+        method: 'PUT', body: JSON.stringify(data),
       }),
     delete: (commentId: string) =>
       fetchJSON<{ success: boolean }>(`/comments/${commentId}`, { method: 'DELETE' }),
@@ -356,8 +389,29 @@ export const api = {
     },
   },
 
-  exportTasks: (workspaceId: string, format: 'json' | 'csv' = 'json') => {
-    const url = `${API_BASE}/export/tasks?workspace_id=${encodeURIComponent(workspaceId)}&format=${format}`;
+  dependencies: {
+    list: (taskId: string) =>
+      fetchJSON<import('@/types').TaskDependencies>(`/tasks/${taskId}/dependencies`),
+    create: (taskId: string, data: { depends_on_id: string; type?: 'blocks' | 'relates_to' }) =>
+      fetchJSON<import('@/types').TaskDependency>(`/tasks/${taskId}/dependencies`, {
+        method: 'POST', body: JSON.stringify(data),
+      }),
+    delete: (taskId: string, depId: string) =>
+      fetchJSON<{ success: boolean }>(`/tasks/${taskId}/dependencies/${depId}`, { method: 'DELETE' }),
+  },
+
+  views: {
+    list: (workspaceId: string) =>
+      fetchJSON<import('@/types').SavedView[]>(`/views?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (data: { workspace_id: string; name: string; description?: string; config?: Record<string, unknown>; is_shared?: boolean }) =>
+      fetchJSON<import('@/types').SavedView>('/views', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: { name?: string; description?: string; config?: Record<string, unknown>; is_shared?: boolean }) =>
+      fetchJSON<import('@/types').SavedView>(`/views/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/views/${id}`, { method: 'DELETE' }),
+  },
+
+  exportTasks: (workspaceId: string, format: 'json' | 'csv' = 'json') => {    const url = `${API_BASE}/export/tasks?workspace_id=${encodeURIComponent(workspaceId)}&format=${format}`;
     window.open(url, '_blank');
   },
 

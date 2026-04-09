@@ -155,6 +155,7 @@ export interface User {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  totp_enabled?: 0 | 1;
 }
 
 export interface AdminStats {
@@ -208,6 +209,8 @@ export interface TaskComment {
   user_name?: string;
   user_email?: string;
   content: string;
+  content_html?: string;
+  parent_comment_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -255,4 +258,52 @@ export interface RecurrenceRule {
 export interface UserProfileSettings {
   timezone: string;
   email_notify: string;
+}
+
+// ── Quick-win feature types ────────────────────────────────────────────────
+
+export interface TaskDependency {
+  id: string;
+  task_id: string;
+  depends_on_id: string;
+  dependency_id?: string; // alias in GET response
+  dependent_id?: string;
+  type: 'blocks' | 'relates_to';
+  workspace_id: string;
+  title?: string;
+  status?: string;
+  priority?: string;
+  task_number?: number;
+}
+
+export interface TaskDependencies {
+  blocked_by: TaskDependency[];
+  blocks: TaskDependency[];
+}
+
+export interface SavedView {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  owner_name?: string;
+  name: string;
+  description?: string;
+  config: Record<string, unknown>;
+  is_shared: 0 | 1;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaginatedTasks {
+  tasks: Task[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+}
+
+export interface TotpSetupResponse {
+  secret: string;
+  otpauth_url: string;
+  qr_code: string;
 }

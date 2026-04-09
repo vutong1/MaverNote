@@ -441,6 +441,102 @@ try {
   `);
 } catch(e) { console.error('[boot] activity_log table:', e.message); }
 
+// ── Password reset tokens ─────────────────────────────────────────────────
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_prt_token ON password_reset_tokens(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_prt_user  ON password_reset_tokens(user_id);
+  `);
+} catch(e) { console.error('[boot] password_reset_tokens table:', e.message); }
+
+// ── 2FA TOTP columns on users ──────────────────────────────────────────────
+try {
+  const uCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+  if (!uCols.includes('totp_secret'))  db.exec("ALTER TABLE users ADD COLUMN totp_secret TEXT");
+  if (!uCols.includes('totp_enabled')) db.exec("ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0");
+} catch(e) { console.error('[boot] totp cols:', e.message); }
+
+// ── Task dependencies ─────────────────────────────────────────────────────
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_dependencies (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      depends_on_id TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'blocks' CHECK(type IN ('blocks','relates_to')),
+      workspace_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+      FOREIGN KEY (depends_on_id) REFERENCES tasks(id) ON DELETE CASCADE,
+      UNIQUE(task_id, depends_on_id, type)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_deps_task ON task_dependencies(task_id);
+    CREATE INDEX IF NOT EXISTS idx_task_deps_dep  ON task_dependencies(depends_on_id);
+    CREATE INDEX IF NOT EXISTS idx_task_deps_ws   ON task_dependencies(workspace_id);
+  `);
+} catch(e) { console.error('[boot] task_dependencies table:', e.message); }
+
+// ── Saved views ───────────────────────────────────────────────────────────
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS saved_views (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      config TEXT NOT NULL DEFAULT '{}',
+      is_shared INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_saved_views_ws   ON saved_views(workspace_id);
+    CREATE INDEX IF NOT EXISTS idx_saved_views_user ON saved_views(user_id);
+  `);
+} catch(e) { console.error('[boot] saved_views table:', e.message); }
+
+// ── Rich text comments + threading ───────────────────────────────────────
+try {
+  const tcCols = db.prepare('PRAGMA table_info(task_comments)').all().map(c => c.name);
+  if (!tcCols.includes('parent_comment_id'))
+    db.exec("ALTER TABLE task_comments ADD COLUMN parent_comment_id TEXT REFERENCES task_comments(id) ON DELETE CASCADE");
+  if (!tcCols.includes('content_html'))
+    db.exec("ALTER TABLE task_comments ADD COLUMN content_html TEXT NOT NULL DEFAULT ''");
+  if (!tcCols.includes('mentions'))
+    db.exec("ALTER TABLE task_comments ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]'");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tc_parent ON task_comments(parent_comment_id)');
+} catch(e) { console.error('[boot] task_comments new cols:', e.message); }
+
+// ── Notifications (for @mentions, reminders, etc.) ───────────────────────
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id          TEXT PRIMARY KEY,
+      user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      type        TEXT NOT NULL DEFAULT 'mention',
+      title       TEXT NOT NULL DEFAULT '',
+      body        TEXT NOT NULL DEFAULT '',
+      entity_type TEXT,
+      entity_id   TEXT,
+      read_at     TEXT,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
+    CREATE INDEX IF NOT EXISTS idx_notifications_ws   ON notifications(workspace_id);
+  `);
+} catch(e) { console.error('[boot] notifications table:', e.message); }
+
 // FTS5 virtual table for full-text task search
 try {
   db.exec(`
