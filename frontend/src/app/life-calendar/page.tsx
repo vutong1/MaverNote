@@ -308,7 +308,15 @@ export default function LifeCalendarPage() {
   if (!user) return null;
 
   const weeksLived = Math.min(Math.max(currentWeekIndex, 0), totalWeeks);
+  const totalMonths = lifeExpectancy * 12;
+  const totalYears = lifeExpectancy;
+  const monthsLived = Math.min(Math.max(currentMonthIndex, 0), totalMonths);
+  const yearsLivedCount = Math.min(Math.max(currentYearIndex, 0), totalYears);
   const yearsLived = (weeksLived / WEEKS_PER_YEAR).toFixed(1);
+
+  const statLived = calView === 'week' ? weeksLived : calView === 'month' ? monthsLived : yearsLivedCount;
+  const statTotal = calView === 'week' ? totalWeeks : calView === 'month' ? totalMonths : totalYears;
+  const statUnit = calView === 'week' ? 'weeks' : calView === 'month' ? 'months' : 'years';
 
   // Month column headers start from birth month
   const monthHeaders = Array.from({ length: 12 }, (_, i) =>
@@ -361,8 +369,8 @@ export default function LifeCalendarPage() {
 
         <div className="flex-1 min-w-0" />
         <div className="hidden lg:flex items-center gap-4 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{weeksLived.toLocaleString()}</span> weeks lived</span>
-          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(totalWeeks - weeksLived).toLocaleString()}</span> remaining</span>
+          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{statLived.toLocaleString()}</span> {statUnit} lived</span>
+          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(statTotal - statLived).toLocaleString()}</span> remaining</span>
           <span><span className="font-semibold" style={{ color: 'var(--primary)' }}>{yearsLived}</span> years old</span>
         </div>
         {/* Zoom toggle — hidden for year view (always overview) */}
