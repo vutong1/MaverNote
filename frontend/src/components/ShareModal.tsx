@@ -186,9 +186,9 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
 
                   {showAccessMenu && (
                     <>
-                      <div className="fixed inset-0 z-[5]" onClick={() => setShowAccessMenu(false)} aria-hidden />
+                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
                       <div
-                        className="absolute right-0 top-full mt-1.5 z-[6] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        className="absolute right-0 top-full mt-1.5 z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
                         style={{ borderColor: 'var(--border-color)' }}
                       >
                         <button
