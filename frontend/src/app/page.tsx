@@ -25,7 +25,7 @@ import GanttView from '@/components/GanttView';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
-import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortConfig, ViewMode } from '@/types';
+import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortConfig, ViewMode, AssignableUser } from '@/types';
 import {
   NATIVE_TASK_FIELDS,
   scopeKey,
@@ -166,6 +166,15 @@ function HomeInner() {
     () => categories.filter((c) => c.type === 'project').map((c) => c.name),
     [categories]
   );
+
+  // Assignable users for inline picker in task table
+  const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
+  useEffect(() => {
+    if (!workspaceId) return;
+    api.workspaces.assignableUsers(workspaceId)
+      .then(setAssignableUsers)
+      .catch(() => setAssignableUsers([]));
+  }, [workspaceId]);
 
   const pushUndo = useCallback((label: string, undoFn: () => Promise<void>) => {
     undoStack.current.push({ label, undo: undoFn });
@@ -722,6 +731,7 @@ function HomeInner() {
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
           showViewModeTabs={showTaskViews}
           onShare={() => setShowShare(true)}
+          onManageMembers={selectedCategory ? () => setManageMembersCategoryId(selectedCategory) : undefined}
         />
 
         {showTaskViews && (
@@ -787,6 +797,7 @@ function HomeInner() {
                 onUpdateCustomField={handleUpdateCustomField}
                 onAddRecord={handleQuickAddTask}
                 onAddInBucket={handleAddInBucket}
+                assignableUsers={assignableUsers}
               />
             )}
 
@@ -805,6 +816,7 @@ function HomeInner() {
                 onAddRecordBelow={handleQuickAddTaskBelow}
                 onUpdateCustomField={handleUpdateCustomField}
                 onAddRecord={handleQuickAddTask}
+                assignableUsers={assignableUsers}
               />
             )}
 
@@ -830,6 +842,7 @@ function HomeInner() {
                       onUpdateCustomField={handleUpdateCustomField}
                       onAddRecord={handleQuickAddTask}
                       onAddRecordBelow={handleQuickAddTaskBelow}
+                      assignableUsers={assignableUsers}
                     />
                   </div>
                 ))}

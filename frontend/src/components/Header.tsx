@@ -21,6 +21,7 @@ import {
   Settings,
   CalendarClock,
   GanttChartSquare,
+  Users,
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +34,7 @@ interface HeaderProps {
   onToggleSidebar?: () => void;
   showViewModeTabs?: boolean;
   onShare?: () => void | Promise<void>;
+  onManageMembers?: () => void;
 }
 
 export default function Header({
@@ -43,6 +45,7 @@ export default function Header({
   onToggleSidebar,
   showViewModeTabs = false,
   onShare,
+  onManageMembers,
 }: HeaderProps) {
   const [dockVisible, setDockVisible] = useState(false);
 
@@ -163,6 +166,16 @@ export default function Header({
             </div>
           )}
 
+          {onManageMembers && (
+            <button
+              type="button"
+              className="hidden sm:flex items-center gap-1.5 btn-apple-secondary text-[12px] px-4 py-[7px]"
+              onClick={() => onManageMembers()}
+            >
+              <Users size={13} />
+              Members
+            </button>
+          )}
           <button
             type="button"
             className="hidden sm:flex items-center gap-1.5 btn-apple-primary text-[12px] px-4 py-[7px]"

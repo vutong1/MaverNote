@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Check,
   ChevronDown,
@@ -41,6 +41,15 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
   const [showAccessMenu, setShowAccessMenu] = useState(false);
+  const accessBtnRef = useRef<HTMLButtonElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+
+  useEffect(() => {
+    if (showAccessMenu && accessBtnRef.current) {
+      const r = accessBtnRef.current.getBoundingClientRect();
+      setMenuPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+    }
+  }, [showAccessMenu]);
 
   const loadShares = useCallback(async () => {
     if (!open) return;
@@ -167,6 +176,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                 </div>
                 <div className="relative shrink-0 self-center">
                   <button
+                    ref={accessBtnRef}
                     type="button"
                     onClick={() => setShowAccessMenu(!showAccessMenu)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors hover:bg-[var(--sidebar-hover)]"
@@ -184,12 +194,12 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                     <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
                   </button>
 
-                  {showAccessMenu && (
+                  {showAccessMenu && menuPos && (
                     <>
                       <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden />
                       <div
-                        className="absolute right-0 top-full mt-1.5 z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ borderColor: 'var(--border-color)' }}
+                        className="fixed z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
+                        style={{ top: menuPos.top, right: menuPos.right, borderColor: 'var(--border-color)' }}
                       >
                         <button
                           type="button"

@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { Task, TaskComment, TimeEntry, Tag, AssignableUser } from '@/types';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
-import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check } from 'lucide-react';
+import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check, Plus } from 'lucide-react';
 
 interface TaskDetailModalProps {
   task: Task;
@@ -131,6 +131,8 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   // Subtasks state
   const [subtasks, setSubtasks] = useState<Task[]>([]);
   const [subtasksLoaded, setSubtasksLoaded] = useState(false);
+  const [addingSubtask, setAddingSubtask] = useState(false);
+  const [subtaskTitle, setSubtaskTitle] = useState('');
 
   // Dependencies state
   const [deps, setDeps] = useState<import('@/types').TaskDependencies | null>(null);
@@ -252,6 +254,23 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     await api.comments.delete(id).catch(() => {});
     setComments(prev => prev.filter(c => c.id !== id));
   }, []);
+
+  const handleAddSubtask = useCallback(async () => {
+    if (!subtaskTitle.trim()) return;
+    try {
+      const created = await api.tasks.create({
+        workspace_id: workspaceId,
+        title: subtaskTitle.trim(),
+        parent_task_id: task.id,
+        category_id: task.category_id,
+        status: 'Todo',
+        priority: 'Normal',
+      });
+      setSubtasks(prev => [...prev, created]);
+      setSubtaskTitle('');
+      setAddingSubtask(false);
+    } catch { /* ignore */ }
+  }, [subtaskTitle, workspaceId, task.id, task.category_id]);
 
   const handleStartTimer = () => {
     setTimerStarted(new Date().toISOString());
@@ -671,13 +690,41 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
           {/* ── Subtasks Tab ── */}
           {activeTab === 'subtasks' && (
             <section>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-4" style={{ color: 'var(--text-tertiary)' }}>
-                Subtasks ({subtasks.length})
-              </h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>
+                  Subtasks ({subtasks.length})
+                </h3>
+                {!addingSubtask && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingSubtask(true)}
+                    className="flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[var(--primary-light)]"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    <Plus size={13} /> Add Subtask
+                  </button>
+                )}
+              </div>
+              {addingSubtask && (
+                <div className="flex gap-2 mb-3">
+                  <input
+                    autoFocus
+                    type="text"
+                    value={subtaskTitle}
+                    onChange={e => setSubtaskTitle(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') handleAddSubtask(); if (e.key === 'Escape') { setAddingSubtask(false); setSubtaskTitle(''); } }}
+                    placeholder="Subtask title..."
+                    className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  />
+                  <button type="button" onClick={handleAddSubtask} className="btn-apple-primary text-[12px] px-3 py-2">Add</button>
+                  <button type="button" onClick={() => { setAddingSubtask(false); setSubtaskTitle(''); }} className="btn-apple-secondary text-[12px] px-3 py-2">Cancel</button>
+                </div>
+              )}
               {!subtasksLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
-              {subtasksLoaded && subtasks.length === 0 && (
+              {subtasksLoaded && subtasks.length === 0 && !addingSubtask && (
                 <div className="text-[13px] text-center py-8" style={{ color: 'var(--text-tertiary)' }}>
-                  No subtasks yet. Create tasks with this task as parent to see them here.
+                  No subtasks yet. Click &ldquo;Add Subtask&rdquo; to create one.
                 </div>
               )}
               <div className="space-y-2">
