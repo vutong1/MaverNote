@@ -27,6 +27,7 @@ import {
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { chartFillByIndex } from '@/lib/chart-palette';
 import type { Category, Task } from '@/types';
 import {
@@ -158,6 +159,10 @@ function DashboardInner() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEntityChangeListener((msg) => {
+    if (msg.entity_type === 'task' || msg.entity_type === 'category') load();
+  });
 
   const metrics = useMemo(() => computeDashboardMetrics(tasks, categories), [tasks, categories]);
 

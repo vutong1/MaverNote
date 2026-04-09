@@ -1,94 +1,13 @@
 /**
- * Server-side OpenAI agent with tool calls mapped to the SQLite-backed API.
- * Requires OPENAI_API_KEY. Optional OPENAI_MODEL (default gpt-5.4-mini).
+ * Server-side OpenAI agent with tool calls mapped to the PostgreSQL-backed API.
+ * Requires OPENAI_API_KEY. Optional OPENAI_MODEL (default gpt-4o-mini).
  */
-const db = require('./database');
+const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { normalizeShareScope } = require('./share-scope');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
-
-// --- Pre-compiled prepared statements (hoisted for performance) ---
-// loadTasksForCategory
-const stmtGetCategoryById   = db.prepare('SELECT * FROM categories WHERE id = ?');
-const stmtTasksByWorkFor     = db.prepare('SELECT * FROM tasks WHERE work_for = ? ORDER BY sort_order, task_number');
-const stmtTasksByCatId       = db.prepare('SELECT * FROM tasks WHERE category_id = ? ORDER BY sort_order, task_number');
-const stmtAllTasks           = db.prepare('SELECT * FROM tasks ORDER BY sort_order, task_number');
-// executeTool — list / get
-const stmtListCategories     = db.prepare('SELECT * FROM categories ORDER BY sort_order, name');
-const stmtGetTaskById        = db.prepare('SELECT * FROM tasks WHERE id = ?');
-const stmtCheckCategoryId    = db.prepare('SELECT id FROM categories WHERE id = ?');
-const stmtCheckTaskId        = db.prepare('SELECT id FROM tasks WHERE id = ?');
-// executeTool — create_task
-const stmtInsertTask         = db.prepare(
-  `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-);
-// executeTool — update_task
-const stmtUpdateCustomFields = db.prepare("UPDATE tasks SET custom_fields = ?, updated_at = datetime('now') WHERE id = ?");
-// executeTool — delete_task / delete_tasks
-const stmtDeleteTaskLogs     = db.prepare('DELETE FROM reminder_delivery_log WHERE task_id = ?');
-const stmtDeleteTask         = db.prepare('DELETE FROM tasks WHERE id = ?');
-// executeTool — reorder_tasks
-const stmtReorderTask        = db.prepare('UPDATE tasks SET sort_order = ? WHERE id = ?');
-// executeTool — create_category
-const stmtNextCatOrder       = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS ?');
-const stmtInsertCategory     = db.prepare('INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES (?, ?, ?, ?, ?, ?)');
-const stmtDeleteOrphanTaskLogs = db.prepare('DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = ? AND workspace_id = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = ?)))');
-const stmtDeleteOrphanTasks    = db.prepare('DELETE FROM tasks WHERE work_for = ? AND workspace_id = ? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = ?))');
-const stmtRenameWorkFor      = db.prepare('UPDATE tasks SET work_for = ? WHERE work_for = ? AND workspace_id = ?');
-// executeTool — delete_category (recursive CTE)
-const stmtCatDescendants     = db.prepare(`
-  WITH RECURSIVE tree(id) AS (
-    SELECT id FROM categories WHERE id = ?
-    UNION ALL
-    SELECT c.id FROM categories c INNER JOIN tree t ON c.parent_id = t.id
-  )
-  SELECT id FROM tree
-`);
-// executeTool — docs
-const stmtGetDocById         = db.prepare('SELECT * FROM docs WHERE id = ?');
-const stmtCheckDocId         = db.prepare('SELECT id FROM docs WHERE id = ?');
-const stmtDocChildren        = db.prepare('SELECT * FROM docs WHERE parent_id = ? ORDER BY sort_order, created_at');
-const stmtDocBreadcrumbs     = db.prepare(`
-  WITH RECURSIVE crumbs(id, title, parent_id, depth) AS (
-    SELECT id, title, parent_id, 0 FROM docs WHERE id = ?
-    UNION ALL
-    SELECT d.id, d.title, d.parent_id, crumbs.depth + 1
-    FROM docs d INNER JOIN crumbs ON d.id = crumbs.parent_id
-    WHERE crumbs.depth < 50
-  )
-  SELECT id, title FROM crumbs ORDER BY depth DESC
-`);
-// executeTool — create_doc
-const stmtNextDocOrder       = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS ?');
-const stmtInsertDoc          = db.prepare('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)');
-// executeTool — delete_doc (recursive CTE)
-const stmtDocDescendants     = db.prepare(`
-  WITH RECURSIVE tree(id) AS (
-    SELECT id FROM docs WHERE id = ?
-    UNION ALL
-    SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
-  )
-  SELECT id FROM tree
-`);
-// executeTool — get_workspace_stats
-const stmtGetShareById       = db.prepare('SELECT * FROM shares WHERE id = ?');
-const stmtFindShareForDoc    = db.prepare('SELECT * FROM shares WHERE doc_id = ? AND mode = ? AND is_public = ?');
-const stmtFindShareForCat    = db.prepare('SELECT * FROM shares WHERE category_id IS ? AND doc_id IS NULL AND mode = ? AND is_public = ?');
-const stmtInsertShare        = db.prepare('INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)');
-const stmtDeleteShare        = db.prepare('DELETE FROM shares WHERE id = ?');
-// executeTool — set_task_reminders
-const stmtUpdateTaskReminders    = db.prepare("UPDATE tasks SET reminders = ?, updated_at = datetime('now') WHERE id = ?");
-// executeTool — bulk_move_tasks
-const stmtBulkMoveTask           = db.prepare("UPDATE tasks SET category_id = ?, work_for = ?, updated_at = datetime('now') WHERE id = ?");
-// executeTool — execute_task
-const stmtSearchTasksByTitle     = db.prepare('SELECT * FROM tasks WHERE title LIKE ? ORDER BY sort_order, task_number LIMIT 10');
-const stmtUpdateTaskStatusResult = db.prepare("UPDATE tasks SET status = ?, result = ?, updated_at = datetime('now') WHERE id = ?");
-// ai_config stored in app_settings table
-const stmtGetAiSetting     = db.prepare("SELECT value FROM app_settings WHERE key = ?");
-const stmtSetAiSetting     = db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)");
 
 // Module-level Vietnam timezone formatters
 const _vnDateFmt = new Intl.DateTimeFormat('en-GB', {
@@ -152,29 +71,29 @@ function computeTaskMetrics(tasks) {
   };
 }
 
-function loadTasksForCategory(categoryId, workspaceId) {
+async function loadTasksForCategory(categoryId, workspaceId) {
   let tasks = [];
   let categoryName = 'All Tasks';
   if (categoryId) {
-    const cat = stmtGetCategoryById.get(categoryId);
+    const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [categoryId]);
     if (cat) {
       categoryName = cat.name;
       if (cat.type === 'project') {
         const q = workspaceId
-          ? db.prepare('SELECT * FROM tasks WHERE work_for = ? AND workspace_id = ? ORDER BY sort_order, task_number')
-          : stmtTasksByWorkFor;
-        tasks = (workspaceId ? q.all(cat.name, workspaceId) : q.all(cat.name)).map(parseTaskRow);
+          ? 'SELECT * FROM tasks WHERE work_for = $1 AND workspace_id = $2 ORDER BY sort_order, task_number'
+          : 'SELECT * FROM tasks WHERE work_for = $1 ORDER BY sort_order, task_number';
+        tasks = (workspaceId ? await queryAll(q, [cat.name, workspaceId]) : await queryAll(q, [cat.name])).map(parseTaskRow);
       } else {
         const q = workspaceId
-          ? db.prepare('SELECT * FROM tasks WHERE category_id = ? AND workspace_id = ? ORDER BY sort_order, task_number')
-          : stmtTasksByCatId;
-        tasks = (workspaceId ? q.all(categoryId, workspaceId) : q.all(categoryId)).map(parseTaskRow);
+          ? 'SELECT * FROM tasks WHERE category_id = $1 AND workspace_id = $2 ORDER BY sort_order, task_number'
+          : 'SELECT * FROM tasks WHERE category_id = $1 ORDER BY sort_order, task_number';
+        tasks = (workspaceId ? await queryAll(q, [categoryId, workspaceId]) : await queryAll(q, [categoryId])).map(parseTaskRow);
       }
     }
   } else if (workspaceId) {
-    tasks = db.prepare('SELECT * FROM tasks WHERE workspace_id = ? ORDER BY sort_order, task_number').all(workspaceId).map(parseTaskRow);
+    tasks = (await queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number', [workspaceId])).map(parseTaskRow);
   } else {
-    tasks = stmtAllTasks.all().map(parseTaskRow);
+    tasks = (await queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number')).map(parseTaskRow);
   }
   return { tasks, categoryName };
 }
@@ -192,8 +111,8 @@ const AI_CONFIG_DEFAULTS = {
   openai_api_key: '',
 };
 
-function getAiConfig() {
-  const row = stmtGetAiSetting.get('ai_config');
+async function getAiConfig() {
+  const row = await queryOne('SELECT value FROM app_settings WHERE key = $1', ['ai_config']);
   if (!row) return { ...AI_CONFIG_DEFAULTS };
   try {
     return { ...AI_CONFIG_DEFAULTS, ...JSON.parse(row.value) };
@@ -202,8 +121,8 @@ function getAiConfig() {
   }
 }
 
-function setAiConfig(patch) {
-  const current = getAiConfig();
+async function setAiConfig(patch) {
+  const current = await getAiConfig();
   const next = { ...current };
   if (patch.model !== undefined) {
     next.model = String(patch.model).trim() || AI_CONFIG_DEFAULTS.model;
@@ -231,7 +150,10 @@ function setAiConfig(patch) {
   if (patch.openai_api_key !== undefined) {
     next.openai_api_key = String(patch.openai_api_key).trim();
   }
-  stmtSetAiSetting.run('ai_config', JSON.stringify(next));
+  await execute(
+    'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value',
+    ['ai_config', JSON.stringify(next)]
+  );
   return next;
 }
 
@@ -337,6 +259,7 @@ function getTools(toolsDisabled = []) {
             external_links: { type: 'string' },
             description: { type: 'string' },
             category_id: { type: 'string' },
+            sort_order: { type: 'integer' },
             start_date: { type: 'string', description: 'DD/MM/YYYY' },
             start_time: { type: 'string', description: 'HH:mm Vietnam' },
             end_time: { type: 'string', description: 'HH:mm Vietnam' },
@@ -749,7 +672,7 @@ function applyCreateTaskDefaults(body, context) {
   return b;
 }
 
-function executeTool(name, rawArgs, context) {
+async function executeTool(name, rawArgs, context) {
   let args = rawArgs;
   if (typeof args === 'string') {
     try {
@@ -762,41 +685,42 @@ function executeTool(name, rawArgs, context) {
   try {
     switch (name) {
       case 'list_categories': {
-        const rows = db.prepare('SELECT * FROM categories WHERE workspace_id = ? ORDER BY sort_order, name').all(workspaceId);
+        const rows = await queryAll('SELECT * FROM categories WHERE workspace_id = $1 ORDER BY sort_order, name', [workspaceId]);
         return { categories: rows };
       }
       case 'list_tasks': {
-        let query = 'SELECT * FROM tasks WHERE workspace_id = ?';
+        let paramIdx = 1;
+        let query = `SELECT * FROM tasks WHERE workspace_id = $${paramIdx++}`;
         const params = [workspaceId];
         if (args.category_id) {
-          query += ' AND category_id = ?';
+          query += ` AND category_id = $${paramIdx++}`;
           params.push(args.category_id);
         }
         if (args.work_for) {
-          query += ' AND work_for = ?';
+          query += ` AND work_for = $${paramIdx++}`;
           params.push(args.work_for);
         }
         if (args.status) {
-          query += ' AND status = ?';
+          query += ` AND status = $${paramIdx++}`;
           params.push(args.status);
         }
         if (args.priority) {
-          query += ' AND priority = ?';
+          query += ` AND priority = $${paramIdx++}`;
           params.push(args.priority);
         }
         if (args.search) {
           const searchTerm = String(args.search).replace(/[%_\\]/g, ch => `\\${ch}`);
-          query += " AND title LIKE ? ESCAPE '\\'";
+          query += ` AND title LIKE $${paramIdx++} ESCAPE '\\'`;
           params.push(`%${searchTerm}%`);
         }
         query += ' ORDER BY sort_order, task_number';
         const lim = Math.min(Number(args.limit) || 50, 200);
         query += ` LIMIT ${lim}`;
-        const tasks = db.prepare(query).all(...params).map(parseTaskRow);
+        const tasks = (await queryAll(query, params)).map(parseTaskRow);
         return { tasks, count: tasks.length };
       }
       case 'get_task': {
-        const task = stmtGetTaskById.get(args.task_id);
+        const task = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);
         if (!task || task.workspace_id !== workspaceId) return { error: 'Task not found' };
         return { task: parseTaskRow(task) };
       }
@@ -809,7 +733,7 @@ function executeTool(name, rawArgs, context) {
         if (b.priority && !VALID_PRIORITIES.includes(b.priority)) return { error: `Invalid priority: ${b.priority}` };
         if (b.status && !VALID_STATUSES.includes(b.status)) return { error: `Invalid status: ${b.status}` };
         if (b.category_id) {
-          const catCheck = stmtCheckCategoryId.get(b.category_id);
+          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1', [b.category_id]);
           if (!catCheck) return { error: `Category ${b.category_id} not found` };
         }
         const id = uuidv4();
@@ -822,49 +746,52 @@ function executeTool(name, rawArgs, context) {
         const autoStartDate = b.start_date || vnDateStr();
         const autoStartTime = b.start_time || vnTimeStr();
 
-        const insertTask = db.transaction(() => {
-          const maxNum = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId);
-          const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId);
-          stmtInsertTask.run(
-            id,
-            maxNum.next,
-            title,
-            b.priority || 'Normal',
-            b.status || 'Todo',
-            b.time_to_do || '',
-            b.work_for || '',
-            b.assignees || '',
-            b.notes || '',
-            b.estimate_deadline || '',
-            b.end_date || '',
-            b.overdue || 'Normal',
-            b.documents || '',
-            b.result || '',
-            b.external_links || '',
-            b.description || '',
-            b.category_id || null,
-            maxOrder.next,
-            cfJson,
-            autoStartDate,
-            autoStartTime,
-            b.end_time || '',
-            '[]',
-            workspaceId
+        await transaction(async (client) => {
+          const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
+          const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
+          await client.execute(
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            [
+              id,
+              maxNum.next,
+              title,
+              b.priority || 'Normal',
+              b.status || 'Todo',
+              b.time_to_do || '',
+              b.work_for || '',
+              b.assignees || '',
+              b.notes || '',
+              b.estimate_deadline || '',
+              b.end_date || '',
+              b.overdue || 'Normal',
+              b.documents || '',
+              b.result || '',
+              b.external_links || '',
+              b.description || '',
+              b.category_id || null,
+              maxOrder.next,
+              cfJson,
+              autoStartDate,
+              autoStartTime,
+              b.end_time || '',
+              '[]',
+              workspaceId,
+            ]
           );
         });
-        insertTask();
-        const task = parseTaskRow(stmtGetTaskById.get(id));
+        const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [id]));
         return { ok: true, task };
       }
       case 'update_task': {
-        const existing = stmtGetTaskById.get(args.task_id);
+        const existing = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);
         if (!existing || existing.workspace_id !== workspaceId) return { error: 'Task not found' };
         const VALID_PRIORITIES_U = ['Important', 'Normal', 'Low'];
         const VALID_STATUSES_U = ['Completed', 'In process', 'Stalled', 'Todo'];
         if (args.priority !== undefined && !VALID_PRIORITIES_U.includes(args.priority)) return { error: `Invalid priority: ${args.priority}` };
         if (args.status !== undefined && !VALID_STATUSES_U.includes(args.status)) return { error: `Invalid status: ${args.status}` };
         if (args.category_id !== undefined && args.category_id !== null) {
-          const catCheck = stmtCheckCategoryId.get(args.category_id);
+          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1', [args.category_id]);
           if (!catCheck) return { error: `Category ${args.category_id} not found` };
         }
         const fields = [
@@ -890,9 +817,10 @@ function executeTool(name, rawArgs, context) {
         ];
         const updates = [];
         const params = [];
+        let idx = 1;
         for (const field of fields) {
           if (args[field] !== undefined) {
-            updates.push(`${field} = ?`);
+            updates.push(`${field} = $${idx++}`);
             params.push(args[field]);
           }
         }
@@ -903,48 +831,53 @@ function executeTool(name, rawArgs, context) {
               cfJson = JSON.stringify(args.custom_fields);
             } catch (_) {}
           }
-          updates.push('custom_fields = ?');
+          updates.push(`custom_fields = $${idx++}`);
           params.push(cfJson);
         }
         if (args.reminders !== undefined) {
           const rj = Array.isArray(args.reminders) ? normalizeRemindersForStore(args.reminders) : '[]';
-          updates.push('reminders = ?');
+          updates.push(`reminders = $${idx++}`);
           params.push(rj);
         }
         if (updates.length === 0) return { error: 'No fields to update' };
-        updates.push("updated_at = datetime('now')");
+        updates.push('updated_at = NOW()');
         params.push(args.task_id);
-        db.prepare(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-        const task = parseTaskRow(stmtGetTaskById.get(args.task_id));
+        await execute(`UPDATE tasks SET ${updates.join(', ')} WHERE id = $${idx}`, params);
+        const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]));
         return { ok: true, task };
       }
       case 'delete_task': {
-        const existing = stmtGetTaskById.get(args.task_id);
+        const existing = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);
         if (!existing || existing.workspace_id !== workspaceId) return { error: 'Task not found' };
-        stmtDeleteTaskLogs.run(args.task_id);
-        stmtDeleteTask.run(args.task_id);
+        await execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [args.task_id]);
+        await execute('DELETE FROM tasks WHERE id = $1', [args.task_id]);
         return { ok: true, deleted: args.task_id };
       }
       case 'delete_tasks': {
-        const bulkDelete = db.transaction((ids) => {
-          const removed = [];
-          for (const tid of ids) {
-            const t = stmtGetTaskById.get(tid);
-            if (t && t.workspace_id === workspaceId) { stmtDeleteTaskLogs.run(tid); stmtDeleteTask.run(tid); removed.push(tid); }
+        const removed = await transaction(async (client) => {
+          const result = [];
+          for (const tid of (args.task_ids || [])) {
+            const t = await client.queryOne('SELECT * FROM tasks WHERE id = $1', [tid]);
+            if (t && t.workspace_id === workspaceId) {
+              await client.execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [tid]);
+              await client.execute('DELETE FROM tasks WHERE id = $1', [tid]);
+              result.push(tid);
+            }
           }
-          return removed;
+          return result;
         });
-        const removed = bulkDelete(args.task_ids || []);
         return { ok: true, deleted_ids: removed };
       }
       case 'reorder_tasks': {
-        const tx = db.transaction(() => {
-          (args.task_ids || []).forEach((id, index) => {
-            const t = stmtGetTaskById.get(id);
-            if (t && t.workspace_id === workspaceId) stmtReorderTask.run(index, id);
-          });
+        await transaction(async (client) => {
+          const ids = args.task_ids || [];
+          for (let index = 0; index < ids.length; index++) {
+            const t = await client.queryOne('SELECT * FROM tasks WHERE id = $1', [ids[index]]);
+            if (t && t.workspace_id === workspaceId) {
+              await client.execute('UPDATE tasks SET sort_order = $1 WHERE id = $2', [index, ids[index]]);
+            }
+          }
         });
-        tx();
         return { ok: true };
       }
       case 'create_category': {
@@ -954,116 +887,164 @@ function executeTool(name, rawArgs, context) {
         if (!VALID_CAT_TYPES.includes(typeVal)) return { error: `Invalid type: ${typeVal}` };
         const id = uuidv4();
         const pid = args.parent_id || null;
-        const maxOrder = stmtNextCatOrder.get(pid);
-        stmtInsertCategory.run(id, String(args.name).trim(), typeVal, pid, maxOrder.next, workspaceId);
-        return { category: stmtGetCategoryById.get(id) };
+        const maxOrder = pid
+          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id = $1', [pid])
+          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL');
+        await execute(
+          'INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)',
+          [id, String(args.name).trim(), typeVal, pid, maxOrder.next, workspaceId]
+        );
+        const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [id]);
+        return { category: cat };
       }
       case 'update_category': {
-        const existing = stmtGetCategoryById.get(args.category_id);
+        const existing = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
         if (!existing) return { error: 'Category not found' };
         const fields = ['name', 'type', 'sort_order'];
         const updates = [];
         const params = [];
+        let idx = 1;
         for (const field of fields) {
           if (args[field] !== undefined) {
-            updates.push(`${field} = ?`);
+            updates.push(`${field} = $${idx++}`);
             params.push(args[field]);
           }
         }
         if (args.parent_id !== undefined) {
-          updates.push('parent_id = ?');
+          updates.push(`parent_id = $${idx++}`);
           params.push(args.parent_id);
         }
         if (updates.length === 0) return { error: 'No fields to update' };
-        const updateCat = db.transaction(() => {
+        await transaction(async (client) => {
           params.push(args.category_id);
-          db.prepare(`UPDATE categories SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+          await client.execute(`UPDATE categories SET ${updates.join(', ')} WHERE id = $${idx}`, params);
           // Propagate work_for rename if project name changed
           if (args.name !== undefined && existing.type === 'project' && String(args.name).trim() !== existing.name) {
-            stmtRenameWorkFor.run(String(args.name).trim(), existing.name, workspaceId);
+            await client.execute('UPDATE tasks SET work_for = $1 WHERE work_for = $2 AND workspace_id = $3', [String(args.name).trim(), existing.name, workspaceId]);
           }
         });
-        updateCat();
-        return { category: stmtGetCategoryById.get(args.category_id) };
+        const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
+        return { category: cat };
       }
       case 'delete_category': {
-        const existing = stmtGetCategoryById.get(args.category_id);
+        const existing = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
         if (!existing) return { error: 'Category not found' };
 
         // Collect this category + all descendants using recursive CTE
-        const allIds = stmtCatDescendants.all(args.category_id).map(r => r.id);
+        const allIds = (await queryAll(
+          `WITH RECURSIVE tree(id) AS (
+            SELECT id FROM categories WHERE id = $1
+            UNION ALL
+            SELECT c.id FROM categories c INNER JOIN tree t ON c.parent_id = t.id
+          ) SELECT id FROM tree`,
+          [args.category_id]
+        )).map(r => r.id);
 
-        const deleteCategory = db.transaction(() => {
-          const placeholders = allIds.map(() => '?').join(',');
-          const projectNames = db.prepare(
-            `SELECT name FROM categories WHERE id IN (${placeholders}) AND type = 'project'`
-          ).all(...allIds).map(r => r.name);
+        await transaction(async (client) => {
+          const projectNames = (await client.queryAll(
+            "SELECT name FROM categories WHERE id = ANY($1::text[]) AND type = 'project'",
+            [allIds]
+          )).map(r => r.name);
 
           // Clean up shares for docs in this category tree
-          db.prepare(`DELETE FROM shares WHERE doc_id IN (SELECT id FROM docs WHERE category_id IN (${placeholders}))`).run(...allIds);
-          db.prepare(`DELETE FROM shares WHERE category_id IN (${placeholders})`).run(...allIds);
+          await client.execute(
+            'DELETE FROM shares WHERE doc_id IN (SELECT id FROM docs WHERE category_id = ANY($1::text[]))',
+            [allIds]
+          );
+          await client.execute(
+            'DELETE FROM shares WHERE category_id = ANY($1::text[])',
+            [allIds]
+          );
 
-          db.prepare(`DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE category_id IN (${placeholders}))`).run(...allIds);
-          db.prepare(`DELETE FROM tasks WHERE category_id IN (${placeholders})`).run(...allIds);
-          db.prepare(`DELETE FROM docs WHERE category_id IN (${placeholders})`).run(...allIds);
-          for (const name of projectNames) {
-            stmtDeleteOrphanTaskLogs.run(name, workspaceId, workspaceId);
-            stmtDeleteOrphanTasks.run(name, workspaceId, workspaceId);
+          await client.execute(
+            'DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE category_id = ANY($1::text[]))',
+            [allIds]
+          );
+          await client.execute(
+            'DELETE FROM tasks WHERE category_id = ANY($1::text[])',
+            [allIds]
+          );
+          await client.execute(
+            'DELETE FROM docs WHERE category_id = ANY($1::text[])',
+            [allIds]
+          );
+          for (const pname of projectNames) {
+            await client.execute(
+              'DELETE FROM reminder_delivery_log WHERE task_id IN (SELECT id FROM tasks WHERE work_for = $1 AND workspace_id = $2 AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = $2)))',
+              [pname, workspaceId]
+            );
+            await client.execute(
+              'DELETE FROM tasks WHERE work_for = $1 AND workspace_id = $2 AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM categories WHERE workspace_id = $2))',
+              [pname, workspaceId]
+            );
           }
-          db.prepare(`DELETE FROM categories WHERE id IN (${placeholders})`).run(...allIds);
+          await client.execute(
+            'DELETE FROM categories WHERE id = ANY($1::text[])',
+            [allIds]
+          );
         });
-        deleteCategory();
         return { ok: true, deleted: args.category_id };
       }
       case 'list_docs': {
-        let query = 'SELECT * FROM docs WHERE workspace_id = ?';
+        let paramIdx = 1;
+        let query = `SELECT * FROM docs WHERE workspace_id = $${paramIdx++}`;
         const params = [workspaceId];
         if (args.category_id) {
-          query += ' AND category_id = ?';
+          query += ` AND category_id = $${paramIdx++}`;
           params.push(args.category_id);
         }
         if (args.parent_id === 'null' || args.parent_id === '') {
           query += ' AND parent_id IS NULL';
         } else if (args.parent_id) {
-          query += ' AND parent_id = ?';
+          query += ` AND parent_id = $${paramIdx++}`;
           params.push(args.parent_id);
         }
         query += ' ORDER BY sort_order, created_at LIMIT 100';
-        return { docs: db.prepare(query).all(...params) };
+        return { docs: await queryAll(query, params) };
       }
       case 'get_doc': {
-        const doc = stmtGetDocById.get(args.doc_id);
+        const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
         if (!doc || doc.workspace_id !== workspaceId) return { error: 'Document not found' };
         return { doc };
       }
       case 'get_doc_tree': {
-        let query =
-          'SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM docs WHERE workspace_id = ?';
+        let paramIdx = 1;
+        let query = `SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM docs WHERE workspace_id = $${paramIdx++}`;
         const params = [workspaceId];
         if (args.category_id) {
-          query += ' AND category_id = ?';
+          query += ` AND category_id = $${paramIdx++}`;
           params.push(args.category_id);
         }
         query += ' ORDER BY sort_order, created_at';
-        return { docs: db.prepare(query).all(...params) };
+        return { docs: await queryAll(query, params) };
       }
       case 'get_doc_children': {
-        const children = stmtDocChildren.all(args.parent_doc_id);
+        const children = await queryAll('SELECT * FROM docs WHERE parent_id = $1 ORDER BY sort_order, created_at', [args.parent_doc_id]);
         return { children };
       }
       case 'get_doc_breadcrumbs': {
-        const breadcrumbs = stmtDocBreadcrumbs.all(args.doc_id).map(r => ({ id: r.id, title: r.title }));
+        const breadcrumbs = (await queryAll(
+          `WITH RECURSIVE crumbs(id, title, parent_id, depth) AS (
+            SELECT id, title, parent_id, 0 FROM docs WHERE id = $1
+            UNION ALL
+            SELECT d.id, d.title, d.parent_id, crumbs.depth + 1
+            FROM docs d INNER JOIN crumbs ON d.id = crumbs.parent_id
+            WHERE crumbs.depth < 50
+          )
+          SELECT id, title FROM crumbs ORDER BY depth DESC`,
+          [args.doc_id]
+        )).map(r => ({ id: r.id, title: r.title }));
         return { breadcrumbs };
       }
       case 'get_workspace_stats': {
-        const total      = db.prepare('SELECT COUNT(*) as count FROM tasks WHERE workspace_id = ?').get(workspaceId).count;
-        const completed  = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = ? AND status = 'Completed'").get(workspaceId).count;
-        const inProgress = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = ? AND status = 'In process'").get(workspaceId).count;
-        const stalled    = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = ? AND status = 'Stalled'").get(workspaceId).count;
+        const total      = (await queryOne('SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1', [workspaceId])).count;
+        const completed  = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Completed'", [workspaceId])).count;
+        const inProgress = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'In process'", [workspaceId])).count;
+        const stalled    = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Stalled'", [workspaceId])).count;
         return { total, completed, inProgress, stalled };
       }
       case 'merge_task_custom_fields': {
-        const row = stmtGetTaskById.get(args.task_id);
+        const row = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);
         if (!row || row.workspace_id !== workspaceId) return { error: 'Task not found' };
         const parsed = parseTaskRow({ ...row });
         const prev = parsed.custom_fields || {};
@@ -1073,19 +1054,19 @@ function executeTool(name, rawArgs, context) {
         try {
           cfJson = JSON.stringify(next);
         } catch (_) {}
-        stmtUpdateCustomFields.run(cfJson, args.task_id);
-        const task = parseTaskRow(stmtGetTaskById.get(args.task_id));
+        await execute("UPDATE tasks SET custom_fields = $1, updated_at = NOW() WHERE id = $2", [cfJson, args.task_id]);
+        const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]));
         return { ok: true, task };
       }
       case 'preview_public_share': {
-        const share = stmtGetShareById.get(args.share_id);
+        const share = await queryOne('SELECT * FROM shares WHERE id = $1', [args.share_id]);
         if (!share) return { error: 'Share not found' };
         if (share.doc_id) {
-          const doc = stmtGetDocById.get(share.doc_id);
+          const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [share.doc_id]);
           if (!doc) return { error: 'Document not found' };
           return { share, doc, type: 'document' };
         }
-        const { tasks, categoryName } = loadTasksForCategory(share.category_id, workspaceId);
+        const { tasks, categoryName } = await loadTasksForCategory(share.category_id, workspaceId);
         const metrics = computeTaskMetrics(tasks);
         const isEdit = share.mode === 'edit';
         const responseTasks = isEdit
@@ -1101,102 +1082,130 @@ function executeTool(name, rawArgs, context) {
       case 'create_doc': {
         const id = uuidv4();
         const parent_id = args.parent_id || null;
-        const maxOrder = stmtNextDocOrder.get(parent_id);
-        stmtInsertDoc.run(id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next, workspaceId);
-        return { doc: stmtGetDocById.get(id) };
+        const maxOrder = parent_id
+          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id = $1', [parent_id])
+          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL');
+        await execute(
+          'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next, workspaceId]
+        );
+        const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [id]);
+        return { doc };
       }
       case 'update_doc': {
-        const docToUpdate = stmtGetDocById.get(args.doc_id);
+        const docToUpdate = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
         if (!docToUpdate || docToUpdate.workspace_id !== workspaceId) return { error: 'Document not found' };
         const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
         const updates = [];
         const params = [];
+        let idx = 1;
         for (const field of fields) {
           if (args[field] !== undefined) {
-            updates.push(`${field} = ?`);
+            updates.push(`${field} = $${idx++}`);
             params.push(args[field]);
           }
         }
         if (updates.length === 0) return { error: 'No fields to update' };
-        updates.push("updated_at = datetime('now')");
+        updates.push('updated_at = NOW()');
         params.push(args.doc_id);
-        db.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-        return { doc: stmtGetDocById.get(args.doc_id) };
+        await execute(`UPDATE docs SET ${updates.join(', ')} WHERE id = $${idx}`, params);
+        const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
+        return { doc };
       }
       case 'delete_doc': {
-        const existing = stmtGetDocById.get(args.doc_id);
+        const existing = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
         if (!existing || existing.workspace_id !== workspaceId) return { error: 'Document not found' };
-        const allDocIds = stmtDocDescendants.all(args.doc_id).map(r => r.id);
-        const deleteTx = db.transaction(() => {
-          const ph = allDocIds.map(() => '?').join(',');
-          db.prepare(`DELETE FROM shares WHERE doc_id IN (${ph})`).run(...allDocIds);
-          db.prepare(`DELETE FROM docs WHERE id IN (${ph})`).run(...allDocIds);
+        const allDocIds = (await queryAll(
+          `WITH RECURSIVE tree(id) AS (
+            SELECT id FROM docs WHERE id = $1
+            UNION ALL
+            SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
+          ) SELECT id FROM tree`,
+          [args.doc_id]
+        )).map(r => r.id);
+
+        await transaction(async (client) => {
+          await client.execute('DELETE FROM shares WHERE doc_id = ANY($1::text[])', [allDocIds]);
+          await client.execute('DELETE FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
         });
-        deleteTx();
         return { ok: true, deleted: args.doc_id };
       }
       case 'list_shares': {
         if (args.doc_id) {
-          return { shares: db.prepare('SELECT * FROM shares WHERE doc_id = ? AND workspace_id = ?').all(args.doc_id, workspaceId) };
+          return { shares: await queryAll('SELECT * FROM shares WHERE doc_id = $1 AND workspace_id = $2', [args.doc_id, workspaceId]) };
         }
         if (args.category_id) {
-          return { shares: db.prepare('SELECT * FROM shares WHERE category_id = ? AND doc_id IS NULL AND workspace_id = ?').all(args.category_id, workspaceId) };
+          return { shares: await queryAll('SELECT * FROM shares WHERE category_id = $1 AND doc_id IS NULL AND workspace_id = $2', [args.category_id, workspaceId]) };
         }
         if (args.all_tasks) {
-          return { shares: db.prepare('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND workspace_id = ?').all(workspaceId) };
+          return { shares: await queryAll('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND workspace_id = $1', [workspaceId]) };
         }
-        return { shares: db.prepare('SELECT * FROM shares WHERE workspace_id = ?').all(workspaceId) };
+        return { shares: await queryAll('SELECT * FROM shares WHERE workspace_id = $1', [workspaceId]) };
       }
       case 'create_share': {
         const modeVal = ['view', 'edit'].includes(args.mode) ? args.mode : 'view';
         const scopeVal = normalizeShareScope(args.scope, { hasDocument: Boolean(args.doc_id) });
         const isPublicVal = args.is_public !== undefined ? (args.is_public ? 1 : 0) : 1;
-        let existing;
+        let existingShare;
         if (args.doc_id) {
-          existing = stmtFindShareForDoc.get(args.doc_id, modeVal, isPublicVal);
+          existingShare = await queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3', [args.doc_id, modeVal, isPublicVal]);
         } else {
-          existing = stmtFindShareForCat.get(args.category_id || null, modeVal, isPublicVal);
+          if (args.category_id) {
+            existingShare = await queryOne('SELECT * FROM shares WHERE category_id = $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3', [args.category_id, modeVal, isPublicVal]);
+          } else {
+            existingShare = await queryOne('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND mode = $1 AND is_public = $2', [modeVal, isPublicVal]);
+          }
         }
-        if (existing) return { share: existing, note: 'Existing share returned' };
+        if (existingShare) return { share: existingShare, note: 'Existing share returned' };
         const id = uuidv4();
-        stmtInsertShare.run(id, args.category_id || null, args.doc_id || null, scopeVal, modeVal, isPublicVal, workspaceId);
-        return { share: stmtGetShareById.get(id) };
+        await execute(
+          'INSERT INTO shares (id, category_id, doc_id, scope, mode, is_public, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [id, args.category_id || null, args.doc_id || null, scopeVal, modeVal, isPublicVal, workspaceId]
+        );
+        const share = await queryOne('SELECT * FROM shares WHERE id = $1', [id]);
+        return { share };
       }
       case 'delete_share': {
-        stmtDeleteShare.run(args.share_id);
+        await execute('DELETE FROM shares WHERE id = $1', [args.share_id]);
         return { ok: true };
       }
       case 'duplicate_task': {
         const { task_id, new_title } = args;
-        const existing = stmtGetTaskById.get(task_id);
-        if (!existing || existing.workspace_id !== workspaceId) return { error: `Task not found: ${task_id}` };
-        const src = parseTaskRow(existing);
+        const existingRow = await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]);
+        if (!existingRow || existingRow.workspace_id !== workspaceId) return { error: `Task not found: ${task_id}` };
+        const src = parseTaskRow(existingRow);
         const newId = uuidv4();
-        const num = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId).next;
-        const order = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId).next;
+        const num = (await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+        const order = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
         const titleStr = new_title ? String(new_title).slice(0, 500) : `${src.title} (copy)`;
-        stmtInsertTask.run(
-          newId, num, titleStr,
-          src.priority ?? 'Normal', src.status ?? 'Todo',
-          src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
-          src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
-          src.overdue ?? null, src.documents ?? null, null, // clear result on duplicate
-          src.external_links ?? null, src.description ?? null, src.category_id ?? null,
-          order,
-          src.custom_fields ? JSON.stringify(src.custom_fields) : null,
-          src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
-          src.reminders ? JSON.stringify(src.reminders) : null,
-          workspaceId
+        await execute(
+          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+          [
+            newId, num, titleStr,
+            src.priority ?? 'Normal', src.status ?? 'Todo',
+            src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
+            src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
+            src.overdue ?? null, src.documents ?? null, null, // clear result on duplicate
+            src.external_links ?? null, src.description ?? null, src.category_id ?? null,
+            order,
+            src.custom_fields ? JSON.stringify(src.custom_fields) : null,
+            src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
+            src.reminders ? JSON.stringify(src.reminders) : null,
+            workspaceId,
+          ]
         );
-        return { task: parseTaskRow(stmtGetTaskById.get(newId)) };
+        const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [newId]));
+        return { task };
       }
       case 'set_task_reminders': {
         const { task_id, reminders } = args;
-        const taskToRemind = stmtGetTaskById.get(task_id);
+        const taskToRemind = await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]);
         if (!taskToRemind || taskToRemind.workspace_id !== workspaceId) return { error: `Task not found: ${task_id}` };
         const stored = normalizeRemindersForStore(Array.isArray(reminders) ? reminders : []);
-        stmtUpdateTaskReminders.run(stored.length > 0 ? JSON.stringify(stored) : null, task_id);
-        return { task: parseTaskRow(stmtGetTaskById.get(task_id)) };
+        await execute("UPDATE tasks SET reminders = $1, updated_at = NOW() WHERE id = $2", [stored.length > 0 ? JSON.stringify(stored) : null, task_id]);
+        const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]));
+        return { task };
       }
       case 'bulk_move_tasks': {
         const { task_ids, category_id, work_for } = args;
@@ -1204,13 +1213,16 @@ function executeTool(name, rawArgs, context) {
         const moved = [];
         const failed = [];
         for (const id of task_ids) {
-          const taskRow = stmtGetTaskById.get(id);
+          const taskRow = await queryOne('SELECT * FROM tasks WHERE id = $1', [id]);
           if (!taskRow || taskRow.workspace_id !== workspaceId) { failed.push(id); continue; }
           const cur = parseTaskRow(taskRow);
-          stmtBulkMoveTask.run(
-            category_id !== undefined ? (category_id || null) : cur.category_id,
-            work_for !== undefined ? (work_for || null) : cur.work_for,
-            id
+          await execute(
+            "UPDATE tasks SET category_id = $1, work_for = $2, updated_at = NOW() WHERE id = $3",
+            [
+              category_id !== undefined ? (category_id || null) : cur.category_id,
+              work_for !== undefined ? (work_for || null) : cur.work_for,
+              id,
+            ]
           );
           moved.push(id);
         }
@@ -1223,21 +1235,25 @@ function executeTool(name, rawArgs, context) {
         for (const t of inputTasks) {
           if (!t.title) continue;
           const id = uuidv4();
-          const num = db.prepare('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId).next;
-          const order = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = ?').get(workspaceId).next;
+          const num = (await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          const order = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
           const defaults = applyCreateTaskDefaults(t, context);
-          stmtInsertTask.run(
-            id, num, String(t.title).slice(0, 500),
-            defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
-            t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
-            t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
-            t.overdue ?? null, t.documents ?? null, t.result ?? null,
-            t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
-            order,
-            t.custom_fields ? JSON.stringify(t.custom_fields) : null,
-            defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
-            t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null,
-            workspaceId
+          await execute(
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            [
+              id, num, String(t.title).slice(0, 500),
+              defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
+              t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
+              t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
+              t.overdue ?? null, t.documents ?? null, t.result ?? null,
+              t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
+              order,
+              t.custom_fields ? JSON.stringify(t.custom_fields) : null,
+              defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
+              t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null,
+              workspaceId,
+            ]
           );
           created.push({ id, title: t.title });
         }
@@ -1248,10 +1264,10 @@ function executeTool(name, rawArgs, context) {
         let taskRow;
         const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         if (uuidRe.test(String(task_id_or_title))) {
-          taskRow = stmtGetTaskById.get(task_id_or_title);
+          taskRow = await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id_or_title]);
           if (taskRow && taskRow.workspace_id !== workspaceId) taskRow = null;
         } else {
-          const rows = stmtSearchTasksByTitle.all(`%${task_id_or_title}%`);
+          const rows = await queryAll('SELECT * FROM tasks WHERE title LIKE $1 ORDER BY sort_order, task_number LIMIT 10', [`%${task_id_or_title}%`]);
           taskRow = rows.find(r => r.workspace_id === workspaceId) ?? null;
         }
         if (!taskRow) return { error: `No task found matching: ${task_id_or_title}` };
@@ -1259,11 +1275,14 @@ function executeTool(name, rawArgs, context) {
         // Create a result document for execution output
         const docId = uuidv4();
         const docTitle = `AI Result: ${task.title}`;
-        const docOrder = stmtNextDocOrder.get(null).next;
+        const docOrder = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL')).next;
         const placeholderContent = `# ${docTitle}\n\n*Execution in progress...*\n`;
-        stmtInsertDoc.run(docId, docTitle, placeholderContent, null, task.category_id ?? null, docOrder, workspaceId);
+        await execute(
+          'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [docId, docTitle, placeholderContent, null, task.category_id ?? null, docOrder, workspaceId]
+        );
         // Mark task In process immediately
-        stmtUpdateTaskStatusResult.run('In process', `Execution doc: ${docId}`, task.id);
+        await execute("UPDATE tasks SET status = $1, result = $2, updated_at = NOW() WHERE id = $3", ['In process', `Execution doc: ${docId}`, task.id]);
         return {
           task,
           execution_doc_id: docId,
@@ -1285,10 +1304,10 @@ function buildSystemPrompt(context, cfg) {
   const hintLines = hints.length
     ? hints.map((h) => `- "${h.label}" → custom_fields key "${h.fieldKey}"`).join('\n')
     : '(no custom columns in current layout)';
-    
+
   const now = new Date();
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
-  
+
   return `You are an autonomous assistant for the MaverNote task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. The current year is ${vnYear}.
 
 Rules:
@@ -1372,7 +1391,7 @@ async function openaiChat(messages, tools, { model: modelOpt, temperature: tempO
 }
 
 async function runAiChat(history, context) {
-  const cfg = getAiConfig();
+  const cfg = await getAiConfig();
   const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
   const tools = getTools(cfg.tools_disabled);
@@ -1402,7 +1421,7 @@ async function runAiChat(history, context) {
       });
       for (const tc of msg.tool_calls) {
         const fn = tc.function;
-        const result = executeTool(fn.name, fn.arguments, context);
+        const result = await executeTool(fn.name, fn.arguments, context);
         apiMessages.push({
           role: 'tool',
           tool_call_id: tc.id,
@@ -1469,7 +1488,7 @@ async function parseOpenAiStream(streamResponse, onToken) {
 }
 
 async function runAiChatStream(history, context, onToken) {
-  const cfg = getAiConfig();
+  const cfg = await getAiConfig();
   const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
   const model = cfg.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -1507,7 +1526,7 @@ async function runAiChatStream(history, context, onToken) {
       const calls = Object.values(toolCallsMap);
       apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
       for (const tc of calls) {
-        const result = executeTool(tc.function.name, tc.function.arguments, context);
+        const result = await executeTool(tc.function.name, tc.function.arguments, context);
         apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
       }
     } else {

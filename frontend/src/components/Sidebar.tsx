@@ -18,6 +18,7 @@ import {
   Layers,
   Sun,
   Moon,
+  Users,
 } from 'lucide-react';
 import { Category, CategoryDropAction, CategoryTree } from '@/types';
 import { resolveParentForNewItem } from '@/lib/resolve-category-parent';
@@ -36,6 +37,7 @@ interface SidebarProps {
   onDeleteCategory: (id: string) => Promise<void>;
   onDuplicateCategory: (id: string) => Promise<void>;
   onMoveCategory: (dragId: string, action: CategoryDropAction) => Promise<void>;
+  onManageMembers?: (categoryId: string) => void;
 }
 
 function buildTree(categories: Category[]): CategoryTree[] {
@@ -504,6 +506,7 @@ export default function Sidebar({
   onDeleteCategory,
   onDuplicateCategory,
   onMoveCategory,
+  onManageMembers,
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [newOpen, setNewOpen] = useState(true);
@@ -1043,6 +1046,22 @@ export default function Sidebar({
             <Copy size={14} style={{ color: 'var(--text-tertiary)' }} className="shrink-0" />
             <span>Duplicate</span>
           </button>
+          {onManageMembers && (
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] hover:bg-[var(--sidebar-hover)] transition-colors"
+              style={{ color: 'var(--text-primary)' }}
+              onClick={() => {
+                const id = rowContextMenu.node.id;
+                setRowContextMenu(null);
+                onManageMembers(id);
+              }}
+            >
+              <Users size={14} style={{ color: 'var(--text-tertiary)' }} className="shrink-0" />
+              <span>Members</span>
+            </button>
+          )}
           <div className="my-1 border-t border-[var(--border-color)]" />
           <button
             type="button"

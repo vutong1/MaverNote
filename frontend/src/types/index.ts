@@ -48,6 +48,8 @@ export interface Task {
   work_for: string;
   /** Comma-separated names of people responsible (e.g. "An, Bình"). */
   assignees: string;
+  /** IDs of users assigned to this task */
+  assigned_user_ids?: string[];
   notes: string;
   estimate_deadline: string;
   end_date: string;
@@ -203,11 +205,49 @@ export interface WorkspaceMember {
   email?: string;
 }
 
+export interface CategoryMember {
+  category_id: string;
+  user_id: string;
+  role: 'admin' | 'member' | 'viewer';
+  joined_at: string;
+  name?: string;
+  email?: string;
+}
+
+export interface AssignableUser {
+  id: string;
+  name: string;
+  email: string;
+  source?: 'workspace' | 'project';
+}
+
+export interface DocMember {
+  doc_id: string;
+  user_id: string;
+  role: 'editor' | 'viewer';
+  joined_at: string;
+  name?: string;
+  email?: string;
+}
+
 // ── New feature types ──────────────────────────────────────────────────────
 
 export interface TaskComment {
   id: string;
   task_id: string;
+  user_id: string;
+  user_name?: string;
+  user_email?: string;
+  content: string;
+  content_html?: string;
+  parent_comment_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocComment {
+  id: string;
+  doc_id: string;
   user_id: string;
   user_name?: string;
   user_email?: string;
@@ -325,3 +365,64 @@ export interface Sprint {
   task_count?: number;
   completed_count?: number;
 }
+
+// ── WebSocket & Real-time Collaboration Types ──────────────────────────────
+
+export interface WsAuthOk {
+  type: 'auth-ok';
+  user_id: string;
+  email: string;
+}
+
+export interface WsEntityChange {
+  type: 'entity-change';
+  workspace_id: string;
+  entity_type: 'task' | 'doc' | 'category' | 'comment' | 'sprint' | 'tag';
+  action: 'create' | 'update' | 'delete' | 'reorder';
+  entity_id: string;
+  data?: Record<string, unknown>;
+}
+
+export interface WsDocSync {
+  type: 'doc-sync';
+  doc_id: string;
+  state: string; // base64
+}
+
+export interface WsDocUpdate {
+  type: 'doc-update';
+  doc_id: string;
+  update: string; // base64
+  user_id?: string;
+}
+
+export interface WsPresence {
+  type: 'presence';
+  doc_id: string;
+  users: Array<{ user_id: string; email: string; name: string }>;
+}
+
+export interface WsAwarenessUpdate {
+  type: 'awareness-update';
+  doc_id: string;
+  update: string; // base64
+  user_id?: string;
+}
+
+export interface WsCursorUpdate {
+  type: 'cursor-update';
+  doc_id: string;
+  user_id?: string;
+  cursor: Record<string, unknown>;
+}
+
+export type WsServerMessage =
+  | WsAuthOk
+  | { type: 'auth-error'; message: string }
+  | WsEntityChange
+  | WsDocSync
+  | WsDocUpdate
+  | WsPresence
+  | WsAwarenessUpdate
+  | WsCursorUpdate
+  | { type: 'error'; message: string };

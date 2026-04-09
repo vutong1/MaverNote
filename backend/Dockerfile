@@ -1,7 +1,7 @@
 FROM node:22-slim
 
-# better-sqlite3 requires native compilation
-RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
+# PostgreSQL client tools for pg_dump (used by backup-scheduler)
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -12,8 +12,8 @@ RUN npm install --omit=dev
 # Copy source files
 COPY . .
 
-# Persistent data directory (mount a named volume here)
-RUN mkdir -p /data
+# Persistent data directory for backups
+RUN mkdir -p /data/backups
 ENV DATA_DIR=/data
 
 EXPOSE 4000
