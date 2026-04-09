@@ -265,33 +265,42 @@ export default function LifeCalendarPage() {
             Loading tasks…
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            {/* Year labels row */}
-            <div className="flex mb-1" style={{ gap: '2px' }}>
-              <div style={{ width: 28 }} />
-              {Array.from({ length: lifeExpectancy }, (_, y) => (
+          <div>
+            {/* Week-of-year column headers (W1 … W52) */}
+            <div className="flex items-center mb-1" style={{ gap: '2px' }}>
+              {/* space for year label */}
+              <div style={{ width: 36 }} />
+              {Array.from({ length: WEEKS_PER_YEAR }, (_, w) => (
                 <div
-                  key={y}
+                  key={w}
                   className="text-center text-[9px] shrink-0 font-medium"
-                  style={{ width: 10, color: y % 10 === 0 ? 'var(--text-secondary)' : 'transparent', userSelect: 'none' }}
+                  style={{
+                    width: 11,
+                    color: (w + 1) % 4 === 1 ? 'var(--text-tertiary)' : 'transparent',
+                    userSelect: 'none',
+                  }}
                 >
-                  {y}
+                  {w + 1}
                 </div>
               ))}
             </div>
 
-            {/* Grid: 52 rows = 52 weeks per year, columns = age years */}
-            {Array.from({ length: WEEKS_PER_YEAR }, (_, weekOfYear) => (
-              <div key={weekOfYear} className="flex items-center" style={{ gap: '2px', marginBottom: '2px' }}>
-                {/* Week label */}
+            {/* Grid: each row = 1 year of life, each dot = 1 week within that year */}
+            {Array.from({ length: lifeExpectancy }, (_, year) => (
+              <div key={year} className="flex items-center" style={{ gap: '2px', marginBottom: '2px' }}>
+                {/* Year label */}
                 <div
-                  className="text-[9px] font-medium shrink-0 text-right pr-1"
-                  style={{ width: 24, color: weekOfYear % 4 === 0 ? 'var(--text-tertiary)' : 'transparent', userSelect: 'none' }}
+                  className="text-[9px] font-medium shrink-0 text-right pr-1.5"
+                  style={{
+                    width: 34,
+                    color: year % 5 === 0 ? 'var(--text-secondary)' : 'transparent',
+                    userSelect: 'none',
+                  }}
                 >
-                  {weekOfYear + 1}
+                  {year}
                 </div>
-                {/* Dots for each year */}
-                {Array.from({ length: lifeExpectancy }, (_, year) => {
+                {/* 52 week-dots */}
+                {Array.from({ length: WEEKS_PER_YEAR }, (_, weekOfYear) => {
                   const wi = year * WEEKS_PER_YEAR + weekOfYear;
                   const isPast = wi < currentWeekIndex;
                   const isCurrent = wi === currentWeekIndex;
@@ -320,15 +329,9 @@ export default function LifeCalendarPage() {
                       key={wi}
                       type="button"
                       onClick={(e) => handleDotClick(e, wi)}
-                      title={`Age ${year}, week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
+                      title={`Year ${year + birthYear} (age ${year}), week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
                       className="shrink-0 rounded-[1.5px] transition-transform hover:scale-150 hover:z-10 focus:outline-none"
-                      style={{
-                        width: 10,
-                        height: 10,
-                        background: bg,
-                        border,
-                        position: 'relative',
-                      }}
+                      style={{ width: 11, height: 11, background: bg, border, position: 'relative' }}
                     />
                   );
                 })}
@@ -370,7 +373,7 @@ export default function LifeCalendarPage() {
                 {formatDate(popup.weekStart)} – {formatDate(popup.weekEnd)}
               </div>
               <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
-                Week {(popup.weekIndex % WEEKS_PER_YEAR) + 1} · Age {Math.floor(popup.weekIndex / WEEKS_PER_YEAR)}
+                Week {(popup.weekIndex % WEEKS_PER_YEAR) + 1} of year · Age {Math.floor(popup.weekIndex / WEEKS_PER_YEAR)} · {birthYear + Math.floor(popup.weekIndex / WEEKS_PER_YEAR)}
               </div>
             </div>
             <button
