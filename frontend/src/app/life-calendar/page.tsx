@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -8,52 +8,48 @@ import { api } from '@/lib/api';
 import type { Task } from '@/types';
 import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle } from 'lucide-react';
 
-// ── Config ──────────────────────────────────────────────────────────────────
-const LIFE_EXPECTANCY = 90; // years
+// ── Config ───────────────────────────────────────────────────────────────────
+const LIFE_EXPECTANCY_DEFAULT = 90;
 const WEEKS_PER_YEAR = 52;
-const TOTAL_WEEKS = LIFE_EXPECTANCY * WEEKS_PER_YEAR;
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+type CalView = 'week' | 'month' | 'year';
+
+const DEFAULT_COLORS = {
+  past: '#007aff',
+  current: '#34c759',
+  future: '#8e8e93',
+  task: '#ff9500',
+};
+
+const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function hexWithOpacity(hex: string, alpha: number): string {
+  if (!hex.startsWith('#') || hex.length < 7) return `rgba(142,142,147,${alpha})`;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
 function getBirthYear(): number {
   if (typeof window === 'undefined') return 1990;
   const saved = localStorage.getItem('life_calendar_birth_year');
-  if (saved) return parseInt(saved, 10);
-  return 1990;
-}
-
-function getWeekStart(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay(); // 0=Sun
-  d.setDate(d.getDate() - day);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function getWeekEnd(date: Date): Date {
-  const start = getWeekStart(date);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-  return end;
+  return saved ? parseInt(saved, 10) : 1990;
 }
 
 function parseTaskDate(d: string): Date | null {
   if (!d) return null;
-  // DD/MM/YYYY
   const ddmm = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (ddmm) return new Date(+ddmm[3], +ddmm[2] - 1, +ddmm[1]);
   const iso = new Date(d);
-  if (!isNaN(iso.getTime())) return iso;
-  return null;
+  return isNaN(iso.getTime()) ? null : iso;
 }
 
-/** Return the week-index (0-based) from birth date for a given date */
 function weekIndexForDate(birthDate: Date, targetDate: Date): number {
-  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
-  return Math.floor((targetDate.getTime() - birthDate.getTime()) / msPerWeek);
+  return Math.floor((targetDate.getTime() - birthDate.getTime()) / (7 * 86_400_000));
 }
 
-/** Return the Date for the start of week at index */
 function dateForWeekIndex(birthDate: Date, index: number): Date {
   const d = new Date(birthDate);
   d.setDate(d.getDate() + index * 7);
@@ -84,11 +80,19 @@ function StatusIcon({ status }: { status: string }) {
   return <Circle size={12} style={{ color: 'var(--text-tertiary)' }} />;
 }
 
+function getTaskDates(task: Task): Date[] {
+  const dates: Date[] = [];
+  for (const key of ['created_at', 'estimate_deadline', 'start_date', 'end_date'] as const) {
+    const v = task[key];
+    if (v) { const d = parseTaskDate(v); if (d) dates.push(d); }
+  }
+  return dates;
+}
+
 // ── Types ────────────────────────────────────────────────────────────────────
-interface WeekPopup {
-  weekIndex: number;
-  weekStart: Date;
-  weekEnd: Date;
+interface CellPopup {
+  label: string;
+  sublabel: string;
   tasks: Task[];
   x: number;
   y: number;
@@ -110,30 +114,41 @@ export default function LifeCalendarPage() {
     return parseInt(localStorage.getItem('life_calendar_birth_day') || '1', 10);
   });
   const [lifeExpectancy, setLifeExpectancy] = useState<number>(() => {
-    if (typeof window === 'undefined') return LIFE_EXPECTANCY;
-    return parseInt(localStorage.getItem('life_calendar_expectancy') || String(LIFE_EXPECTANCY), 10);
+    if (typeof window === 'undefined') return LIFE_EXPECTANCY_DEFAULT;
+    return parseInt(localStorage.getItem('life_calendar_expectancy') || String(LIFE_EXPECTANCY_DEFAULT), 10);
+  });
+  const [calView, setCalView] = useState<CalView>(() => {
+    if (typeof window === 'undefined') return 'week';
+    return (localStorage.getItem('life_calendar_view') as CalView) || 'week';
+  });
+  const [colors, setColors] = useState<typeof DEFAULT_COLORS>(() => {
+    if (typeof window === 'undefined') return DEFAULT_COLORS;
+    try {
+      const saved = localStorage.getItem('life_calendar_colors');
+      return saved ? { ...DEFAULT_COLORS, ...JSON.parse(saved) } : DEFAULT_COLORS;
+    } catch { return DEFAULT_COLORS; }
   });
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [popup, setPopup] = useState<WeekPopup | null>(null);
+  const [popup, setPopup] = useState<CellPopup | null>(null);
 
-  // Redirect to login if needed
-  useEffect(() => {
-    if (!user) router.replace('/login');
-  }, [user, router]);
+  useEffect(() => { if (!user) router.replace('/login'); }, [user, router]);
 
-  // Fetch all tasks
   useEffect(() => {
     if (!currentWorkspace?.id) return;
     setLoading(true);
-    api.tasks.list(currentWorkspace.id).then(t => {
-      setTasks(t);
-    }).catch(() => {}).finally(() => setLoading(false));
+    api.tasks.list(currentWorkspace.id)
+      .then(t => setTasks(t))
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, [currentWorkspace?.id]);
 
-  // Derived birth date
+  useEffect(() => {
+    localStorage.setItem('life_calendar_view', calView);
+  }, [calView]);
+
   const birthDate = useMemo(() => {
     const d = new Date(birthYear, birthMonth, birthDay);
     d.setHours(0, 0, 0, 0);
@@ -141,76 +156,101 @@ export default function LifeCalendarPage() {
   }, [birthYear, birthMonth, birthDay]);
 
   const totalWeeks = lifeExpectancy * WEEKS_PER_YEAR;
-  const now = new Date();
-  const currentWeekIndex = weekIndexForDate(birthDate, now);
+  const now = useMemo(() => new Date(), []);
+  const currentWeekIndex = useMemo(() => weekIndexForDate(birthDate, now), [birthDate, now]);
+  const currentMonthIndex = useMemo(
+    () => (now.getFullYear() - birthDate.getFullYear()) * 12 + (now.getMonth() - birthDate.getMonth()),
+    [birthDate, now]
+  );
+  const currentYearIndex = useMemo(
+    () => now.getFullYear() - birthDate.getFullYear(),
+    [birthDate, now]
+  );
 
-  // Map each task to one or more week indexes based on dates present
   const tasksByWeek = useMemo<Map<number, Task[]>>(() => {
     const map = new Map<number, Task[]>();
     for (const task of tasks) {
-      const dates: Date[] = [];
-      if (task.created_at) {
-        const d = parseTaskDate(task.created_at);
-        if (d) dates.push(d);
-      }
-      if (task.estimate_deadline) {
-        const d = parseTaskDate(task.estimate_deadline);
-        if (d) dates.push(d);
-      }
-      if (task.start_date) {
-        const d = parseTaskDate(task.start_date);
-        if (d) dates.push(d);
-      }
-      if (task.end_date) {
-        const d = parseTaskDate(task.end_date);
-        if (d) dates.push(d);
-      }
-      const weeksAdded = new Set<number>();
-      for (const d of dates) {
+      const added = new Set<number>();
+      for (const d of getTaskDates(task)) {
         const wi = weekIndexForDate(birthDate, d);
-        if (wi >= 0 && wi < totalWeeks && !weeksAdded.has(wi)) {
-          weeksAdded.add(wi);
-          const arr = map.get(wi) ?? [];
-          arr.push(task);
-          map.set(wi, arr);
+        if (wi >= 0 && wi < totalWeeks && !added.has(wi)) {
+          added.add(wi);
+          const arr = map.get(wi) ?? []; arr.push(task); map.set(wi, arr);
         }
       }
     }
     return map;
   }, [tasks, birthDate, totalWeeks]);
 
+  const tasksByMonth = useMemo<Map<number, Task[]>>(() => {
+    const map = new Map<number, Task[]>();
+    const by = birthDate.getFullYear(), bm = birthDate.getMonth();
+    for (const task of tasks) {
+      const added = new Set<number>();
+      for (const d of getTaskDates(task)) {
+        const mi = (d.getFullYear() - by) * 12 + (d.getMonth() - bm);
+        if (mi >= 0 && mi < lifeExpectancy * 12 && !added.has(mi)) {
+          added.add(mi);
+          const arr = map.get(mi) ?? []; arr.push(task); map.set(mi, arr);
+        }
+      }
+    }
+    return map;
+  }, [tasks, birthDate, lifeExpectancy]);
+
+  const tasksByYear = useMemo<Map<number, Task[]>>(() => {
+    const map = new Map<number, Task[]>();
+    const by = birthDate.getFullYear();
+    for (const task of tasks) {
+      const added = new Set<number>();
+      for (const d of getTaskDates(task)) {
+        const yi = d.getFullYear() - by;
+        if (yi >= 0 && yi < lifeExpectancy && !added.has(yi)) {
+          added.add(yi);
+          const arr = map.get(yi) ?? []; arr.push(task); map.set(yi, arr);
+        }
+      }
+    }
+    return map;
+  }, [tasks, birthDate, lifeExpectancy]);
+
   const saveSettings = useCallback(() => {
     localStorage.setItem('life_calendar_birth_year', String(birthYear));
     localStorage.setItem('life_calendar_birth_month', String(birthMonth));
     localStorage.setItem('life_calendar_birth_day', String(birthDay));
     localStorage.setItem('life_calendar_expectancy', String(lifeExpectancy));
+    localStorage.setItem('life_calendar_colors', JSON.stringify(colors));
     setSettingsOpen(false);
-  }, [birthYear, birthMonth, birthDay, lifeExpectancy]);
+  }, [birthYear, birthMonth, birthDay, lifeExpectancy, colors]);
 
-  const handleDotClick = useCallback((e: React.MouseEvent, weekIndex: number) => {
+  function getDotStyle(isPast: boolean, isCurrent: boolean, hasTask: boolean) {
+    if (isCurrent) return { background: colors.current, border: `1.5px solid ${colors.current}` };
+    if (hasTask && isPast) return { background: colors.task, border: `1px solid ${colors.task}` };
+    if (hasTask) return { background: hexWithOpacity(colors.task, 0.45), border: `1px solid ${colors.task}` };
+    if (isPast) return { background: colors.past, border: 'none' };
+    return { background: hexWithOpacity(colors.future, 0.22), border: 'none' };
+  }
+
+  function openCellPopup(e: React.MouseEvent, label: string, sublabel: string, cellTasks: Task[]) {
     e.stopPropagation();
-    const weekStart = dateForWeekIndex(birthDate, weekIndex);
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    const weekTasks = tasksByWeek.get(weekIndex) ?? [];
     const rect = (e.target as HTMLElement).getBoundingClientRect();
-
-    // Smart positioning
-    const popupW = 320;
-    const popupH = 340;
-    let x = rect.right + 8;
-    let y = rect.top - 8;
-    if (x + popupW > window.innerWidth - 16) x = rect.left - popupW - 8;
-    if (y + popupH > window.innerHeight - 16) y = window.innerHeight - popupH - 16;
+    const pw = 320, ph = 340;
+    let x = rect.right + 8, y = rect.top - 8;
+    if (x + pw > window.innerWidth - 16) x = rect.left - pw - 8;
+    if (y + ph > window.innerHeight - 16) y = window.innerHeight - ph - 16;
     if (y < 8) y = 8;
-
-    setPopup({ weekIndex, weekStart, weekEnd, tasks: weekTasks, x, y });
-  }, [birthDate, tasksByWeek]);
+    setPopup({ label, sublabel, tasks: cellTasks, x, y });
+  }
 
   if (!user) return null;
 
   const weeksLived = Math.min(Math.max(currentWeekIndex, 0), totalWeeks);
   const yearsLived = (weeksLived / WEEKS_PER_YEAR).toFixed(1);
+
+  // Month column headers start from birth month
+  const monthHeaders = Array.from({ length: 12 }, (_, i) =>
+    MONTH_SHORT[(birthDate.getMonth() + i) % 12]
+  );
 
   return (
     <div
@@ -234,10 +274,32 @@ export default function LifeCalendarPage() {
           <Calendar size={18} style={{ color: 'var(--primary)' }} />
           <h1 className="text-[15px] font-semibold tracking-tight">Life Calendar</h1>
         </div>
+
+        {/* View switcher */}
+        <div
+          className="flex items-center ml-2 rounded-lg overflow-hidden border border-[var(--border-color)]"
+          style={{ background: 'var(--sidebar-hover)' }}
+        >
+          {(['week', 'month', 'year'] as CalView[]).map(v => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setCalView(v)}
+              className="px-3 py-1 text-[11px] font-semibold capitalize transition-colors"
+              style={{
+                background: calView === v ? 'var(--primary)' : 'transparent',
+                color: calView === v ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+
         <div className="flex-1" />
         <div className="hidden sm:flex items-center gap-4 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
           <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{weeksLived.toLocaleString()}</span> weeks lived</span>
-          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(totalWeeks - weeksLived).toLocaleString()}</span> weeks remaining</span>
+          <span><span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{(totalWeeks - weeksLived).toLocaleString()}</span> remaining</span>
           <span><span className="font-semibold" style={{ color: 'var(--primary)' }}>{yearsLived}</span> years old</span>
         </div>
         <button
@@ -254,21 +316,20 @@ export default function LifeCalendarPage() {
       <div className="flex-1 pt-14 px-4 sm:px-6 py-6 overflow-auto">
         {/* Legend */}
         <div className="flex flex-wrap gap-4 mb-5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-          <LegendItem color="var(--primary)" label="Past" />
-          <LegendItem color="var(--success)" label="Current week" />
-          <LegendItem color="var(--text-tertiary)" opacity="0.25" label="Future" />
-          <LegendItem color="var(--warning)" label="Has tasks" />
+          <LegendDot color={colors.past} label="Past" />
+          <LegendDot color={colors.current} label={`Current ${calView}`} />
+          <LegendDot color={hexWithOpacity(colors.future, 0.22)} label="Future" />
+          <LegendDot color={colors.task} label="Has tasks" />
         </div>
 
         {loading ? (
           <div className="flex items-center justify-center py-24 text-sm" style={{ color: 'var(--text-secondary)' }}>
             Loading tasks…
           </div>
-        ) : (
+        ) : calView === 'week' ? (
+          /* ── WEEK VIEW ─────────────────────────────────────────────────── */
           <div>
-            {/* Week-of-year column headers (W1 … W52) */}
             <div className="flex items-center mb-1" style={{ gap: '2px' }}>
-              {/* space for year label */}
               <div style={{ width: 36 }} />
               {Array.from({ length: WEEKS_PER_YEAR }, (_, w) => (
                 <div
@@ -285,10 +346,8 @@ export default function LifeCalendarPage() {
               ))}
             </div>
 
-            {/* Grid: each row = 1 year of life, each dot = 1 week within that year */}
             {Array.from({ length: lifeExpectancy }, (_, year) => (
               <div key={year} className="flex items-center" style={{ gap: '2px', marginBottom: '2px' }}>
-                {/* Year label */}
                 <div
                   className="text-[9px] font-medium shrink-0 text-right pr-1.5"
                   style={{
@@ -299,40 +358,151 @@ export default function LifeCalendarPage() {
                 >
                   {year}
                 </div>
-                {/* 52 week-dots */}
                 {Array.from({ length: WEEKS_PER_YEAR }, (_, weekOfYear) => {
                   const wi = year * WEEKS_PER_YEAR + weekOfYear;
                   const isPast = wi < currentWeekIndex;
                   const isCurrent = wi === currentWeekIndex;
                   const hasTasks = tasksByWeek.has(wi);
                   const taskCount = tasksByWeek.get(wi)?.length ?? 0;
-
-                  let bg: string;
-                  let border = 'none';
-                  if (isCurrent) {
-                    bg = 'var(--success)';
-                    border = '1.5px solid var(--success)';
-                  } else if (hasTasks && isPast) {
-                    bg = 'var(--warning)';
-                    border = '1px solid color-mix(in srgb, var(--warning) 60%, transparent)';
-                  } else if (hasTasks && !isPast) {
-                    bg = 'color-mix(in srgb, var(--warning) 55%, transparent)';
-                    border = '1px solid var(--warning)';
-                  } else if (isPast) {
-                    bg = 'var(--primary)';
-                  } else {
-                    bg = 'color-mix(in srgb, var(--text-tertiary) 22%, transparent)';
-                  }
-
+                  const { background, border } = getDotStyle(isPast, isCurrent, hasTasks);
                   return (
                     <button
                       key={wi}
                       type="button"
-                      onClick={(e) => handleDotClick(e, wi)}
-                      title={`Year ${year + birthYear} (age ${year}), week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
+                      onClick={(e) => {
+                        const weekStart = dateForWeekIndex(birthDate, wi);
+                        const weekEnd = new Date(weekStart);
+                        weekEnd.setDate(weekEnd.getDate() + 6);
+                        openCellPopup(
+                          e,
+                          `${formatDate(weekStart)} – ${formatDate(weekEnd)}`,
+                          `Week ${(wi % WEEKS_PER_YEAR) + 1} · Age ${year} · ${birthYear + year}`,
+                          tasksByWeek.get(wi) ?? []
+                        );
+                      }}
+                      title={`Age ${year}, week ${weekOfYear + 1}${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
                       className="shrink-0 rounded-[1.5px] transition-transform hover:scale-150 hover:z-10 focus:outline-none"
-                      style={{ width: 11, height: 11, background: bg, border, position: 'relative' }}
+                      style={{ width: 11, height: 11, background, border, position: 'relative' }}
                     />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ) : calView === 'month' ? (
+          /* ── MONTH VIEW ────────────────────────────────────────────────── */
+          <div>
+            <div className="flex items-center mb-1.5" style={{ gap: '3px' }}>
+              <div style={{ width: 44 }} />
+              {monthHeaders.map((m, i) => (
+                <div
+                  key={i}
+                  className="text-center text-[10px] font-medium shrink-0"
+                  style={{ width: 22, color: 'var(--text-tertiary)', userSelect: 'none' }}
+                >
+                  {m}
+                </div>
+              ))}
+            </div>
+
+            {Array.from({ length: lifeExpectancy }, (_, year) => (
+              <div key={year} className="flex items-center" style={{ gap: '3px', marginBottom: '3px' }}>
+                <div
+                  className="text-[10px] font-medium shrink-0 text-right pr-2"
+                  style={{
+                    width: 42,
+                    color: year % 5 === 0 ? 'var(--text-secondary)' : 'transparent',
+                    userSelect: 'none',
+                  }}
+                >
+                  {year}
+                </div>
+                {Array.from({ length: 12 }, (_, m) => {
+                  const mi = year * 12 + m;
+                  const isPast = mi < currentMonthIndex;
+                  const isCurrent = mi === currentMonthIndex;
+                  const hasTasks = tasksByMonth.has(mi);
+                  const taskCount = tasksByMonth.get(mi)?.length ?? 0;
+                  const absMonth = (birthDate.getMonth() + mi) % 12;
+                  const absYear = birthDate.getFullYear() + Math.floor((birthDate.getMonth() + mi) / 12);
+                  const { background, border } = getDotStyle(isPast, isCurrent, hasTasks);
+                  return (
+                    <button
+                      key={mi}
+                      type="button"
+                      onClick={(e) =>
+                        openCellPopup(
+                          e,
+                          `${MONTH_SHORT[absMonth]} ${absYear}`,
+                          `Age ${year} · Month ${(mi % 12) + 1} of life year ${year + 1}`,
+                          tasksByMonth.get(mi) ?? []
+                        )
+                      }
+                      title={`${MONTH_SHORT[absMonth]} ${absYear} (age ${year})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
+                      className="shrink-0 rounded-[2px] transition-transform hover:scale-125 hover:z-10 focus:outline-none"
+                      style={{ width: 22, height: 22, background, border }}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ) : (
+          /* ── YEAR VIEW ─────────────────────────────────────────────────── */
+          <div>
+            <div className="flex items-center mb-2" style={{ gap: '6px' }}>
+              <div style={{ width: 66 }} />
+              {Array.from({ length: 10 }, (_, i) => (
+                <div
+                  key={i}
+                  className="text-center text-[10px] font-medium shrink-0"
+                  style={{ width: 32, color: 'var(--text-tertiary)', userSelect: 'none' }}
+                >
+                  +{i}
+                </div>
+              ))}
+            </div>
+
+            {Array.from({ length: Math.ceil(lifeExpectancy / 10) }, (_, decade) => (
+              <div key={decade} className="flex items-center" style={{ gap: '6px', marginBottom: '6px' }}>
+                <div
+                  className="text-[11px] font-semibold shrink-0 text-right pr-2"
+                  style={{ width: 64, color: 'var(--text-secondary)', userSelect: 'none' }}
+                >
+                  Age {decade * 10}
+                </div>
+                {Array.from({ length: 10 }, (_, col) => {
+                  const yi = decade * 10 + col;
+                  if (yi >= lifeExpectancy) return <div key={col} style={{ width: 32, height: 32 }} />;
+                  const isPast = yi < currentYearIndex;
+                  const isCurrent = yi === currentYearIndex;
+                  const hasTasks = tasksByYear.has(yi);
+                  const taskCount = tasksByYear.get(yi)?.length ?? 0;
+                  const calYear = birthDate.getFullYear() + yi;
+                  const { background, border } = getDotStyle(isPast, isCurrent, hasTasks);
+                  return (
+                    <button
+                      key={yi}
+                      type="button"
+                      onClick={(e) =>
+                        openCellPopup(
+                          e,
+                          `${calYear}`,
+                          `Age ${yi}–${yi + 1}`,
+                          tasksByYear.get(yi) ?? []
+                        )
+                      }
+                      title={`${calYear} (age ${yi})${hasTasks ? ` · ${taskCount} task${taskCount !== 1 ? 's' : ''}` : ''}`}
+                      className="shrink-0 rounded-lg transition-transform hover:scale-110 hover:z-10 focus:outline-none flex flex-col items-center justify-center"
+                      style={{ width: 32, height: 32, background, border }}
+                    >
+                      <span style={{ fontSize: 8, fontWeight: 700, color: isPast || isCurrent ? 'rgba(255,255,255,0.85)' : hexWithOpacity(colors.future, 0.6), lineHeight: 1 }}>
+                        {calYear}
+                      </span>
+                      <span style={{ fontSize: 7, color: isPast || isCurrent ? 'rgba(255,255,255,0.5)' : hexWithOpacity(colors.future, 0.35), lineHeight: 1, marginTop: 1 }}>
+                        {yi}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -345,12 +515,15 @@ export default function LifeCalendarPage() {
           <Stat label="Total weeks" value={totalWeeks.toLocaleString()} />
           <Stat label="Weeks lived" value={weeksLived.toLocaleString()} />
           <Stat label="Weeks remaining" value={(totalWeeks - weeksLived).toLocaleString()} />
-          <Stat label="% of life lived" value={`${Math.min(100, ((weeksLived / totalWeeks) * 100)).toFixed(1)}%`} />
-          <Stat label="Weeks with tasks" value={tasksByWeek.size.toLocaleString()} />
+          <Stat label="% of life lived" value={`${Math.min(100, (weeksLived / totalWeeks) * 100).toFixed(1)}%`} />
+          <Stat
+            label={`${calView === 'week' ? 'Weeks' : calView === 'month' ? 'Months' : 'Years'} with tasks`}
+            value={(calView === 'week' ? tasksByWeek : calView === 'month' ? tasksByMonth : tasksByYear).size.toLocaleString()}
+          />
         </div>
       </div>
 
-      {/* ── Week popup ─────────────────────────────────────────────────────── */}
+      {/* ── Cell popup ──────────────────────────────────────────────────────── */}
       {popup && (
         <div
           role="dialog"
@@ -366,14 +539,13 @@ export default function LifeCalendarPage() {
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Popup header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)] shrink-0">
             <div>
               <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {formatDate(popup.weekStart)} – {formatDate(popup.weekEnd)}
+                {popup.label}
               </div>
               <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
-                Week {(popup.weekIndex % WEEKS_PER_YEAR) + 1} of year · Age {Math.floor(popup.weekIndex / WEEKS_PER_YEAR)} · {birthYear + Math.floor(popup.weekIndex / WEEKS_PER_YEAR)}
+                {popup.sublabel}
               </div>
             </div>
             <button
@@ -385,12 +557,11 @@ export default function LifeCalendarPage() {
             </button>
           </div>
 
-          {/* Task list */}
           <div className="overflow-y-auto flex-1">
             {popup.tasks.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 gap-2">
                 <Calendar size={24} style={{ color: 'var(--text-tertiary)' }} />
-                <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No tasks this week</p>
+                <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No tasks this period</p>
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-color)]">
@@ -399,11 +570,7 @@ export default function LifeCalendarPage() {
                     key={task.id}
                     type="button"
                     className="w-full flex items-start gap-2.5 px-4 py-3 text-left hover:bg-[var(--bg-hover)] transition-colors"
-                    onClick={() => {
-                      setPopup(null);
-                      // Navigate to main page with this task focused
-                      router.push(`/?task=${task.id}`);
-                    }}
+                    onClick={() => { setPopup(null); router.push(`/?task=${task.id}`); }}
                   >
                     <div className="mt-0.5 shrink-0">
                       <StatusIcon status={task.status} />
@@ -424,7 +591,11 @@ export default function LifeCalendarPage() {
                           <span
                             className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
                             style={{
-                              background: task.priority === 'Important' ? 'color-mix(in srgb, var(--danger) 12%, transparent)' : task.priority === 'Low' ? 'color-mix(in srgb, var(--text-tertiary) 12%, transparent)' : 'color-mix(in srgb, var(--primary) 12%, transparent)',
+                              background: task.priority === 'Important'
+                                ? 'color-mix(in srgb, var(--danger) 12%, transparent)'
+                                : task.priority === 'Low'
+                                ? 'color-mix(in srgb, var(--text-tertiary) 12%, transparent)'
+                                : 'color-mix(in srgb, var(--primary) 12%, transparent)',
                               color: task.priority === 'Important' ? 'var(--danger)' : task.priority === 'Low' ? 'var(--text-tertiary)' : 'var(--primary)',
                             }}
                           >
@@ -449,7 +620,6 @@ export default function LifeCalendarPage() {
             )}
           </div>
 
-          {/* Footer link */}
           {popup.tasks.length > 0 && (
             <div className="px-4 py-2 border-t border-[var(--border-color)] shrink-0">
               <button
@@ -465,7 +635,7 @@ export default function LifeCalendarPage() {
         </div>
       )}
 
-      {/* ── Settings modal ─────────────────────────────────────────────────── */}
+      {/* ── Settings modal ──────────────────────────────────────────────────── */}
       {settingsOpen && (
         <div
           className="fixed inset-0 z-[600] overflow-y-auto overscroll-contain fade-in"
@@ -476,66 +646,129 @@ export default function LifeCalendarPage() {
             <div
               role="dialog"
               aria-modal="true"
-              className="w-full max-w-[min(400px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col border border-[var(--border-color)]"
+              className="w-full max-w-[min(420px,calc(100vw-2rem))] rounded-2xl shadow-2xl modal-dialog-animate glass-surface-strong flex flex-col border border-[var(--border-color)]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4 shrink-0">
-                <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>Life Calendar Settings</h2>
-                <button type="button" className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] transition-colors" onClick={() => setSettingsOpen(false)}>
+                <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Life Calendar Settings
+                </h2>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] transition-colors"
+                  onClick={() => setSettingsOpen(false)}
+                >
                   <X size={15} style={{ color: 'var(--text-tertiary)' }} />
                 </button>
               </div>
-              <div className="p-5 space-y-4">
+
+              <div className="p-5 space-y-5 overflow-y-auto">
                 <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
                   Your data stays local — birth date is stored in your browser only.
                 </p>
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Birth Year</label>
-                    <input
-                      type="number"
-                      min={1900} max={2020}
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                      style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                      value={birthYear}
-                      onChange={e => setBirthYear(+e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Month (1-12)</label>
-                    <input
-                      type="number"
-                      min={1} max={12}
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                      style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                      value={birthMonth + 1}
-                      onChange={e => setBirthMonth(+e.target.value - 1)}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Day</label>
-                    <input
-                      type="number"
-                      min={1} max={31}
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
-                      style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                      value={birthDay}
-                      onChange={e => setBirthDay(+e.target.value)}
-                    />
+
+                {/* Birth date */}
+                <div>
+                  <label className="block text-xs font-semibold mb-2.5" style={{ color: 'var(--text-secondary)' }}>
+                    Birth Date
+                  </label>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] mb-1.5" style={{ color: 'var(--text-tertiary)' }}>Year</label>
+                      <input
+                        type="number" min={1900} max={2020}
+                        className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                        style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                        value={birthYear}
+                        onChange={e => setBirthYear(+e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] mb-1.5" style={{ color: 'var(--text-tertiary)' }}>Month (1–12)</label>
+                      <input
+                        type="number" min={1} max={12}
+                        className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                        style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                        value={birthMonth + 1}
+                        onChange={e => setBirthMonth(+e.target.value - 1)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] mb-1.5" style={{ color: 'var(--text-tertiary)' }}>Day</label>
+                      <input
+                        type="number" min={1} max={31}
+                        className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
+                        style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                        value={birthDay}
+                        onChange={e => setBirthDay(+e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
+
+                {/* Life expectancy */}
                 <div>
-                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Life expectancy (years)</label>
+                  <label className="block text-xs font-semibold mb-2.5" style={{ color: 'var(--text-secondary)' }}>
+                    Life expectancy (years)
+                  </label>
                   <input
-                    type="number"
-                    min={40} max={120}
+                    type="number" min={40} max={120}
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[var(--primary)] bg-transparent"
                     style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
                     value={lifeExpectancy}
                     onChange={e => setLifeExpectancy(+e.target.value)}
                   />
                 </div>
+
+                {/* Color customization */}
+                <div>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      Calendar Colors
+                    </label>
+                    <button
+                      type="button"
+                      className="text-[11px] hover:underline"
+                      style={{ color: 'var(--text-tertiary)' }}
+                      onClick={() => setColors(DEFAULT_COLORS)}
+                    >
+                      Reset defaults
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {([
+                      { key: 'past',    label: 'Lived' },
+                      { key: 'current', label: 'Current' },
+                      { key: 'future',  label: 'Future' },
+                      { key: 'task',    label: 'Has tasks' },
+                    ] as const).map(({ key, label }) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
+                        style={{ borderColor: 'var(--border-color)' }}
+                      >
+                        <div
+                          className="w-7 h-7 rounded-lg shrink-0 border overflow-hidden"
+                          style={{ background: colors[key], borderColor: 'var(--border-color)' }}
+                        >
+                          <input
+                            type="color"
+                            value={colors[key]}
+                            onChange={e => setColors(c => ({ ...c, [key]: e.target.value }))}
+                            className="w-full h-full cursor-pointer opacity-0"
+                            style={{ transform: 'scale(2)' }}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>{label}</div>
+                          <div className="text-[10px] font-mono" style={{ color: 'var(--text-tertiary)' }}>{colors[key]}</div>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
               </div>
+
               <div className="flex justify-end gap-2 px-5 py-4 border-t border-[var(--border-color)] shrink-0">
                 <button
                   type="button"
@@ -562,10 +795,11 @@ export default function LifeCalendarPage() {
   );
 }
 
-function LegendItem({ color, label, opacity }: { color: string; label: string; opacity?: string }) {
+// ── Sub-components ────────────────────────────────────────────────────────────
+function LegendDot({ color, label }: { color: string; label: string }) {
   return (
     <div className="flex items-center gap-1.5">
-      <div className="w-3 h-3 rounded-[2px] shrink-0" style={{ background: color, opacity: opacity ?? 1 }} />
+      <div className="w-3 h-3 rounded-[2px] shrink-0" style={{ background: color }} />
       <span>{label}</span>
     </div>
   );

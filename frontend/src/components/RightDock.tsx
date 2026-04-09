@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -60,6 +61,7 @@ export default function RightDock() {
     return localStorage.getItem('right_dock_collapsed') === 'true';
   });
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [tooltipPos, setTooltipPos] = useState<{ top: number; right: number } | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -69,6 +71,7 @@ export default function RightDock() {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem('right_dock_collapsed', String(collapsed));
+    window.dispatchEvent(new CustomEvent('right-dock-state', { detail: { collapsed } }));
   }, [collapsed, mounted]);
 
   if (!mounted) return null;
@@ -137,23 +140,6 @@ export default function RightDock() {
 
           return (
             <div key={item.href} className="relative flex items-center" style={{ width: '100%' }}>
-              {/* Tooltip */}
-              {isHovered && (
-                <div
-                  className="absolute right-full mr-2 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] font-medium shadow-lg pointer-events-none"
-                  style={{
-                    background: 'var(--card-bg)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border-color)',
-                    backdropFilter: 'var(--vibrancy)',
-                    WebkitBackdropFilter: 'var(--vibrancy)',
-                    zIndex: 200,
-                  }}
-                >
-                  {item.label}
-                </div>
-              )}
-
               <Link
                 href={item.href}
                 className="flex items-center justify-center rounded-xl transition-all duration-150"
@@ -173,8 +159,12 @@ export default function RightDock() {
                     : 'none',
                 }}
                 title={item.label}
-                onMouseEnter={() => setHoveredIndex(i)}
-                onMouseLeave={() => setHoveredIndex(null)}
+                onMouseEnter={(e) => {
+                  setHoveredIndex(i);
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  setTooltipPos({ top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 10 });
+                }}
+                onMouseLeave={() => { setHoveredIndex(null); setTooltipPos(null); }}
               >
                 <span
                   style={{
@@ -203,6 +193,28 @@ export default function RightDock() {
           );
         })}
       </div>
+
+      {/* Portal tooltip — rendered at body level to escape overflow-hidden and transform stacking context */}
+      {mounted && hoveredIndex !== null && tooltipPos && !collapsed && createPortal(
+        <div
+          className="whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] font-medium shadow-lg pointer-events-none"
+          style={{
+            position: 'fixed',
+            top: tooltipPos.top,
+            right: tooltipPos.right,
+            transform: 'translateY(-50%)',
+            background: 'var(--card-bg)',
+            color: 'var(--text-primary)',
+            border: '1px solid var(--border-color)',
+            backdropFilter: 'var(--vibrancy)',
+            WebkitBackdropFilter: 'var(--vibrancy)',
+            zIndex: 9999,
+          }}
+        >
+          {DOCK_ITEMS[hoveredIndex].label}
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

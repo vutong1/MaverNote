@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { ViewMode } from '@/types';
 import {
   Bell,
@@ -42,6 +43,18 @@ export default function Header({
   showViewModeTabs = false,
   onShare,
 }: HeaderProps) {
+  const [dockVisible, setDockVisible] = useState(false);
+
+  useEffect(() => {
+    // Read initial state on client (avoids server/client hydration mismatch)
+    setDockVisible(localStorage.getItem('right_dock_collapsed') !== 'true');
+    const handler = (e: Event) => {
+      setDockVisible(!(e as CustomEvent<{ collapsed: boolean }>).detail.collapsed);
+    };
+    window.addEventListener('right-dock-state', handler);
+    return () => window.removeEventListener('right-dock-state', handler);
+  }, []);
+
   const tabs: { key: ViewMode; label: string; icon: React.ReactNode }[] = [
     { key: 'project', label: 'Project', icon: <List size={14} /> },
     { key: 'today', label: 'To-do List', icon: <Target size={14} /> },
@@ -169,7 +182,7 @@ export default function Header({
           <Link
             href="/settings"
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)' }}
+            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
             aria-label="Settings"
           >
             <Settings size={17} />
@@ -177,7 +190,7 @@ export default function Header({
           <Link
             href="/notifications"
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)' }}
+            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
             aria-label="Notifications"
           >
             <Bell size={17} />
@@ -185,7 +198,7 @@ export default function Header({
           <Link
             href="/ai-agents"
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)' }}
+            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
             aria-label="AI Agents"
           >
             <Bot size={17} />
