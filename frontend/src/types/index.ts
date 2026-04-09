@@ -80,6 +80,9 @@ export interface Task {
 
   /** Tags attached to this task (populated on demand) */
   tags?: Tag[];
+
+  /** Sprint this task is assigned to */
+  sprint_id?: string | null;
 }
 
 export interface CategoryTree extends Category {
@@ -306,4 +309,19 @@ export interface TotpSetupResponse {
   secret: string;
   otpauth_url: string;
   qr_code: string;
+}
+
+export interface Sprint {
+  id: string;
+  workspace_id: string;
+  name: string;
+  goal: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: 'planning' | 'active' | 'completed';
+  created_at: string;
+  updated_at: string;
+  /** Attached by the list endpoint */
+  task_count?: number;
+  completed_count?: number;
 }

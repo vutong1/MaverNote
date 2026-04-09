@@ -546,7 +546,7 @@ function parseSearchOperators(rawSearch) {
 
 app.get('/api/tasks', (req, res) => {
   try {
-    const { category_id, status, priority, search, work_for, workspace_id, page, limit } = req.query;
+    const { category_id, status, priority, search, work_for, workspace_id, page, limit, sprint_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     assertWorkspaceAccess(req.user.id, workspace_id);
     let query = 'SELECT * FROM tasks WHERE workspace_id = ?';
@@ -556,6 +556,11 @@ app.get('/api/tasks', (req, res) => {
     if (status) { query += ' AND status = ?'; params.push(status); }
     if (priority) { query += ' AND priority = ?'; params.push(priority); }
     if (work_for) { query += ' AND work_for = ?'; params.push(work_for); }
+    if (sprint_id === 'none') {
+      query += ' AND (sprint_id IS NULL OR sprint_id = "")';
+    } else if (sprint_id) {
+      query += ' AND sprint_id = ?'; params.push(sprint_id);
+    }
 
     if (search) {
       const { operators, keyword } = parseSearchOperators(String(search).slice(0, 300));
@@ -745,7 +750,7 @@ app.put('/api/tasks/:id', writeLimiter, (req, res) => {
       if (parentTask.workspace_id !== existing.workspace_id) return res.status(400).json({ error: 'Parent task must be in the same workspace' });
     }
 
-    const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id'];
+    const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id', 'sprint_id'];
     const updates = [];
     const params = [];
 
@@ -1794,6 +1799,95 @@ app.delete('/api/views/:id', requireAuth, writeLimiter, (req, res) => {
       }
     }
     db.prepare('DELETE FROM saved_views WHERE id = ?').run(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Sprints / Cycles ─────────────────────────────────────────────────────
+
+app.get('/api/sprints', requireAuth, (req, res) => {
+  try {
+    const { workspace_id } = req.query;
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+    assertWorkspaceAccess(req.user.id, workspace_id);
+    const sprints = db.prepare('SELECT * FROM sprints WHERE workspace_id = ? ORDER BY created_at DESC').all(workspace_id);
+    // Attach task counts
+    const withCounts = sprints.map(s => {
+      const total = db.prepare('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = ? AND workspace_id = ?').get(s.id, workspace_id).n;
+      const done  = db.prepare('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = ? AND workspace_id = ? AND status = ?').get(s.id, workspace_id, 'Completed').n;
+      return { ...s, task_count: total, completed_count: done };
+    });
+    res.json(withCounts);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/sprints', requireAuth, writeLimiter, (req, res) => {
+  try {
+    const { workspace_id, name, goal, start_date, end_date, status } = req.body || {};
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+    if (String(name).trim().length > 120) return res.status(400).json({ error: 'Sprint name too long (max 120)' });
+    assertWorkspaceAccess(req.user.id, workspace_id);
+    const validStatuses = new Set(['planning', 'active', 'completed']);
+    const sp_status = validStatuses.has(status) ? status : 'planning';
+    const id = uuidv4();
+    db.prepare(
+      'INSERT INTO sprints (id, workspace_id, name, goal, start_date, end_date, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, workspace_id, String(name).trim(), goal ? String(goal).slice(0, 500) : '', start_date || null, end_date || null, sp_status);
+    res.status(201).json(db.prepare('SELECT * FROM sprints WHERE id = ?').get(id));
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/sprints/:id', requireAuth, writeLimiter, (req, res) => {
+  try {
+    const sprint = db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id);
+    if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
+    assertWorkspaceAccess(req.user.id, sprint.workspace_id);
+    const { name, goal, start_date, end_date, status } = req.body || {};
+    const updates = [];
+    const params = [];
+    if (name !== undefined) {
+      const n = String(name).trim();
+      if (!n) return res.status(400).json({ error: 'name cannot be empty' });
+      if (n.length > 120) return res.status(400).json({ error: 'Sprint name too long (max 120)' });
+      updates.push('name = ?'); params.push(n);
+    }
+    if (goal !== undefined) { updates.push('goal = ?'); params.push(String(goal).slice(0, 500)); }
+    if (start_date !== undefined) { updates.push('start_date = ?'); params.push(start_date || null); }
+    if (end_date !== undefined) { updates.push('end_date = ?'); params.push(end_date || null); }
+    if (status !== undefined) {
+      const validStatuses = new Set(['planning', 'active', 'completed']);
+      if (!validStatuses.has(status)) return res.status(400).json({ error: 'status must be planning, active, or completed' });
+      updates.push('status = ?'); params.push(status);
+    }
+    if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    updates.push("updated_at = datetime('now')");
+    params.push(req.params.id);
+    db.prepare(`UPDATE sprints SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    res.json(db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id));
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/sprints/:id', requireAuth, writeLimiter, (req, res) => {
+  try {
+    const sprint = db.prepare('SELECT * FROM sprints WHERE id = ?').get(req.params.id);
+    if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
+    assertWorkspaceAccess(req.user.id, sprint.workspace_id);
+    // Unassign tasks from this sprint before deleting
+    db.prepare('UPDATE tasks SET sprint_id = NULL WHERE sprint_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM sprints WHERE id = ?').run(req.params.id);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });

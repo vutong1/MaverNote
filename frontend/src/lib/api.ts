@@ -411,6 +411,17 @@ export const api = {
       fetchJSON<{ success: boolean }>(`/views/${id}`, { method: 'DELETE' }),
   },
 
+  sprints: {
+    list: (workspaceId: string) =>
+      fetchJSON<import('@/types').Sprint[]>(`/sprints?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (data: { workspace_id: string; name: string; goal?: string; start_date?: string; end_date?: string; status?: string }) =>
+      fetchJSON<import('@/types').Sprint>('/sprints', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: { name?: string; goal?: string; start_date?: string | null; end_date?: string | null; status?: string }) =>
+      fetchJSON<import('@/types').Sprint>(`/sprints/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/sprints/${id}`, { method: 'DELETE' }),
+  },
+
   exportTasks: (workspaceId: string, format: 'json' | 'csv' = 'json') => {    const url = `${API_BASE}/export/tasks?workspace_id=${encodeURIComponent(workspaceId)}&format=${format}`;
     window.open(url, '_blank');
   },

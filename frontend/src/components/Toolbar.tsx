@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Plus,
   Filter,
@@ -20,8 +20,12 @@ import {
   GripVertical,
   Brain,
   TableProperties,
+  Search,
+  Bookmark,
+  BookmarkPlus,
+  Share2,
 } from 'lucide-react';
-import { ColumnConfig, ColumnDataType, DropdownOption, FilterConfig, SortConfig, ViewMode } from '@/types';
+import { ColumnConfig, ColumnDataType, DropdownOption, FilterConfig, SortConfig, ViewMode, SavedView } from '@/types';
 import { FileText, Clock, Calendar, List, Type } from 'lucide-react';
 import { NATIVE_TASK_FIELDS } from '@/lib/column-layouts';
 
@@ -49,6 +53,15 @@ interface ToolbarProps {
   /** List mode (classic project spreadsheet) vs ADHD grouped */
   listMode?: boolean;
   onListModeChange?: (val: boolean) => void;
+  /** Workspace ID — needed for saved-views CRUD */
+  workspaceId?: string;
+  /** Current search query string (with optional operators like status:X) */
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  /** Snapshot of current filter/sort/group/columns to save as a view */
+  currentViewConfig?: Record<string, unknown>;
+  /** Called when the user picks a saved view to load */
+  onLoadView?: (config: Record<string, unknown>) => void;
 }
 
 function DropdownPanel({
@@ -99,12 +112,78 @@ export default function Toolbar({
   onAdhdModeChange,
   listMode = false,
   onListModeChange,
+  workspaceId,
+  searchQuery = '',
+  onSearchChange,
+  currentViewConfig,
+  onLoadView,
 }: ToolbarProps) {
   const [showCustomize, setShowCustomize] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [showSort, setShowSort] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
   const [showViewSettings, setShowViewSettings] = useState(false);
+  const [showViews, setShowViews] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
+  const [viewsLoading, setViewsLoading] = useState(false);
+  const [savingView, setSavingView] = useState(false);
+  const [newViewName, setNewViewName] = useState('');
+  const [newViewShared, setNewViewShared] = useState(false);
+  const [saveViewMsg, setSaveViewMsg] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (showViews && workspaceId) {
+      setViewsLoading(true);
+      import('@/lib/api').then(({ api }) =>
+        api.views.list(workspaceId)
+          .then(setSavedViews)
+          .catch(() => setSavedViews([]))
+          .finally(() => setViewsLoading(false))
+      );
+    }
+  }, [showViews, workspaceId]);
+
+  const handleSaveView = async () => {
+    if (!newViewName.trim() || !workspaceId || !currentViewConfig) return;
+    setSavingView(true);
+    setSaveViewMsg('');
+    try {
+      const { api } = await import('@/lib/api');
+      const created = await api.views.create({
+        workspace_id: workspaceId,
+        name: newViewName.trim(),
+        config: currentViewConfig,
+        is_shared: newViewShared,
+      });
+      setSavedViews(prev => [created, ...prev]);
+      setNewViewName('');
+      setNewViewShared(false);
+      setSaveViewMsg('Saved!');
+      setTimeout(() => setSaveViewMsg(''), 2000);
+    } catch {
+      setSaveViewMsg('Failed to save');
+    } finally {
+      setSavingView(false);
+    }
+  };
+
+  const handleDeleteView = async (id: string) => {
+    try {
+      const { api } = await import('@/lib/api');
+      await api.views.delete(id);
+      setSavedViews(prev => prev.filter(v => v.id !== id));
+    } catch { /* ignore */ }
+  };
+
+  const SEARCH_OPERATORS = [
+    { op: 'status:', hint: 'Todo / In process / Completed / Stalled' },
+    { op: 'priority:', hint: 'Important / Normal / Low' },
+    { op: 'assignee:', hint: 'name of assignee' },
+    { op: 'tag:', hint: 'tag name' },
+    { op: 'due:', hint: 'YYYY-MM-DD' },
+  ];
 
   const [showAddCol, setShowAddCol] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
@@ -202,6 +281,157 @@ export default function Toolbar({
       </button>
 
       <div className="w-px h-5 mx-1" style={{ background: 'var(--border-color)' }} />
+
+      {/* ── Search ─────────────────────────────────────────────── */}
+      <div className="relative">
+        <button
+          onClick={() => { setShowSearch(!showSearch); setTimeout(() => searchInputRef.current?.focus(), 50); }}
+          className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
+            searchQuery ? '' : 'hover:bg-[var(--sidebar-hover)]'
+          }`}
+          style={searchQuery ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+        >
+          <Search size={13} />
+          {searchQuery ? <span className="max-w-[120px] truncate">{searchQuery}</span> : 'Search'}
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onSearchChange?.(''); }}
+              className="ml-0.5 p-0.5 hover:bg-[var(--sidebar-hover)] rounded"
+            ><X size={10} /></button>
+          )}
+        </button>
+        <DropdownPanel open={showSearch} onClose={() => setShowSearch(false)} title="Search Tasks">
+          <div className="w-[280px]">
+            <div className="flex items-center gap-1.5 border border-[var(--border-color)] rounded-lg px-2 py-1.5 mb-2" style={{ background: 'var(--card-bg)' }}>
+              <Search size={12} style={{ color: 'var(--text-tertiary)' }} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange?.(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') { setShowSearch(false); } }}
+                placeholder='Search… or use status:X priority:Y'
+                className="flex-1 text-xs bg-transparent border-none outline-none"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              {searchQuery && (
+                <button type="button" onClick={() => onSearchChange?.('')} className="p-0.5 rounded hover:bg-[var(--sidebar-hover)]">
+                  <X size={10} style={{ color: 'var(--text-tertiary)' }} />
+                </button>
+              )}
+            </div>
+            <p className="text-[10px] font-semibold uppercase mb-1.5" style={{ color: 'var(--text-tertiary)' }}>Operator hints</p>
+            <div className="space-y-0.5">
+              {SEARCH_OPERATORS.map(({ op, hint }) => (
+                <button
+                  key={op}
+                  type="button"
+                  onClick={() => {
+                    const base = searchQuery.replace(new RegExp(`${op.replace(':', '\\:')}\\S*\\s?`, 'g'), '').trim();
+                    onSearchChange?.(`${base ? base + ' ' : ''}${op}`);
+                    setTimeout(() => searchInputRef.current?.focus(), 50);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left hover:bg-[var(--sidebar-hover)] transition-colors"
+                >
+                  <code className="text-[11px] font-mono font-bold" style={{ color: 'var(--primary)' }}>{op}</code>
+                  <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </DropdownPanel>
+      </div>
+
+      {/* ── Saved Views ─────────────────────────────────────────── */}
+      {workspaceId && (
+        <div className="relative">
+          <button
+            onClick={() => setShowViews(!showViews)}
+            className="flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <Bookmark size={13} />
+            Views
+          </button>
+          <DropdownPanel open={showViews} onClose={() => setShowViews(false)} title="Saved Views">
+            <div className="w-[260px] space-y-2">
+              {/* Existing views */}
+              {viewsLoading ? (
+                <p className="text-xs text-center py-2" style={{ color: 'var(--text-tertiary)' }}>Loading…</p>
+              ) : savedViews.length === 0 ? (
+                <p className="text-xs text-center py-2" style={{ color: 'var(--text-tertiary)' }}>No saved views yet</p>
+              ) : (
+                <div className="max-h-[200px] overflow-y-auto space-y-0.5">
+                  {savedViews.map(v => (
+                    <div key={v.id} className="flex items-center gap-1 group">
+                      <button
+                        type="button"
+                        onClick={() => { onLoadView?.(v.config); setShowViews(false); }}
+                        className="flex-1 text-left px-2 py-1.5 rounded-md text-xs hover:bg-[var(--sidebar-hover)] transition-colors"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        <span className="font-medium truncate block">{v.name}</span>
+                        {v.is_shared === 1 && (
+                          <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                            <Share2 size={9} className="inline mr-0.5" />Shared
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteView(v.id)}
+                        className="p-1 rounded hover:bg-red-50 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                      ><Trash2 size={11} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {/* Save current view */}
+              {currentViewConfig && (
+                <div className="pt-2 border-t" style={{ borderColor: 'var(--border-color)' }}>
+                  <p className="text-[10px] font-semibold uppercase mb-1.5" style={{ color: 'var(--text-tertiary)' }}>Save current view</p>
+                  <div className="flex items-center gap-1 mb-1.5">
+                    <input
+                      type="text"
+                      value={newViewName}
+                      onChange={(e) => setNewViewName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSaveView(); }}
+                      placeholder="View name…"
+                      className="flex-1 text-xs border border-[var(--border-color)] rounded px-2 py-1 bg-transparent focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)]"
+                      style={{ color: 'var(--text-primary)' }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
+                      <input
+                        type="checkbox"
+                        checked={newViewShared}
+                        onChange={(e) => setNewViewShared(e.target.checked)}
+                        className="rounded"
+                      />
+                      Share with team
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!newViewName.trim() || savingView}
+                      onClick={handleSaveView}
+                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg font-semibold disabled:opacity-40"
+                      style={{ background: 'var(--primary)', color: '#fff' }}
+                    >
+                      <BookmarkPlus size={11} />
+                      {savingView ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                  {saveViewMsg && (
+                    <p className="text-[11px] mt-1" style={{ color: saveViewMsg === 'Saved!' ? 'var(--success)' : 'var(--danger)' }}>{saveViewMsg}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </DropdownPanel>
+        </div>
+      )}
 
       <div className="relative">
         <button

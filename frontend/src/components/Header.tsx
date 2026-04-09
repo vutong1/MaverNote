@@ -21,6 +21,7 @@ import {
   Settings,
   CalendarClock,
   GanttChartSquare,
+  Zap,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -170,6 +171,14 @@ export default function Header({
             <Share2 size={13} />
             Share
           </button>
+          <Link
+            href="/sprints"
+            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
+            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            aria-label="Sprints"
+          >
+            <Zap size={17} />
+          </Link>
           <Link
             href="/settings"
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
