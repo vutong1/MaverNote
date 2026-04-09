@@ -505,6 +505,30 @@ try {
   `);
 } catch(e) { console.error('[boot] saved_views table:', e.message); }
 
+// ── Sprints / Cycles ──────────────────────────────────────────────────────
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sprints (
+      id          TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      name        TEXT NOT NULL,
+      goal        TEXT NOT NULL DEFAULT '',
+      start_date  TEXT,
+      end_date    TEXT,
+      status      TEXT NOT NULL DEFAULT 'planning',
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_sprints_ws ON sprints(workspace_id);
+  `);
+} catch(e) { console.error('[boot] sprints table:', e.message); }
+
+try {
+  const taskCols = db.prepare('PRAGMA table_info(tasks)').all().map(c => c.name);
+  if (!taskCols.includes('sprint_id'))
+    db.exec("ALTER TABLE tasks ADD COLUMN sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL");
+} catch(e) { console.error('[boot] tasks.sprint_id col:', e.message); }
+
 // ── Rich text comments + threading ───────────────────────────────────────
 try {
   const tcCols = db.prepare('PRAGMA table_info(task_comments)').all().map(c => c.name);

@@ -100,7 +100,8 @@ function HomeInner() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [undoInFlight, setUndoInFlight] = useState(false);
-  const undoStack = useRef<Array<{ label: string; undo: () => Promise<void> }>>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const undoStack = useRef<Array<{ label: string; undo: () => Promise<void> }>>([])
 
   // Persisted view preferences
   const [adhdMode, setAdhdModeRaw] = useState<boolean>(() => {
@@ -181,18 +182,21 @@ function HomeInner() {
       setCategories(catsData);
       setStats(statsData);
 
+      const extraParams: Record<string, string> = {};
+      if (searchQuery) extraParams.search = searchQuery;
+
       if (isAllTasks) {
-        const allTasks = await api.tasks.list(workspaceId);
+        const allTasks = await api.tasks.list(workspaceId, extraParams);
         if (epoch !== loadEpoch.current) return;
         setTasks(allTasks);
       } else if (selectedCategory) {
         const cat = catsData.find((c) => c.id === selectedCategory);
         if (cat && cat.type === 'project') {
-          const projectTasks = await api.tasks.list(workspaceId, { work_for: cat.name });
+          const projectTasks = await api.tasks.list(workspaceId, { work_for: cat.name, ...extraParams });
           if (epoch !== loadEpoch.current) return;
           setTasks(projectTasks);
         } else if (cat && (cat.type === 'folder' || cat.type === 'section')) {
-          const folderTasks = await api.tasks.list(workspaceId, { category_id: selectedCategory });
+          const folderTasks = await api.tasks.list(workspaceId, { category_id: selectedCategory, ...extraParams });
           if (epoch !== loadEpoch.current) return;
           setTasks(folderTasks);
         } else {
@@ -204,7 +208,7 @@ function HomeInner() {
     } finally {
       if (epoch === loadEpoch.current) setLoading(false);
     }
-  }, [selectedCategory, isAllTasks, workspaceId]);
+  }, [selectedCategory, isAllTasks, workspaceId, searchQuery]);
 
   useEffect(() => {
     loadData();
@@ -641,6 +645,23 @@ function HomeInner() {
   const aiColumnHints = useMemo(() => buildAiColumnHints(columns), [columns]);
   const aiColumnsSummary = useMemo(() => buildAiColumnsSummary(columns), [columns]);
 
+  /** Snapshot of the current filter/sort/group state to persist as a saved view */
+  const currentViewConfig = useMemo<Record<string, unknown>>(() => ({
+    viewMode,
+    filters,
+    sort,
+    groupBy,
+    columns,
+  }), [viewMode, filters, sort, groupBy, columns]);
+
+  const handleLoadView = useCallback((config: Record<string, unknown>) => {
+    if (config.filters && Array.isArray(config.filters)) setFilters(config.filters as FilterConfig[]);
+    if (config.sort !== undefined) setSort(config.sort as SortConfig | null);
+    if (config.groupBy !== undefined) setGroupBy(config.groupBy as string | null);
+    if (config.columns && Array.isArray(config.columns)) setColumns(config.columns as ColumnConfig[]);
+    if (config.viewMode && typeof config.viewMode === 'string') setViewMode(config.viewMode as ViewMode);
+  }, [setColumns, setViewMode]);
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center" style={{ background: 'var(--background)' }}>
@@ -734,6 +755,11 @@ function HomeInner() {
                     setAdhdMode(true);
                   }
                 }}
+                workspaceId={workspaceId}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                currentViewConfig={currentViewConfig}
+                onLoadView={handleLoadView}
               />
             )}
 
