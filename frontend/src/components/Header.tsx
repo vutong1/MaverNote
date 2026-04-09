@@ -92,15 +92,6 @@ export default function Header({
               <Menu size={18} />
             </button>
           )}
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-1.5 px-2 py-1.5 sm:px-2.5 rounded-xl transition-colors hover:bg-[var(--sidebar-hover)] shrink-0"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-label="Dashboard"
-          >
-            <LayoutDashboard size={18} className="shrink-0" aria-hidden />
-            <span className="hidden sm:inline text-[13px] font-semibold">Dashboard</span>
-          </Link>
           <div>
             <h1
               className="text-[16px] font-bold flex items-center gap-2"
