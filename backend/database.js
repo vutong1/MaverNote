@@ -226,6 +226,10 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='fts_vector') THEN
     ALTER TABLE tasks ADD COLUMN fts_vector TSVECTOR;
   END IF;
+  -- Computed deadline_date column: eliminates to_date() at query time on billions of rows
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='deadline_date') THEN
+    ALTER TABLE tasks ADD COLUMN deadline_date DATE;
+  END IF;
 END $$;
 CREATE OR REPLACE FUNCTION tasks_fts_update() RETURNS trigger AS $$
 BEGIN
@@ -247,6 +251,57 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS tasks_fts_trigger ON tasks;
 CREATE TRIGGER tasks_fts_trigger BEFORE INSERT OR UPDATE ON tasks
   FOR EACH ROW EXECUTE FUNCTION tasks_fts_update();
+
+-- Keep deadline_date column in sync with estimate_deadline text
+CREATE OR REPLACE FUNCTION tasks_deadline_date_sync() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' OR OLD.estimate_deadline IS DISTINCT FROM NEW.estimate_deadline THEN
+    IF NEW.estimate_deadline IS NOT NULL AND NEW.estimate_deadline != '' THEN
+      BEGIN
+        NEW.deadline_date := to_date(NEW.estimate_deadline, 'DD/MM/YYYY');
+      EXCEPTION WHEN OTHERS THEN
+        NEW.deadline_date := NULL;
+      END;
+    ELSE
+      NEW.deadline_date := NULL;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS tasks_deadline_date_trigger ON tasks;
+CREATE TRIGGER tasks_deadline_date_trigger BEFORE INSERT OR UPDATE ON tasks
+  FOR EACH ROW EXECUTE FUNCTION tasks_deadline_date_sync();
+
+-- Assignees junction table: eliminates LATERAL unnest on comma-separated strings
+CREATE TABLE IF NOT EXISTS task_assignees (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  assignee_name TEXT NOT NULL,
+  workspace_id TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (task_id, assignee_name)
+);
+CREATE INDEX IF NOT EXISTS idx_task_assignees_ws ON task_assignees(workspace_id, assignee_name);
+CREATE INDEX IF NOT EXISTS idx_task_assignees_name ON task_assignees(assignee_name);
+
+-- Keep task_assignees in sync with tasks.assignees text column
+CREATE OR REPLACE FUNCTION tasks_assignees_sync() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' OR OLD.assignees IS DISTINCT FROM NEW.assignees THEN
+    DELETE FROM task_assignees WHERE task_id = NEW.id;
+    IF NEW.assignees IS NOT NULL AND NEW.assignees != '' THEN
+      INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
+        SELECT NEW.id, TRIM(token), NEW.workspace_id
+        FROM unnest(string_to_array(NEW.assignees, ',')) AS token
+        WHERE TRIM(token) != ''
+        ON CONFLICT DO NOTHING;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS tasks_assignees_trigger ON tasks;
+CREATE TRIGGER tasks_assignees_trigger AFTER INSERT OR UPDATE ON tasks
+  FOR EACH ROW EXECUTE FUNCTION tasks_assignees_sync();
 `;
 
 const INDEXES_SQL = `
@@ -315,6 +370,14 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_created ON tasks(workspace_id, created_a
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_updated ON tasks(workspace_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_sprint ON tasks(sprint_id, workspace_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_priority ON tasks(workspace_id, priority);
+
+-- deadline_date indexes: eliminates to_date() at query time on 1B+ rows
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_deadline ON tasks(workspace_id, deadline_date) WHERE deadline_date IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_overdue ON tasks(workspace_id, deadline_date) WHERE status != 'Completed' AND deadline_date IS NOT NULL;
+
+-- BRIN indexes for time-range scans on billion-row tables (very small, very fast)
+CREATE INDEX IF NOT EXISTS idx_tasks_created_brin ON tasks USING BRIN(created_at) WITH (pages_per_range = 32);
+CREATE INDEX IF NOT EXISTS idx_tasks_updated_brin ON tasks USING BRIN(updated_at) WITH (pages_per_range = 32);
 `;
 
 async function initSchema() {
@@ -336,6 +399,20 @@ async function initSchema() {
   await pool.query("UPDATE shares SET scope = 'project' WHERE scope = 'table'");
   await pool.query("UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))");
   await pool.query("UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL");
+  // Backfill deadline_date for existing tasks (runs once, no-op after)
+  await pool.query(`
+    UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY')
+    WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != ''
+      AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+  `);
+  // Backfill task_assignees junction table for existing tasks
+  await pool.query(`
+    INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
+    SELECT t.id, TRIM(token), t.workspace_id
+    FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token
+    WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != ''
+    ON CONFLICT DO NOTHING
+  `);
   await seedAdmin();
   await seedData();
   // Clean up expired, unused password reset tokens

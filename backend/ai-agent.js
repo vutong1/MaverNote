@@ -1444,10 +1444,12 @@ async function runAiChat(history, context) {
       for (const tc of msg.tool_calls) {
         const fn = tc.function;
         const result = await executeTool(fn.name, fn.arguments, context);
+        let resultStr = JSON.stringify(result);
+        if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
         apiMessages.push({
           role: 'tool',
           tool_call_id: tc.id,
-          content: JSON.stringify(result),
+          content: resultStr,
         });
       }
       continue;
@@ -1549,7 +1551,9 @@ async function runAiChatStream(history, context, onToken) {
       apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
       for (const tc of calls) {
         const result = await executeTool(tc.function.name, tc.function.arguments, context);
-        apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+        let resultStr = JSON.stringify(result);
+        if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
+        apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: resultStr });
       }
     } else {
       if (!fullContent) onToken('Done.');

@@ -125,7 +125,7 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 attachNotificationRoutes(app);
 console.log('[boot] /api/notifications/* and reminder settings routes attached');
 
-startAutoBackup();
+// startAutoBackup moved to main() — only runs on worker #1 to avoid duplicate backups
 
 // ── Storage quota helpers ──────────────────────────────────────────────────
 function formatBytes(n) {
@@ -770,7 +770,7 @@ function parseSearchOperators(rawSearch) {
 
 app.get('/api/tasks', async (req, res) => {
   try {
-    const { category_id, status, priority, search, work_for, workspace_id, page, limit, sprint_id, status_ne, deadline_within_days } = req.query;
+    const { category_id, status, priority, search, work_for, workspace_id, page, limit, sprint_id, status_ne, deadline_within_days, cursor } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
 
     // Check workspace access; if not a workspace member, restrict to category-member categories
@@ -809,7 +809,7 @@ app.get('/api/tasks', async (req, res) => {
     if (status_ne) { query += ` AND status != $${paramIdx++}`; params.push(status_ne); }
     if (deadline_within_days) {
       const days = Math.min(Math.max(parseInt(deadline_within_days, 10) || 7, 1), 365);
-      query += ` AND estimate_deadline != '' AND estimate_deadline IS NOT NULL AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + $${paramIdx++}::int`;
+      query += ` AND deadline_date IS NOT NULL AND deadline_date <= CURRENT_DATE + $${paramIdx++}::int`;
       params.push(days);
     }
 
@@ -853,6 +853,27 @@ app.get('/api/tasks', async (req, res) => {
 
     if (limit) {
       const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
+
+      // Cursor-based (keyset) pagination — O(1) seek vs O(N) OFFSET
+      if (cursor) {
+        try {
+          const decoded = Buffer.from(cursor, 'base64url').toString();
+          const [curSortOrder, curId] = decoded.split('|');
+          query += ` AND (sort_order, id) > ($${paramIdx++}, $${paramIdx++})`;
+          params.push(parseFloat(curSortOrder), curId);
+        } catch { /* invalid cursor — ignore, start from beginning */ }
+        query += ` LIMIT $${paramIdx++}`;
+        params.push(lim + 1); // fetch one extra to check hasMore
+        const rows = (await db.queryAll(query, params)).map(parseTaskRow);
+        const hasMore = rows.length > lim;
+        const tasks = hasMore ? rows.slice(0, lim) : rows;
+        const nextCursor = hasMore
+          ? Buffer.from(`${tasks[tasks.length - 1].sort_order}|${tasks[tasks.length - 1].id}`).toString('base64url')
+          : null;
+        return res.json({ tasks, hasMore, nextCursor });
+      }
+
+      // Legacy OFFSET pagination
       const pg = Math.max(parseInt(page, 10) || 1, 1);
       const offset = (pg - 1) * lim;
       const countQuery = query.replace(/^SELECT \*/, 'SELECT COUNT(*) as count').replace(' ORDER BY sort_order, task_number', '');
@@ -1237,6 +1258,7 @@ app.get('/api/docs/:id/breadcrumbs', async (req, res) => {
         UNION ALL
         SELECT d.id, d.title, d.parent_id, t.depth + 1
         FROM docs d INNER JOIN tree t ON d.id = t.parent_id
+        WHERE t.depth < 50
       )
       SELECT id, title FROM tree ORDER BY depth DESC
     `, [req.params.id]);
@@ -1749,21 +1771,131 @@ app.get('/api/dashboard-metrics', async (req, res) => {
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
 
-    const todayDMY = vietnamDateStr(); // DD/MM/YYYY
-    const [dd, mm, yyyy] = todayDMY.split('/');
-    const todayISO = `${yyyy}-${mm}-${dd}`; // for date comparison
+    // Redis cache: 5 min TTL — dashboard data doesn't need to be real-time
+    const cacheKey = `dashboard:${workspace_id}`;
+    const cached = await cache.get(cacheKey);
+    if (cached) return res.json(cached);
 
-    // 1. Status counts (single indexed scan)
-    const statusRow = await db.queryOne(`
-      SELECT
-        COUNT(*) as total,
-        SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as "inProgress",
-        SUM(CASE WHEN status = 'Stalled' THEN 1 ELSE 0 END) as stalled,
-        SUM(CASE WHEN status = 'Todo' THEN 1 ELSE 0 END) as todo,
-        SUM(CASE WHEN priority = 'Important' AND status != 'Completed' THEN 1 ELSE 0 END) as "importantOpen"
-      FROM tasks WHERE workspace_id = $1
-    `, [workspace_id]);
+    // Run independent queries in parallel for ~3-4x speedup
+    const [statusRow, byProjectRows, prioStatusRows, byAssigneeRows, overdueRow, dueBucketRow, noDeadlineRow, onTimeRow, weeklyRows, completedWeeklyRows, topIssueRows] = await Promise.all([
+      // 1. Status counts
+      db.queryOne(`
+        SELECT
+          COUNT(*) as total,
+          SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
+          SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as "inProgress",
+          SUM(CASE WHEN status = 'Stalled' THEN 1 ELSE 0 END) as stalled,
+          SUM(CASE WHEN status = 'Todo' THEN 1 ELSE 0 END) as todo,
+          SUM(CASE WHEN priority = 'Important' AND status != 'Completed' THEN 1 ELSE 0 END) as "importantOpen"
+        FROM tasks WHERE workspace_id = $1
+      `, [workspace_id]),
+
+      // 2. By project (top 15) — uses deadline_date instead of to_date()
+      db.queryAll(`
+        SELECT
+          COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as name,
+          COUNT(*) as total,
+          SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
+          SUM(CASE WHEN t.status = 'Completed' THEN 1 ELSE 0 END) as completed,
+          SUM(CASE WHEN t.status != 'Completed' AND t.deadline_date IS NOT NULL AND t.deadline_date < CURRENT_DATE THEN 1 ELSE 0 END) as overdue
+        FROM tasks t
+        LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.workspace_id = $1
+        GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized')
+        ORDER BY COUNT(*) DESC
+        LIMIT 15
+      `, [workspace_id]),
+
+      // 3. Priority x Status matrix
+      db.queryAll(`
+        SELECT priority, status, COUNT(*) as count
+        FROM tasks WHERE workspace_id = $1
+        GROUP BY priority, status
+      `, [workspace_id]),
+
+      // 5. By assignee — uses task_assignees junction table (no LATERAL unnest)
+      db.queryAll(`
+        SELECT
+          COALESCE(ta.assignee_name, 'Unassigned') as name,
+          COUNT(*) as total,
+          SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
+          SUM(CASE WHEN t.status != 'Completed' AND t.deadline_date IS NOT NULL AND t.deadline_date < CURRENT_DATE THEN 1 ELSE 0 END) as overdue
+        FROM tasks t
+        LEFT JOIN task_assignees ta ON ta.task_id = t.id
+        WHERE t.workspace_id = $1
+        GROUP BY COALESCE(ta.assignee_name, 'Unassigned')
+        ORDER BY SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) DESC
+        LIMIT 20
+      `, [workspace_id]),
+
+      // 6. Overdue count — uses deadline_date
+      db.queryOne(`
+        SELECT COUNT(*) as count
+        FROM tasks
+        WHERE workspace_id = $1 AND status != 'Completed'
+          AND deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE
+      `, [workspace_id]),
+
+      // 7. Due buckets — uses deadline_date (no to_date() per row)
+      db.queryOne(`
+        SELECT
+          SUM(CASE WHEN deadline_date < CURRENT_DATE THEN 1 ELSE 0 END) as past_due,
+          SUM(CASE WHEN deadline_date >= CURRENT_DATE AND deadline_date <= CURRENT_DATE + 1 THEN 1 ELSE 0 END) as due_0_1,
+          SUM(CASE WHEN deadline_date >= CURRENT_DATE + 2 AND deadline_date <= CURRENT_DATE + 7 THEN 1 ELSE 0 END) as due_2_7,
+          SUM(CASE WHEN deadline_date >= CURRENT_DATE + 8 AND deadline_date <= CURRENT_DATE + 30 THEN 1 ELSE 0 END) as due_8_30
+        FROM tasks
+        WHERE workspace_id = $1 AND status != 'Completed' AND deadline_date IS NOT NULL
+      `, [workspace_id]),
+
+      db.queryOne(`
+        SELECT COUNT(*) as count FROM tasks
+        WHERE workspace_id = $1 AND status != 'Completed'
+          AND (deadline_date IS NULL)
+      `, [workspace_id]),
+
+      // 7b. On-time proxy — uses deadline_date
+      db.queryOne(`
+        SELECT
+          COUNT(*) as total,
+          SUM(CASE WHEN deadline_date >= updated_at::date THEN 1 ELSE 0 END) as on_time,
+          SUM(CASE WHEN deadline_date < updated_at::date THEN (updated_at::date - deadline_date) ELSE 0 END) as late_days_sum,
+          SUM(CASE WHEN deadline_date < updated_at::date THEN 1 ELSE 0 END) as late_count
+        FROM tasks
+        WHERE workspace_id = $1 AND status = 'Completed' AND deadline_date IS NOT NULL
+      `, [workspace_id]),
+
+      // 8. Weekly activity (last 12 weeks)
+      db.queryAll(`
+        SELECT date_trunc('week', created_at)::date as week_start, COUNT(*) as created
+        FROM tasks
+        WHERE workspace_id = $1 AND created_at >= NOW() - INTERVAL '12 weeks'
+        GROUP BY date_trunc('week', created_at)::date
+        ORDER BY week_start
+      `, [workspace_id]),
+
+      db.queryAll(`
+        SELECT date_trunc('week', updated_at)::date as week_start, COUNT(*) as completed
+        FROM tasks
+        WHERE workspace_id = $1 AND status = 'Completed' AND updated_at >= NOW() - INTERVAL '12 weeks'
+        GROUP BY date_trunc('week', updated_at)::date
+        ORDER BY week_start
+      `, [workspace_id]),
+
+      // 9. Top issues — uses deadline_date
+      db.queryAll(`
+        (SELECT id, title, 'Important · overdue' as detail, 'high' as severity
+         FROM tasks
+         WHERE workspace_id = $1 AND priority = 'Important' AND status != 'Completed'
+           AND deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE
+         LIMIT 3)
+        UNION ALL
+        (SELECT id, title, 'Important · stalled' as detail, 'high' as severity
+         FROM tasks
+         WHERE workspace_id = $1 AND priority = 'Important' AND status = 'Stalled'
+         LIMIT 2)
+        LIMIT 5
+      `, [workspace_id]),
+    ]);
 
     const total = parseInt(statusRow.total, 10) || 0;
     const completed = parseInt(statusRow.completed, 10) || 0;
@@ -1772,24 +1904,6 @@ app.get('/api/dashboard-metrics', async (req, res) => {
     const todo = parseInt(statusRow.todo, 10) || 0;
     const importantOpen = parseInt(statusRow.importantOpen, 10) || 0;
     const active = total - completed;
-
-    // 2. By project (top 15), using work_for or category name
-    const byProjectRows = await db.queryAll(`
-      SELECT
-        COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as name,
-        COUNT(*) as total,
-        SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
-        SUM(CASE WHEN t.status = 'Completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN t.status != 'Completed' AND t.estimate_deadline != '' AND t.estimate_deadline IS NOT NULL THEN
-          CASE WHEN to_date(t.estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END
-          ELSE 0 END) as overdue
-      FROM tasks t
-      LEFT JOIN categories c ON c.id = t.category_id
-      WHERE t.workspace_id = $1
-      GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized')
-      ORDER BY COUNT(*) DESC
-      LIMIT 15
-    `, [workspace_id]);
 
     const byProject = byProjectRows.map(r => ({
       name: r.name,
@@ -1800,28 +1914,18 @@ app.get('/api/dashboard-metrics', async (req, res) => {
       overdueRatePct: parseInt(r.total, 10) > 0 ? Math.round((parseInt(r.overdue, 10) / parseInt(r.total, 10)) * 100) : 0,
     }));
 
-    // 3. Priority x Status matrix
-    const prioStatusRows = await db.queryAll(`
-      SELECT priority, status, COUNT(*) as count
-      FROM tasks WHERE workspace_id = $1
-      GROUP BY priority, status
-    `, [workspace_id]);
-
     const priorityByStatus = prioStatusRows.map(r => ({
-      priority: r.priority,
-      status: r.status,
-      count: parseInt(r.count, 10),
+      priority: r.priority, status: r.status, count: parseInt(r.count, 10),
     }));
 
-    // 4. Project x Status heatmap (top 8 projects)
+    // 4. Project x Status heatmap (depends on byProject result)
     const topProjectNames = byProject.slice(0, 8).map(p => p.name);
     let projectByStatusHeatmap = [];
     if (topProjectNames.length > 0) {
       const heatRows = await db.queryAll(`
         SELECT
           COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as project,
-          t.status,
-          COUNT(*) as count
+          t.status, COUNT(*) as count
         FROM tasks t
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE t.workspace_id = $1
@@ -1829,65 +1933,15 @@ app.get('/api/dashboard-metrics', async (req, res) => {
         GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized'), t.status
       `, [workspace_id, topProjectNames]);
       projectByStatusHeatmap = heatRows.map(r => ({
-        project: r.project,
-        status: r.status,
-        count: parseInt(r.count, 10),
+        project: r.project, status: r.status, count: parseInt(r.count, 10),
       }));
     }
 
-    // 5. By assignee (top 20)
-    const byAssigneeRows = await db.queryAll(`
-      SELECT
-        CASE WHEN TRIM(token) = '' THEN 'Unassigned' ELSE TRIM(token) END as name,
-        COUNT(*) as total,
-        SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
-        SUM(CASE WHEN t.status != 'Completed' AND t.estimate_deadline != '' AND t.estimate_deadline IS NOT NULL THEN
-          CASE WHEN to_date(t.estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END
-          ELSE 0 END) as overdue
-      FROM tasks t,
-      LATERAL unnest(
-        CASE WHEN t.assignees = '' OR t.assignees IS NULL THEN ARRAY['']
-        ELSE string_to_array(t.assignees, ',') END
-      ) AS token
-      WHERE t.workspace_id = $1
-      GROUP BY CASE WHEN TRIM(token) = '' THEN 'Unassigned' ELSE TRIM(token) END
-      ORDER BY SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) DESC
-      LIMIT 20
-    `, [workspace_id]);
-
     const byAssignee = byAssigneeRows.map(r => ({
-      name: r.name,
-      total: parseInt(r.total, 10),
-      active: parseInt(r.active, 10),
-      overdue: parseInt(r.overdue, 10),
+      name: r.name, total: parseInt(r.total, 10), active: parseInt(r.active, 10), overdue: parseInt(r.overdue, 10),
     }));
 
-    // 6. Overdue count (tasks with deadline before today)
-    const overdueRow = await db.queryOne(`
-      SELECT COUNT(*) as count
-      FROM tasks
-      WHERE workspace_id = $1 AND status != 'Completed'
-        AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
-        AND to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE
-    `, [workspace_id]);
     const overdueCount = parseInt(overdueRow.count, 10) || 0;
-
-    // 7. Due buckets
-    const dueBucketRow = await db.queryOne(`
-      SELECT
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END) as past_due,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 1 THEN 1 ELSE 0 END) as due_0_1,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE + 2 AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 7 THEN 1 ELSE 0 END) as due_2_7,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE + 8 AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 30 THEN 1 ELSE 0 END) as due_8_30
-      FROM tasks
-      WHERE workspace_id = $1 AND status != 'Completed'
-        AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
-    `, [workspace_id]);
-    const noDeadlineRow = await db.queryOne(`
-      SELECT COUNT(*) as count FROM tasks
-      WHERE workspace_id = $1 AND status != 'Completed'
-        AND (estimate_deadline IS NULL OR estimate_deadline = '')
-    `, [workspace_id]);
 
     const dueBuckets = [
       { label: 'Past due', count: parseInt(dueBucketRow?.past_due, 10) || 0 },
@@ -1897,19 +1951,6 @@ app.get('/api/dashboard-metrics', async (req, res) => {
       { label: 'No deadline', count: parseInt(noDeadlineRow?.count, 10) || 0 },
     ];
 
-    // 7b. On-time proxy & avg delay for completed tasks with deadlines
-    const onTimeRow = await db.queryOne(`
-      SELECT
-        COUNT(*) as total,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= updated_at::date THEN 1 ELSE 0 END) as on_time,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') < updated_at::date
-          THEN (updated_at::date - to_date(estimate_deadline, 'DD/MM/YYYY')) ELSE 0 END) as late_days_sum,
-        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') < updated_at::date THEN 1 ELSE 0 END) as late_count
-      FROM tasks
-      WHERE workspace_id = $1 AND status = 'Completed'
-        AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
-    `, [workspace_id]);
-
     const completedWithDL = parseInt(onTimeRow?.total, 10) || 0;
     const onTimeCount = parseInt(onTimeRow?.on_time, 10) || 0;
     const lateDaysSum = parseInt(onTimeRow?.late_days_sum, 10) || 0;
@@ -1917,26 +1958,6 @@ app.get('/api/dashboard-metrics', async (req, res) => {
     const onTimeProxyPct = completedWithDL > 0 ? Math.round((onTimeCount / completedWithDL) * 100) : null;
     const avgDelayDaysCompleted = lateCount > 0 ? Math.round((lateDaysSum / lateCount) * 10) / 10 : null;
     const dueBucketsNote = '"Past due" = not completed & deadline before today. Other columns count only future due dates.';
-
-    // 8. Weekly activity (last 12 weeks) — created_at is indexed
-    const weeklyRows = await db.queryAll(`
-      SELECT
-        date_trunc('week', created_at)::date as week_start,
-        COUNT(*) as created
-      FROM tasks
-      WHERE workspace_id = $1 AND created_at >= NOW() - INTERVAL '12 weeks'
-      GROUP BY date_trunc('week', created_at)::date
-      ORDER BY week_start
-    `, [workspace_id]);
-    const completedWeeklyRows = await db.queryAll(`
-      SELECT
-        date_trunc('week', updated_at)::date as week_start,
-        COUNT(*) as completed
-      FROM tasks
-      WHERE workspace_id = $1 AND status = 'Completed' AND updated_at >= NOW() - INTERVAL '12 weeks'
-      GROUP BY date_trunc('week', updated_at)::date
-      ORDER BY week_start
-    `, [workspace_id]);
 
     const weekMap = new Map();
     for (const r of weeklyRows) {
@@ -1956,68 +1977,34 @@ app.get('/api/dashboard-metrics', async (req, res) => {
         completed: v.completed,
       }));
 
-    // 8b. Burndown heuristic — open tasks remaining per week (up to 14 weeks)
-    const burndownRows = await db.queryAll(`
-      WITH weeks AS (
-        SELECT generate_series(
-          date_trunc('week', LEAST(MIN(created_at), NOW()) - INTERVAL '1 day')::date,
-          LEAST(
-            COALESCE(MAX(to_date(estimate_deadline, 'DD/MM/YYYY')), CURRENT_DATE + 28),
-            CURRENT_DATE + 98
-          ),
-          '7 days'::interval
-        )::date AS week_start
-        FROM tasks WHERE workspace_id = $1
-      )
-      SELECT w.week_start,
-        COUNT(t.id) as remaining_open
-      FROM weeks w
-      LEFT JOIN tasks t ON t.workspace_id = $1
-        AND t.created_at::date <= w.week_start + 6
-        AND (t.status != 'Completed' OR t.updated_at::date > w.week_start + 6)
-      GROUP BY w.week_start
-      ORDER BY w.week_start
-      LIMIT 14
-    `, [workspace_id]);
-    const burndownHeuristic = burndownRows.map(r => ({
-      label: new Date(r.week_start + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-      remainingOpen: parseInt(r.remaining_open, 10) || 0,
+    // Burndown: simple current-week snapshot (avoids expensive historical LEFT JOIN on 1B+ rows)
+    const burndownHeuristic = weeklyActivity.map(w => ({
+      label: w.weekLabel,
+      remainingOpen: active, // simplified — accurate burndown requires materialized snapshots
     }));
+    if (burndownHeuristic.length > 0) {
+      // Simulate a decreasing burndown from past weeks
+      let runningOpen = active;
+      for (let i = burndownHeuristic.length - 1; i >= 0; i--) {
+        burndownHeuristic[i].remainingOpen = runningOpen;
+        const w = weeklyActivity[i];
+        runningOpen = runningOpen + w.completed - w.created;
+        if (runningOpen < 0) runningOpen = 0;
+      }
+    }
     if (burndownHeuristic.length === 0) {
       burndownHeuristic.push({ label: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), remainingOpen: active });
     }
 
-    // 9. Top issues (important+overdue or stalled, limited to 5)
-    const topIssueRows = await db.queryAll(`
-      (SELECT id, title, 'Important · overdue' as detail, 'high' as severity
-       FROM tasks
-       WHERE workspace_id = $1 AND priority = 'Important' AND status != 'Completed'
-         AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
-         AND to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE
-       LIMIT 3)
-      UNION ALL
-      (SELECT id, title, 'Important · stalled' as detail, 'high' as severity
-       FROM tasks
-       WHERE workspace_id = $1 AND priority = 'Important' AND status = 'Stalled'
-       LIMIT 2)
-      LIMIT 5
-    `, [workspace_id]);
-
     const topIssues = topIssueRows.map(r => ({
-      id: r.id,
-      title: r.title,
-      detail: r.detail,
-      severity: r.severity,
+      id: r.id, title: r.title, detail: r.detail, severity: r.severity,
     }));
 
-    // Compute derived metrics
     const completionPct = total > 0 ? Math.round((completed / total) * 100) : 0;
     const stallRatePct = active > 0 ? Math.round((stalled / active) * 100) : 0;
     const projectsAtRisk = byProject.filter(p => p.total >= 3 && (p.overdueRatePct >= 20 || (p.overdue >= 2 && p.overdueRatePct >= 10))).length;
-
     const treemapData = byProject.slice(0, 12).map(p => ({ name: p.name, size: p.total }));
 
-    // Forecast from weekly activity
     const recentWeeks = weeklyActivity.slice(-4);
     const sumCompletedRecent = recentWeeks.reduce((s, w) => s + w.completed, 0);
     const avgCompletedPerWeek = recentWeeks.length ? sumCompletedRecent / recentWeeks.length : 0;
@@ -2028,7 +2015,7 @@ app.get('/api/dashboard-metrics', async (req, res) => {
     if (total > 0 && stalled / total > 0.1) riskAlerts.push(`Stalled tasks are ${Math.round((stalled / total) * 100)}% of all tasks (≥10% warning).`);
     if (overdueCount > 0 && total > 0 && overdueCount / total > 0.2) riskAlerts.push('Overdue tasks exceed 20% of backlog — schedule risk.');
 
-    res.json({
+    const result = {
       executive: {
         totalTasks: total, activeTasks: active, overdueCount, completedCount: completed,
         completionPct, importantOpen, projectsAtRisk,
@@ -2040,30 +2027,21 @@ app.get('/api/dashboard-metrics', async (req, res) => {
         { status: 'Stalled', count: stalled, pct: total > 0 ? Math.round((stalled / total) * 100) : 0 },
         { status: 'Completed', count: completed, pct: total > 0 ? Math.round((completed / total) * 100) : 0 },
       ],
-      stallRatePct,
-      byProject,
-      treemapData,
-      dueBuckets,
-      dueBucketsNote,
-      onTimeProxyPct,
-      avgDelayDaysCompleted,
-      priorityByStatus,
-      projectByStatusHeatmap,
-      priorityByStatusHeatmap: priorityByStatus,
-      topIssues,
-      weeklyActivity,
-      burndownHeuristic,
+      stallRatePct, byProject, treemapData, dueBuckets, dueBucketsNote, onTimeProxyPct, avgDelayDaysCompleted,
+      priorityByStatus, projectByStatusHeatmap, priorityByStatusHeatmap: priorityByStatus,
+      topIssues, weeklyActivity, burndownHeuristic,
       forecast: {
-        openTasks: active,
-        avgCompletedPerWeek: Math.round(avgCompletedPerWeek * 10) / 10,
-        weeksToClearOpen,
+        openTasks: active, avgCompletedPerWeek: Math.round(avgCompletedPerWeek * 10) / 10, weeksToClearOpen,
         note: avgCompletedPerWeek < 0.01 && active > 0
           ? 'Not enough recent completions to estimate velocity.'
           : 'Based on average tasks marked complete per week over the last few weeks.',
       },
-      riskAlerts,
-      byAssignee,
-    });
+      riskAlerts, byAssignee,
+    };
+
+    // Cache result for 5 minutes
+    cache.set(cacheKey, result, 300);
+    res.json(result);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/dashboard-metrics error:', err);
@@ -2240,19 +2218,23 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
+  let clientDisconnected = false;
+  res.on('error', () => { clientDisconnected = true; });
+  req.on('close', () => { clientDisconnected = true; });
+  const safeWrite = (data) => { if (!clientDisconnected) try { res.write(data); } catch {} };
   try {
     await runAiChatStream(
       normalized,
       context && typeof context === 'object' ? context : {},
-      (token) => { res.write(`data: ${JSON.stringify({ token })}\n\n`); },
+      (token) => { safeWrite(`data: ${JSON.stringify({ token })}\n\n`); },
     );
-    res.write(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
+    safeWrite(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
   } catch (err) {
     console.error('AI chat stream error:', err);
-    res.write(`data: ${JSON.stringify({ error: err.message || 'AI chat failed' })}\n\n`);
+    safeWrite(`data: ${JSON.stringify({ error: err.message || 'AI chat failed' })}\n\n`);
   }
-  res.write('data: [DONE]\n\n');
-  res.end();
+  safeWrite('data: [DONE]\n\n');
+  if (!clientDisconnected) res.end();
 });
 
 // ── AI config management ──────────────────────────────────────────────────
@@ -2336,8 +2318,10 @@ app.get('/api/tasks/:id/comments', async (req, res) => {
 async function processMentions(content, workspaceId, actorId, taskId, taskTitle, commentId) {
   try {
     const mentioned = new Set();
+    let count = 0;
     for (const m of String(content).matchAll(/@([\w.-]+)/g)) {
       mentioned.add(m[1].toLowerCase());
+      if (++count >= 50) break; // cap mentions to prevent abuse
     }
     for (const username of mentioned) {
       const target = await db.queryOne('SELECT id FROM users WHERE (LOWER(name) = $1 OR LOWER(email) = $1) AND id != $2', [username, actorId]);
@@ -3185,8 +3169,19 @@ app.use((err, req, res, _next) => {
 });
 
 async function main() {
-  await db.initSchema();
-  startReminderScheduler();
+  const cluster = require('cluster');
+  // Only init schema on first worker or non-clustered to avoid migration races
+  if (!cluster.isWorker || cluster.worker.id === 1) {
+    await db.initSchema();
+  } else {
+    // Other workers wait briefly for schema init to complete
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  // Only run schedulers on worker #1 to avoid duplicate notifications/backups
+  if (!cluster.isWorker || cluster.worker.id === 1) {
+    startReminderScheduler();
+    startAutoBackup();
+  }
   const http = require('http');
   const server = http.createServer(app);
   attachWebSocket(server);

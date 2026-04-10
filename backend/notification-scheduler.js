@@ -158,20 +158,26 @@ async function evaluateReminder(task, rem, remIndex, nowKey, firedAtMs, maxNag) 
 }
 
 async function aggregateActiveReminderStats() {
-  const rows = await queryAll("SELECT reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
+  // Process per-workspace to use indexed scans
+  const wsRows = await queryAll("SELECT DISTINCT workspace_id FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 1000");
   const byType = { absolute: 0, relative: 0, location: 0, nagging: 0, unknown: 0 };
   let totalActive = 0;
-  for (const row of rows) {
-    const arr = parseRemindersJson(row.reminders);
-    for (const rem of arr) {
-      if (!rem || rem.isDismissed) continue;
-      totalActive++;
-      const t = inferReminderType(rem);
-      if (t && byType[t] !== undefined) byType[t]++;
-      else byType.unknown++;
+  let tasksWithReminders = 0;
+  for (const ws of wsRows) {
+    const rows = await queryAll("SELECT reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [ws.workspace_id]);
+    tasksWithReminders += rows.length;
+    for (const row of rows) {
+      const arr = parseRemindersJson(row.reminders);
+      for (const rem of arr) {
+        if (!rem || rem.isDismissed) continue;
+        totalActive++;
+        const t = inferReminderType(rem);
+        if (t && byType[t] !== undefined) byType[t]++;
+        else byType.unknown++;
+      }
     }
   }
-  return { tasksWithReminders: rows.length, totalActive, byType };
+  return { tasksWithReminders, totalActive, byType };
 }
 
 async function loadSettingsTick() {
@@ -209,7 +215,11 @@ async function postWebhook(url, secret, body) {
   finally { clearTimeout(t); }
 }
 
+let _reminderTickRunning = false;
+
 async function runReminderTick() {
+  if (_reminderTickRunning) { console.warn('[notifications] Previous tick still running, skipping'); return; }
+  _reminderTickRunning = true;
   try {
     const settings = await loadSettingsTick();
     const url = (settings.webhook_url || '').trim();
@@ -217,7 +227,10 @@ async function runReminderTick() {
     const maxNag = Math.max(1, Math.min(100, Number(settings.max_nag_loops) || 10));
     const nowKey = currentVnMinuteKey();
     const firedAtMs = Date.now();
-    const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
+    // Process per-workspace for indexed scans instead of global table scan
+    const wsRows = await queryAll("SELECT DISTINCT workspace_id FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 1000");
+    for (const ws of wsRows) {
+    const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [ws.workspace_id]);
     for (const row of rows) {
       const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
       const reminders = parseRemindersJson(row.reminders);
@@ -232,18 +245,27 @@ async function runReminderTick() {
         void postWebhook(url, secret, payload);
       }
     }
+    } // end per-workspace loop
     lastReminderTickAt = Date.now();
     lastReminderTickError = null;
   } catch (err) {
     lastReminderTickError = err instanceof Error ? err.message : String(err);
     throw err;
+  } finally {
+    _reminderTickRunning = false;
   }
 }
 
 function attachNotificationRoutes(app) {
   app.get('/api/reminders/location-feed', async (req, res) => {
     try {
-      const rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
+      const { workspace_id } = req.query;
+      let rows;
+      if (workspace_id) {
+        rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [workspace_id]);
+      } else {
+        rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000");
+      }
       const out = [];
       for (const row of rows) {
         const reminders = parseRemindersJson(row.reminders);
@@ -391,7 +413,7 @@ function startReminderScheduler() {
     try {
       const now = new Date();
       const vnNow = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const recurringTasks = await queryAll("SELECT * FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
+      const recurringTasks = await queryAll("SELECT id, title, priority, time_to_do, work_for, assignees, notes, estimate_deadline, description, category_id, workspace_id, recurrence FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
       for (const task of recurringTasks) {
         let rule;
         try { rule = typeof task.recurrence === 'string' ? JSON.parse(task.recurrence) : task.recurrence; } catch { continue; }
@@ -408,15 +430,14 @@ function startReminderScheduler() {
         const todayDMY = `${ddd}/${mmm}/${yy}`;
         const already = await queryOne('SELECT id FROM tasks WHERE parent_task_id = $1 AND start_date = $2', [task.id, todayDMY]);
         if (already) continue;
-        const maxNum = await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
-        const maxOrd = await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
+        const maxNum = await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next_num, COALESCE(MAX(sort_order), 0) + 1 as next_ord FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
         const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
         await execute(
           `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,reminders,workspace_id,parent_task_id,recurrence)
            VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,$16,$17,'')`,
-          [uuidv4(), maxNum.next, task.title, task.priority, task.time_to_do || '', task.work_for || '',
+          [uuidv4(), maxNum.next_num, task.title, task.priority, task.time_to_do || '', task.work_for || '',
            task.assignees || '', task.notes || '', task.estimate_deadline || '',
-           task.description || '', task.category_id, maxOrd.next, todayDMY, vnTime,
+           task.description || '', task.category_id, maxNum.next_ord, todayDMY, vnTime,
            '[]', task.workspace_id, task.id]);
         console.log(`[recurring] Spawned copy of task "${task.title}" for ${todayDMY}`);
       }
