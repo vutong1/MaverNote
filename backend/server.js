@@ -74,7 +74,8 @@ process.on('uncaughtException', (err) => {
   process.exit(1);
 });
 process.on('unhandledRejection', (reason) => {
-  console.error('[WARN] Unhandled promise rejection:', reason);
+  console.error('[FATAL] Unhandled promise rejection:', reason);
+  process.exit(1);
 });
 
 // Optional bearer token authentication
@@ -1811,6 +1812,8 @@ app.post('/api/ai/chat', async (req, res) => {
     }
     if (context?.workspace_id) {
       await assertWorkspaceAccess(req.user.id, context.workspace_id);
+    } else {
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat' });
     }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -1842,6 +1845,8 @@ app.post('/api/ai/chat/stream', async (req, res) => {
   try {
     if (context?.workspace_id) {
       await assertWorkspaceAccess(req.user.id, context.workspace_id);
+    } else {
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat' });
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2322,12 +2327,23 @@ app.get('/api/sprints', requireAuth, async (req, res) => {
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
     const sprints = await db.queryAll('SELECT * FROM sprints WHERE workspace_id = $1 ORDER BY created_at DESC', [workspace_id]);
-    const withCounts = [];
-    for (const s of sprints) {
-      const total = (await db.queryOne('SELECT COUNT(*) as n FROM tasks WHERE sprint_id = $1 AND workspace_id = $2', [s.id, workspace_id])).n;
-      const done  = (await db.queryOne("SELECT COUNT(*) as n FROM tasks WHERE sprint_id = $1 AND workspace_id = $2 AND status = 'Completed'", [s.id, workspace_id])).n;
-      withCounts.push({ ...s, task_count: parseInt(total, 10), completed_count: parseInt(done, 10) });
-    }
+    // Single aggregated query instead of 2N queries
+    const sprintIds = sprints.map(s => s.id);
+    const countRows = sprintIds.length > 0
+      ? await db.queryAll(
+          `SELECT sprint_id,
+                  COUNT(*)::int AS total,
+                  SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END)::int AS done
+           FROM tasks WHERE sprint_id = ANY($1::text[]) AND workspace_id = $2
+           GROUP BY sprint_id`,
+          [sprintIds, workspace_id]
+        )
+      : [];
+    const countMap = new Map(countRows.map(r => [r.sprint_id, r]));
+    const withCounts = sprints.map(s => {
+      const c = countMap.get(s.id);
+      return { ...s, task_count: c ? c.total : 0, completed_count: c ? c.done : 0 };
+    });
     res.json(withCounts);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2746,14 +2762,18 @@ app.post('/api/notifications/test-email', writeLimiter, async (req, res) => {
       secure: process.env.SMTP_SECURE === 'true',
       auth: { user: smtpUser, pass: smtpPass },
     });
-    transporter.sendMail({
-      from: smtpUser,
-      to: toEmail,
-      subject: 'MaverNote — Test Email Notification',
-      text: 'This is a test email from MaverNote. Your email notifications are working correctly.',
-      html: '<p>This is a test email from <b>MaverNote</b>. Your email notifications are working correctly.</p>',
-    }).then(() => res.json({ ok: true, to: toEmail }))
-      .catch(e => res.status(500).json({ error: e.message }));
+    try {
+      await transporter.sendMail({
+        from: smtpUser,
+        to: toEmail,
+        subject: 'MaverNote — Test Email Notification',
+        text: 'This is a test email from MaverNote. Your email notifications are working correctly.',
+        html: '<p>This is a test email from <b>MaverNote</b>. Your email notifications are working correctly.</p>',
+      });
+      res.json({ ok: true, to: toEmail });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
   } catch (err) {
     res.status(500).json({ error: 'Internal server error' });
   }

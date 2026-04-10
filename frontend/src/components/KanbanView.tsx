@@ -262,7 +262,9 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
   const [editingColId, setEditingColId] = useState<string | null>(null);
 
   useEffect(() => {
-    localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns));
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns));
+    }
   }, [columns]);
 
   const handleDragStart = useCallback((taskId: string, fromCol: string) => {

@@ -11,6 +11,9 @@ const { queryOne, queryAll, execute, transaction } = require('./database');
 const router = express.Router();
 
 const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
+if (JWT_SECRET === 'mavernote-jwt-secret-change-me' && process.env.NODE_ENV === 'production') {
+  console.error('[SECURITY] JWT_SECRET is using the default fallback value. Set JWT_SECRET env var in production!');
+}
 const JWT_EXPIRES_IN = '7d';
 
 const COOKIE_NAME = 'auth_token';
@@ -56,14 +59,39 @@ function signToken(user) {
 }
 function sanitizeUser(u) { const { password_hash, ...safe } = u; return safe; }
 
+// Rate limiting for register and forgot-password
+const registerAttempts = new Map();
+const REGISTER_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const REGISTER_MAX_ATTEMPTS = 5;
+function checkRegisterRateLimit(ip) {
+  const now = Date.now();
+  const entry = registerAttempts.get(ip);
+  if (!entry || now > entry.resetAt) { registerAttempts.set(ip, { count: 1, resetAt: now + REGISTER_WINDOW_MS }); return true; }
+  entry.count++;
+  return entry.count <= REGISTER_MAX_ATTEMPTS;
+}
+const forgotAttempts = new Map();
+const FORGOT_WINDOW_MS = 15 * 60 * 1000;
+const FORGOT_MAX_ATTEMPTS = 5;
+function checkForgotRateLimit(ip) {
+  const now = Date.now();
+  const entry = forgotAttempts.get(ip);
+  if (!entry || now > entry.resetAt) { forgotAttempts.set(ip, { count: 1, resetAt: now + FORGOT_WINDOW_MS }); return true; }
+  entry.count++;
+  return entry.count <= FORGOT_MAX_ATTEMPTS;
+}
+setInterval(() => { const now = Date.now(); for (const [ip, e] of registerAttempts) { if (now > e.resetAt) registerAttempts.delete(ip); } for (const [ip, e] of forgotAttempts) { if (now > e.resetAt) forgotAttempts.delete(ip); } }, 30 * 60 * 1000);
+
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRegisterRateLimit(ip)) return res.status(429).json({ error: 'Too many registration attempts. Please try again later.' });
     const { email, password, name } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
     const emailStr = String(email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr)) return res.status(400).json({ error: 'Invalid email format' });
-    if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     const existing = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [emailStr]);
     if (existing) return res.status(409).json({ error: 'Email already registered' });
@@ -109,7 +137,11 @@ async function requireAuth(req, res, next) {
   if (auth && auth.startsWith('Bearer ')) token = auth.slice(7);
   else token = parseCookieToken(req.headers.cookie);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
-  if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
+  if (process.env.AUTH_TOKEN && token.length === process.env.AUTH_TOKEN.length) {
+    const a = Buffer.from(token);
+    const b = Buffer.from(process.env.AUTH_TOKEN);
+    if (crypto.timingSafeEqual(a, b)) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
+  }
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [decoded.sub]);
@@ -283,6 +315,8 @@ function createMailTransport() {
 // POST /api/auth/forgot-password
 router.post('/forgot-password', async (req, res) => {
   try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkForgotRateLimit(ip)) return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
     const { email } = req.body || {};
     if (!email) return res.status(400).json({ error: 'Email is required' });
     const emailStr = String(email).trim().toLowerCase();
@@ -306,7 +340,7 @@ router.post('/forgot-password', async (req, res) => {
         });
       } catch (mailErr) { console.error('[Auth] Failed to send reset email:', mailErr); }
     } else {
-      console.log(`[Auth][DEV] Password reset token for ${user.email}: ${rawToken}`);
+      console.log(`[Auth][DEV] Password reset link generated for ${user.email}`);
       console.log(`[Auth][DEV] Reset URL: ${resetUrl}`);
     }
     res.json({ success: true, message: 'If that email exists, a reset link has been sent.' });

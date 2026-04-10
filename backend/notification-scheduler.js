@@ -187,6 +187,18 @@ function buildPayload(task, reminder, event) {
 
 async function postWebhook(url, secret, body) {
   if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) return;
+  // Block SSRF: reject private/internal IPs and hostnames
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' ||
+        host === '0.0.0.0' || host.endsWith('.local') || host.endsWith('.internal') ||
+        /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.)/.test(host) ||
+        host === 'metadata.google.internal' || host.startsWith('[')) {
+      console.warn('[notifications] Webhook blocked: private/internal address', host);
+      return;
+    }
+  } catch { return; }
   const raw = JSON.stringify(body);
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'MaverNote-Webhook/1.0' };
   if (secret) headers['X-Maver-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;

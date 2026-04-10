@@ -24,7 +24,10 @@ const AuthContext = createContext<AuthCtx | null>(null);
 function scheduleTokenRefresh(tokenExpiresAt: number, onRefresh: () => void): () => void {
   const msUntilExpiry = tokenExpiresAt * 1000 - Date.now();
   const delay = Math.max(0, msUntilExpiry - 60_000); // fire 60s before expiry
-  if (delay > 7 * 24 * 60 * 60 * 1000) return () => {}; // sanity: skip if > 7 days out
+  if (delay > 7 * 24 * 60 * 60 * 1000) {
+    console.warn('[auth] Token expiry too far in the future, skipping scheduled refresh');
+    return () => {};
+  }
   const t = setTimeout(onRefresh, delay);
   return () => clearTimeout(t);
 }
