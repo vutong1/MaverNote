@@ -345,6 +345,44 @@ export interface PaginatedTasks {
   hasMore: boolean;
 }
 
+export interface ServerDashboardMetrics {
+  executive: {
+    totalTasks: number;
+    activeTasks: number;
+    overdueCount: number;
+    completedCount: number;
+    completionPct: number;
+    importantOpen: number;
+    projectsAtRisk: number;
+    topProjectByTasks: { name: string; count: number } | null;
+  };
+  statusBreakdown: Array<{ status: string; count: number; pct: number }>;
+  stallRatePct: number;
+  byProject: Array<{
+    name: string;
+    total: number;
+    active: number;
+    completed: number;
+    overdue: number;
+    overdueRatePct: number;
+  }>;
+  treemapData: Array<{ name: string; size: number }>;
+  dueBuckets: Array<{ label: string; count: number }>;
+  priorityByStatus: Array<{ priority: string; status: string; count: number }>;
+  projectByStatusHeatmap: Array<{ project: string; status: string; count: number }>;
+  priorityByStatusHeatmap: Array<{ priority: string; status: string; count: number }>;
+  topIssues: Array<{ id: string; title: string; detail: string; severity: string }>;
+  weeklyActivity: Array<{ weekStart: string; weekLabel: string; created: number; completed: number }>;
+  forecast: {
+    openTasks: number;
+    avgCompletedPerWeek: number;
+    weeksToClearOpen: number | null;
+    note: string;
+  };
+  riskAlerts: string[];
+  byAssignee: Array<{ name: string; total: number; active: number; overdue: number }>;
+}
+
 export interface TotpSetupResponse {
   secret: string;
   otpauth_url: string;

@@ -80,20 +80,20 @@ async function loadTasksForCategory(categoryId, workspaceId) {
       categoryName = cat.name;
       if (cat.type === 'project') {
         const q = workspaceId
-          ? 'SELECT * FROM tasks WHERE work_for = $1 AND workspace_id = $2 ORDER BY sort_order, task_number'
-          : 'SELECT * FROM tasks WHERE work_for = $1 ORDER BY sort_order, task_number';
+          ? 'SELECT * FROM tasks WHERE work_for = $1 AND workspace_id = $2 ORDER BY sort_order, task_number LIMIT 10000'
+          : 'SELECT * FROM tasks WHERE work_for = $1 ORDER BY sort_order, task_number LIMIT 10000';
         tasks = (workspaceId ? await queryAll(q, [cat.name, workspaceId]) : await queryAll(q, [cat.name])).map(parseTaskRow);
       } else {
         const q = workspaceId
-          ? 'SELECT * FROM tasks WHERE category_id = $1 AND workspace_id = $2 ORDER BY sort_order, task_number'
-          : 'SELECT * FROM tasks WHERE category_id = $1 ORDER BY sort_order, task_number';
+          ? 'SELECT * FROM tasks WHERE category_id = $1 AND workspace_id = $2 ORDER BY sort_order, task_number LIMIT 10000'
+          : 'SELECT * FROM tasks WHERE category_id = $1 ORDER BY sort_order, task_number LIMIT 10000';
         tasks = (workspaceId ? await queryAll(q, [categoryId, workspaceId]) : await queryAll(q, [categoryId])).map(parseTaskRow);
       }
     }
   } else if (workspaceId) {
-    tasks = (await queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number', [workspaceId])).map(parseTaskRow);
+    tasks = (await queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number LIMIT 10000', [workspaceId])).map(parseTaskRow);
   } else {
-    tasks = (await queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number')).map(parseTaskRow);
+    tasks = (await queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number LIMIT 10000')).map(parseTaskRow);
   }
   return { tasks, categoryName };
 }
@@ -854,30 +854,43 @@ async function executeTool(name, rawArgs, context) {
         return { ok: true, deleted: args.task_id };
       }
       case 'delete_tasks': {
+        const taskIds = (args.task_ids || []).filter(id => typeof id === 'string');
+        if (taskIds.length === 0) return { ok: true, deleted_ids: [] };
         const removed = await transaction(async (client) => {
-          const result = [];
-          for (const tid of (args.task_ids || [])) {
-            const t = await client.queryOne('SELECT * FROM tasks WHERE id = $1', [tid]);
-            if (t && t.workspace_id === workspaceId) {
-              await client.execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [tid]);
-              await client.execute('DELETE FROM tasks WHERE id = $1', [tid]);
-              result.push(tid);
-            }
+          // Verify ownership in bulk
+          const owned = await client.queryAll(
+            'SELECT id FROM tasks WHERE id = ANY($1::text[]) AND workspace_id = $2',
+            [taskIds, workspaceId]
+          );
+          const ownedIds = owned.map(r => r.id);
+          if (ownedIds.length > 0) {
+            await client.execute('DELETE FROM reminder_delivery_log WHERE task_id = ANY($1::text[])', [ownedIds]);
+            await client.execute('DELETE FROM tasks WHERE id = ANY($1::text[])', [ownedIds]);
           }
-          return result;
+          return ownedIds;
         });
         return { ok: true, deleted_ids: removed };
       }
       case 'reorder_tasks': {
-        await transaction(async (client) => {
-          const ids = args.task_ids || [];
-          for (let index = 0; index < ids.length; index++) {
-            const t = await client.queryOne('SELECT * FROM tasks WHERE id = $1', [ids[index]]);
-            if (t && t.workspace_id === workspaceId) {
-              await client.execute('UPDATE tasks SET sort_order = $1 WHERE id = $2', [index, ids[index]]);
-            }
+        const ids = (args.task_ids || []).filter(id => typeof id === 'string');
+        if (ids.length > 0) {
+          // Verify ownership in bulk, then batch update
+          const owned = await queryAll(
+            'SELECT id FROM tasks WHERE id = ANY($1::text[]) AND workspace_id = $2',
+            [ids, workspaceId]
+          );
+          const ownedSet = new Set(owned.map(r => r.id));
+          const validIds = ids.filter(id => ownedSet.has(id));
+          if (validIds.length > 0) {
+            const orders = validIds.map((_, i) => i);
+            await execute(
+              `UPDATE tasks SET sort_order = batch.new_order, updated_at = NOW()
+               FROM (SELECT unnest($1::text[]) as id, unnest($2::int[]) as new_order) batch
+               WHERE tasks.id = batch.id`,
+              [validIds, orders]
+            );
           }
-        });
+        }
         return { ok: true };
       }
       case 'create_category': {
@@ -1037,11 +1050,20 @@ async function executeTool(name, rawArgs, context) {
         return { breadcrumbs };
       }
       case 'get_workspace_stats': {
-        const total      = Number((await queryOne('SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1', [workspaceId])).count) || 0;
-        const completed  = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Completed'", [workspaceId])).count) || 0;
-        const inProgress = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'In process'", [workspaceId])).count) || 0;
-        const stalled    = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Stalled'", [workspaceId])).count) || 0;
-        return { total, completed, inProgress, stalled };
+        const row = await queryOne(`
+          SELECT
+            COUNT(*) as total,
+            SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
+            SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as "inProgress",
+            SUM(CASE WHEN status = 'Stalled' THEN 1 ELSE 0 END) as stalled
+          FROM tasks WHERE workspace_id = $1
+        `, [workspaceId]);
+        return {
+          total: Number(row.total) || 0,
+          completed: Number(row.completed) || 0,
+          inProgress: Number(row.inProgress) || 0,
+          stalled: Number(row.stalled) || 0,
+        };
       }
       case 'merge_task_custom_fields': {
         const row = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);

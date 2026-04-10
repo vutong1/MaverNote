@@ -11,7 +11,8 @@ const { attachNotificationRoutes, startReminderScheduler } = require('./notifica
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
-const { attachWebSocket, broadcastEntityChange } = require('./websocket');
+const { attachWebSocket, broadcastEntityChange: _rawBroadcastEntityChange } = require('./websocket');
+const cache = require('./cache');
 
 // Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
 if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
@@ -20,6 +21,22 @@ if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
     '  Tokens are signed with the default fallback secret — anyone who reads the source can forge tokens.\n' +
     '  Set JWT_SECRET to a random 32+ character string in your .env / docker-compose.'
   );
+}
+
+// Wrap broadcastEntityChange to also invalidate Redis cache
+function broadcastEntityChange(workspaceId, entityType, action, entityId, payload) {
+  // Invalidate relevant cache keys on any mutation
+  if (entityType === 'category') {
+    cache.delPattern(`categories:${workspaceId}:*`);
+  } else if (entityType === 'task') {
+    cache.del(`stats:${workspaceId}`);
+    cache.del(`dashboard:${workspaceId}`);
+  } else if (entityType === 'tag') {
+    cache.del(`tags:${workspaceId}`);
+  } else if (entityType === 'sprint') {
+    cache.delPattern(`sprints:${workspaceId}:*`);
+  }
+  return _rawBroadcastEntityChange(workspaceId, entityType, action, entityId, payload);
 }
 
 const app = express();
@@ -580,7 +597,12 @@ app.get('/api/categories', async (req, res) => {
       // Not a workspace member — check if they have any category memberships in this workspace
     }
     if (isWorkspaceMember) {
+      // Try cache first for workspace members (most common path)
+      const cacheKey = `categories:${workspace_id}:all`;
+      const cached = await cache.get(cacheKey);
+      if (cached) return res.json(cached);
       const categories = await db.queryAll('SELECT * FROM categories WHERE workspace_id = $1 ORDER BY sort_order', [workspace_id]);
+      cache.set(cacheKey, categories, 120); // 2 min TTL
       return res.json(categories);
     }
     // Category-only member: show only categories they are a member of
@@ -1059,14 +1081,22 @@ app.post('/api/tasks/reorder', writeLimiter, async (req, res) => {
       [taskIds, workspace_id]
     );
     const existingIds = new Set(existingRows.map(r => r.id));
-    await db.transaction(async (client) => {
-      let order = 0;
-      for (const id of taskIds) {
-        if (existingIds.has(id)) {
-          await client.execute('UPDATE tasks SET sort_order = $1 WHERE id = $2', [order++, id]);
-        }
+    const validIds = taskIds.filter(id => existingIds.has(id));
+    if (validIds.length > 0) {
+      // Batch UPDATE using unnest instead of N individual UPDATEs
+      const ids = [];
+      const orders = [];
+      for (let i = 0; i < validIds.length; i++) {
+        ids.push(validIds[i]);
+        orders.push(i);
       }
-    });
+      await db.execute(
+        `UPDATE tasks SET sort_order = batch.new_order, updated_at = NOW()
+         FROM (SELECT unnest($1::text[]) as id, unnest($2::int[]) as new_order) batch
+         WHERE tasks.id = batch.id`,
+        [ids, orders]
+      );
+    }
     broadcastEntityChange(workspace_id, 'task', 'reorder', 'batch', { taskIds });
     res.json({ success: true });
   } catch (err) {
@@ -1518,9 +1548,10 @@ function computeTaskMetrics(tasks) {
   return { total, completed, inProgress, stalled, todo, completionRate: total > 0 ? Math.round((completed / total) * 100) : 0, startDate, endDate, totalWorkloadDays: Math.round(totalTimeDays * 10) / 10 };
 }
 
-async function loadTasksForCategory(categoryId, workspaceId) {
+async function loadTasksForCategory(categoryId, workspaceId, limit = 10000) {
   let tasks = [];
   let categoryName = 'All Tasks';
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 10000, 1), 50000);
   if (categoryId) {
     const cat = await db.queryOne('SELECT * FROM categories WHERE id = $1', [categoryId]);
     if (cat) {
@@ -1528,21 +1559,25 @@ async function loadTasksForCategory(categoryId, workspaceId) {
       if (cat.type === 'project') {
         let q = 'SELECT * FROM tasks WHERE work_for = $1';
         const p = [cat.name];
-        if (workspaceId) { q += ' AND workspace_id = $2'; p.push(workspaceId); }
-        q += ' ORDER BY sort_order, task_number';
+        let paramIdx = 2;
+        if (workspaceId) { q += ` AND workspace_id = $${paramIdx++}`; p.push(workspaceId); }
+        q += ` ORDER BY sort_order, task_number LIMIT $${paramIdx}`;
+        p.push(safeLimit);
         tasks = (await db.queryAll(q, p)).map(parseTaskRow);
       } else {
         let q = 'SELECT * FROM tasks WHERE category_id = $1';
         const p = [categoryId];
-        if (workspaceId) { q += ' AND workspace_id = $2'; p.push(workspaceId); }
-        q += ' ORDER BY sort_order, task_number';
+        let paramIdx = 2;
+        if (workspaceId) { q += ` AND workspace_id = $${paramIdx++}`; p.push(workspaceId); }
+        q += ` ORDER BY sort_order, task_number LIMIT $${paramIdx}`;
+        p.push(safeLimit);
         tasks = (await db.queryAll(q, p)).map(parseTaskRow);
       }
     }
   } else if (workspaceId) {
-    tasks = (await db.queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number', [workspaceId])).map(parseTaskRow);
+    tasks = (await db.queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number LIMIT $2', [workspaceId, safeLimit])).map(parseTaskRow);
   } else {
-    tasks = (await db.queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number')).map(parseTaskRow);
+    tasks = (await db.queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number LIMIT $1', [safeLimit])).map(parseTaskRow);
   }
   return { tasks, categoryName };
 }
@@ -1677,6 +1712,10 @@ app.get('/api/stats', async (req, res) => {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
+    // Try cache
+    const cacheKey = `stats:${workspace_id}`;
+    const cached = await cache.get(cacheKey);
+    if (cached) return res.json(cached);
     const row = await db.queryOne(`
       SELECT
         COUNT(*) as total,
@@ -1686,10 +1725,286 @@ app.get('/api/stats', async (req, res) => {
       FROM tasks
       WHERE workspace_id = $1
     `, [workspace_id]);
-    res.json({ total: parseInt(row.total, 10), completed: parseInt(row.completed, 10), inProgress: parseInt(row.inProgress, 10), stalled: parseInt(row.stalled, 10) });
+    const stats = { total: parseInt(row.total, 10), completed: parseInt(row.completed, 10), inProgress: parseInt(row.inProgress, 10), stalled: parseInt(row.stalled, 10) };
+    cache.set(cacheKey, stats, 30); // 30s TTL — stats change frequently
+    res.json(stats);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/stats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Dashboard Metrics (server-side aggregation for 10M+ scale) ──
+
+app.get('/api/dashboard-metrics', async (req, res) => {
+  try {
+    const { workspace_id } = req.query;
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+
+    const todayDMY = vietnamDateStr(); // DD/MM/YYYY
+    const [dd, mm, yyyy] = todayDMY.split('/');
+    const todayISO = `${yyyy}-${mm}-${dd}`; // for date comparison
+
+    // 1. Status counts (single indexed scan)
+    const statusRow = await db.queryOne(`
+      SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN status = 'In process' THEN 1 ELSE 0 END) as "inProgress",
+        SUM(CASE WHEN status = 'Stalled' THEN 1 ELSE 0 END) as stalled,
+        SUM(CASE WHEN status = 'Todo' THEN 1 ELSE 0 END) as todo,
+        SUM(CASE WHEN priority = 'Important' AND status != 'Completed' THEN 1 ELSE 0 END) as "importantOpen"
+      FROM tasks WHERE workspace_id = $1
+    `, [workspace_id]);
+
+    const total = parseInt(statusRow.total, 10) || 0;
+    const completed = parseInt(statusRow.completed, 10) || 0;
+    const inProgress = parseInt(statusRow.inProgress, 10) || 0;
+    const stalled = parseInt(statusRow.stalled, 10) || 0;
+    const todo = parseInt(statusRow.todo, 10) || 0;
+    const importantOpen = parseInt(statusRow.importantOpen, 10) || 0;
+    const active = total - completed;
+
+    // 2. By project (top 15), using work_for or category name
+    const byProjectRows = await db.queryAll(`
+      SELECT
+        COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as name,
+        COUNT(*) as total,
+        SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
+        SUM(CASE WHEN t.status = 'Completed' THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN t.status != 'Completed' AND t.estimate_deadline != '' AND t.estimate_deadline IS NOT NULL THEN
+          CASE WHEN to_date(t.estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END
+          ELSE 0 END) as overdue
+      FROM tasks t
+      LEFT JOIN categories c ON c.id = t.category_id
+      WHERE t.workspace_id = $1
+      GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized')
+      ORDER BY COUNT(*) DESC
+      LIMIT 15
+    `, [workspace_id]);
+
+    const byProject = byProjectRows.map(r => ({
+      name: r.name,
+      total: parseInt(r.total, 10),
+      active: parseInt(r.active, 10),
+      completed: parseInt(r.completed, 10),
+      overdue: parseInt(r.overdue, 10),
+      overdueRatePct: parseInt(r.total, 10) > 0 ? Math.round((parseInt(r.overdue, 10) / parseInt(r.total, 10)) * 100) : 0,
+    }));
+
+    // 3. Priority x Status matrix
+    const prioStatusRows = await db.queryAll(`
+      SELECT priority, status, COUNT(*) as count
+      FROM tasks WHERE workspace_id = $1
+      GROUP BY priority, status
+    `, [workspace_id]);
+
+    const priorityByStatus = prioStatusRows.map(r => ({
+      priority: r.priority,
+      status: r.status,
+      count: parseInt(r.count, 10),
+    }));
+
+    // 4. Project x Status heatmap (top 8 projects)
+    const topProjectNames = byProject.slice(0, 8).map(p => p.name);
+    let projectByStatusHeatmap = [];
+    if (topProjectNames.length > 0) {
+      const heatRows = await db.queryAll(`
+        SELECT
+          COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as project,
+          t.status,
+          COUNT(*) as count
+        FROM tasks t
+        LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.workspace_id = $1
+          AND COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') = ANY($2::text[])
+        GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized'), t.status
+      `, [workspace_id, topProjectNames]);
+      projectByStatusHeatmap = heatRows.map(r => ({
+        project: r.project,
+        status: r.status,
+        count: parseInt(r.count, 10),
+      }));
+    }
+
+    // 5. By assignee (top 20)
+    const byAssigneeRows = await db.queryAll(`
+      SELECT
+        CASE WHEN TRIM(token) = '' THEN 'Unassigned' ELSE TRIM(token) END as name,
+        COUNT(*) as total,
+        SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) as active,
+        SUM(CASE WHEN t.status != 'Completed' AND t.estimate_deadline != '' AND t.estimate_deadline IS NOT NULL THEN
+          CASE WHEN to_date(t.estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END
+          ELSE 0 END) as overdue
+      FROM tasks t,
+      LATERAL unnest(
+        CASE WHEN t.assignees = '' OR t.assignees IS NULL THEN ARRAY['']
+        ELSE string_to_array(t.assignees, ',') END
+      ) AS token
+      WHERE t.workspace_id = $1
+      GROUP BY CASE WHEN TRIM(token) = '' THEN 'Unassigned' ELSE TRIM(token) END
+      ORDER BY SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) DESC
+      LIMIT 20
+    `, [workspace_id]);
+
+    const byAssignee = byAssigneeRows.map(r => ({
+      name: r.name,
+      total: parseInt(r.total, 10),
+      active: parseInt(r.active, 10),
+      overdue: parseInt(r.overdue, 10),
+    }));
+
+    // 6. Overdue count (tasks with deadline before today)
+    const overdueRow = await db.queryOne(`
+      SELECT COUNT(*) as count
+      FROM tasks
+      WHERE workspace_id = $1 AND status != 'Completed'
+        AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
+        AND to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE
+    `, [workspace_id]);
+    const overdueCount = parseInt(overdueRow.count, 10) || 0;
+
+    // 7. Due buckets
+    const dueBucketRow = await db.queryOne(`
+      SELECT
+        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE THEN 1 ELSE 0 END) as past_due,
+        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 1 THEN 1 ELSE 0 END) as due_0_1,
+        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE + 2 AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 7 THEN 1 ELSE 0 END) as due_2_7,
+        SUM(CASE WHEN to_date(estimate_deadline, 'DD/MM/YYYY') >= CURRENT_DATE + 8 AND to_date(estimate_deadline, 'DD/MM/YYYY') <= CURRENT_DATE + 30 THEN 1 ELSE 0 END) as due_8_30
+      FROM tasks
+      WHERE workspace_id = $1 AND status != 'Completed'
+        AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
+    `, [workspace_id]);
+    const noDeadlineRow = await db.queryOne(`
+      SELECT COUNT(*) as count FROM tasks
+      WHERE workspace_id = $1 AND status != 'Completed'
+        AND (estimate_deadline IS NULL OR estimate_deadline = '')
+    `, [workspace_id]);
+
+    const dueBuckets = [
+      { label: 'Past due', count: parseInt(dueBucketRow?.past_due, 10) || 0 },
+      { label: 'Due in 0–1d', count: parseInt(dueBucketRow?.due_0_1, 10) || 0 },
+      { label: 'Due in 2–7d', count: parseInt(dueBucketRow?.due_2_7, 10) || 0 },
+      { label: 'Due in 8–30d', count: parseInt(dueBucketRow?.due_8_30, 10) || 0 },
+      { label: 'No deadline', count: parseInt(noDeadlineRow?.count, 10) || 0 },
+    ];
+
+    // 8. Weekly activity (last 12 weeks) — created_at is indexed
+    const weeklyRows = await db.queryAll(`
+      SELECT
+        date_trunc('week', created_at)::date as week_start,
+        COUNT(*) as created
+      FROM tasks
+      WHERE workspace_id = $1 AND created_at >= NOW() - INTERVAL '12 weeks'
+      GROUP BY date_trunc('week', created_at)::date
+      ORDER BY week_start
+    `, [workspace_id]);
+    const completedWeeklyRows = await db.queryAll(`
+      SELECT
+        date_trunc('week', updated_at)::date as week_start,
+        COUNT(*) as completed
+      FROM tasks
+      WHERE workspace_id = $1 AND status = 'Completed' AND updated_at >= NOW() - INTERVAL '12 weeks'
+      GROUP BY date_trunc('week', updated_at)::date
+      ORDER BY week_start
+    `, [workspace_id]);
+
+    const weekMap = new Map();
+    for (const r of weeklyRows) {
+      weekMap.set(r.week_start, { created: parseInt(r.created, 10), completed: 0 });
+    }
+    for (const r of completedWeeklyRows) {
+      const existing = weekMap.get(r.week_start) || { created: 0, completed: 0 };
+      existing.completed = parseInt(r.completed, 10);
+      weekMap.set(r.week_start, existing);
+    }
+    const weeklyActivity = Array.from(weekMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([weekStart, v]) => ({
+        weekStart,
+        weekLabel: new Date(weekStart + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+        created: v.created,
+        completed: v.completed,
+      }));
+
+    // 9. Top issues (important+overdue or stalled, limited to 5)
+    const topIssueRows = await db.queryAll(`
+      (SELECT id, title, 'Important · overdue' as detail, 'high' as severity
+       FROM tasks
+       WHERE workspace_id = $1 AND priority = 'Important' AND status != 'Completed'
+         AND estimate_deadline != '' AND estimate_deadline IS NOT NULL
+         AND to_date(estimate_deadline, 'DD/MM/YYYY') < CURRENT_DATE
+       LIMIT 3)
+      UNION ALL
+      (SELECT id, title, 'Important · stalled' as detail, 'high' as severity
+       FROM tasks
+       WHERE workspace_id = $1 AND priority = 'Important' AND status = 'Stalled'
+       LIMIT 2)
+      LIMIT 5
+    `, [workspace_id]);
+
+    const topIssues = topIssueRows.map(r => ({
+      id: r.id,
+      title: r.title,
+      detail: r.detail,
+      severity: r.severity,
+    }));
+
+    // Compute derived metrics
+    const completionPct = total > 0 ? Math.round((completed / total) * 100) : 0;
+    const stallRatePct = active > 0 ? Math.round((stalled / active) * 100) : 0;
+    const projectsAtRisk = byProject.filter(p => p.total >= 3 && (p.overdueRatePct >= 20 || (p.overdue >= 2 && p.overdueRatePct >= 10))).length;
+
+    const treemapData = byProject.slice(0, 12).map(p => ({ name: p.name, size: p.total }));
+
+    // Forecast from weekly activity
+    const recentWeeks = weeklyActivity.slice(-4);
+    const sumCompletedRecent = recentWeeks.reduce((s, w) => s + w.completed, 0);
+    const avgCompletedPerWeek = recentWeeks.length ? sumCompletedRecent / recentWeeks.length : 0;
+    const weeksToClearOpen = avgCompletedPerWeek > 0.001 ? Math.ceil(active / avgCompletedPerWeek) : (active > 0 ? null : 0);
+
+    const riskAlerts = [];
+    if (stallRatePct > 15) riskAlerts.push(`Stall rate is ${stallRatePct}% of active work (≥15% threshold).`);
+    if (total > 0 && stalled / total > 0.1) riskAlerts.push(`Stalled tasks are ${Math.round((stalled / total) * 100)}% of all tasks (≥10% warning).`);
+    if (overdueCount > 0 && total > 0 && overdueCount / total > 0.2) riskAlerts.push('Overdue tasks exceed 20% of backlog — schedule risk.');
+
+    res.json({
+      executive: {
+        totalTasks: total, activeTasks: active, overdueCount, completedCount: completed,
+        completionPct, importantOpen, projectsAtRisk,
+        topProjectByTasks: byProject.length ? { name: byProject[0].name, count: byProject[0].total } : null,
+      },
+      statusBreakdown: [
+        { status: 'Todo', count: todo, pct: total > 0 ? Math.round((todo / total) * 100) : 0 },
+        { status: 'In process', count: inProgress, pct: total > 0 ? Math.round((inProgress / total) * 100) : 0 },
+        { status: 'Stalled', count: stalled, pct: total > 0 ? Math.round((stalled / total) * 100) : 0 },
+        { status: 'Completed', count: completed, pct: total > 0 ? Math.round((completed / total) * 100) : 0 },
+      ],
+      stallRatePct,
+      byProject,
+      treemapData,
+      dueBuckets,
+      priorityByStatus,
+      projectByStatusHeatmap,
+      priorityByStatusHeatmap: priorityByStatus, // same data, frontend expects both
+      topIssues,
+      weeklyActivity,
+      forecast: {
+        openTasks: active,
+        avgCompletedPerWeek: Math.round(avgCompletedPerWeek * 10) / 10,
+        weeksToClearOpen,
+        note: avgCompletedPerWeek < 0.01 && active > 0
+          ? 'Not enough recent completions to estimate velocity.'
+          : 'Based on average tasks marked complete per week over the last few weeks.',
+      },
+      riskAlerts,
+      byAssignee,
+    });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/dashboard-metrics error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -2432,7 +2747,13 @@ app.get('/api/tags', async (req, res) => {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
-    res.json(await db.queryAll('SELECT * FROM tags WHERE workspace_id = $1 ORDER BY name', [workspace_id]));
+    // Try cache
+    const cacheKey = `tags:${workspace_id}`;
+    const cached = await cache.get(cacheKey);
+    if (cached) return res.json(cached);
+    const tags = await db.queryAll('SELECT * FROM tags WHERE workspace_id = $1 ORDER BY name', [workspace_id]);
+    cache.set(cacheKey, tags, 300); // 5 min TTL — tags change rarely
+    res.json(tags);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
@@ -2683,19 +3004,32 @@ app.post('/api/import/tasks', writeLimiter, async (req, res) => {
       let nextNum = ((await client.queryOne('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
       let nextOrd = ((await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
 
-      for (const t of importTasks) {
-        if (!t.title || !String(t.title).trim()) continue;
-        const id = uuidv4();
-        const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
-        const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
-        await client.execute(`INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, '{}', $17, '', '', '[]', $18)`,
-          [id, nextNum++, String(t.title).trim(), priority, status,
-          t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
-          t.estimate_deadline || '', t.end_date || '', t.description || '',
-          t.external_links || '', t.result || '', t.category_id || null,
-          nextOrd++, t.start_date || vietnamDateStr(), workspace_id]);
-        created.push(id);
+      const defaultDate = vietnamDateStr();
+      // Batch insert in chunks of 100 using multi-row VALUES
+      const validTasks = importTasks.filter(t => t.title && String(t.title).trim());
+      const CHUNK = 100;
+      for (let offset = 0; offset < validTasks.length; offset += CHUNK) {
+        const chunk = validTasks.slice(offset, offset + CHUNK);
+        const values = [];
+        const params = [];
+        let pIdx = 1;
+        for (const t of chunk) {
+          const id = uuidv4();
+          const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
+          const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
+          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, '', '', '[]'::jsonb, $${pIdx++})`);
+          params.push(id, nextNum++, String(t.title).trim(), priority, status,
+            t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
+            t.estimate_deadline || '', t.end_date || '', t.description || '',
+            t.external_links || '', t.result || '', t.category_id || null,
+            nextOrd++, t.start_date || defaultDate, workspace_id);
+          created.push(id);
+        }
+        await client.execute(
+          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+           VALUES ${values.join(', ')}`,
+          params
+        );
       }
     });
     res.json({ success: true, imported: created.length, ids: created });

@@ -148,6 +148,8 @@ export const api = {
 
   stats: (workspaceId: string) => fetchJSON<{ total: number; completed: number; inProgress: number; stalled: number }>(`/stats?workspace_id=${encodeURIComponent(workspaceId)}`),
 
+  dashboardMetrics: (workspaceId: string) => fetchJSON<import('@/types').ServerDashboardMetrics>(`/dashboard-metrics?workspace_id=${encodeURIComponent(workspaceId)}`),
+
   settings: {
     notifications: {
       get: () =>

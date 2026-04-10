@@ -4,6 +4,12 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=768MB
+      -c work_mem=4MB
     environment:
       POSTGRES_USER: mavernote
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mavernote}
@@ -18,6 +24,31 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 256M
+
+  # ── Redis Cache ──────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly no
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+        reservations:
+          memory: 64M
 
   # ── Backend (Express + PostgreSQL) ───────────────────────────────────────
   backend:
@@ -33,6 +64,10 @@ services:
       # Set to "true" in production (.env on server) to enable Secure flag on auth cookies.
       # Leave unset (or false) for local http://localhost development.
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Redis cache
+      REDIS_URL: redis://redis:6379
+      REDIS_ENABLED: "true"
+      DB_POOL_MAX: ${DB_POOL_MAX:-100}
       # pg_dump connection (used by backup-scheduler)
       PGHOST: postgres
       PGPORT: 5432
@@ -45,6 +80,8 @@ services:
       - app_net
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     # No host ports — Nginx forwards traffic inside the Docker network
     healthcheck:
