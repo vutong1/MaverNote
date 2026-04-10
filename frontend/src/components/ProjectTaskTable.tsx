@@ -1780,7 +1780,7 @@ export default function ProjectTaskTable({
         return (
           <div className="flex items-stretch">
             {guides.map((g, i) => (
-              <div key={i} className="tree-guide shrink-0" style={{ width: 24 }}>
+              <div key={i} className="tree-guide">
                 {g === 'line' && <div className="tree-vline" />}
                 {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
                 {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
@@ -2103,69 +2103,122 @@ export default function ProjectTaskTable({
           </tr>
         </thead>
         <tbody>
-          {displayTasks.map((task) => (
-            <tr
-              key={task.id}
-              className={`task-row group ${focusTaskId === task.id ? 'task-row-highlight' : ''}`}
-              data-task-id={task.id}
-              onPointerDown={() => {
-                lastRowPointerRef.current = task.id;
-              }}
-            >
-              <td
-                className={`text-center ${rowPadding} border-b border-r border-[var(--border-color)] sticky left-0 z-[5] ${selectedIds.has(task.id) ? 'bg-[var(--sidebar-active)]' : 'bg-[var(--card-bg-solid)] group-hover:bg-[var(--row-hover)]'}`}
-                style={{ minWidth: checkboxW, width: checkboxW }}
+          {displayTasks.flatMap((task) => {
+            const isDropTarget = dragOverRowId === task.id && dragRowId !== null && dragRowId !== task.id;
+            const rowElem = (
+              <tr
+                key={task.id}
+                className={`task-row group ${focusTaskId === task.id ? 'task-row-highlight' : ''}${dragRowId === task.id ? ' opacity-40' : ''}`}
+                data-task-id={task.id}
+                draggable
+                onDragStart={(e) => {
+                  const grip = (e.target as HTMLElement).closest('[data-drag-handle]');
+                  if (!grip || isDraggingCol.current) { e.preventDefault(); return; }
+                  setDragRowId(task.id);
+                  const ghost = document.createElement('div');
+                  ghost.style.cssText = 'position:fixed;top:-9999px;width:1px;height:1px;';
+                  document.body.appendChild(ghost);
+                  e.dataTransfer.setDragImage(ghost, 0, 0);
+                  setTimeout(() => document.body.removeChild(ghost), 0);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={(e) => {
+                  if (!dragRowId || isDraggingCol.current) return;
+                  e.preventDefault();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setDropAboveRow(e.clientY < rect.top + rect.height / 2);
+                  setDragOverRowId(task.id);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!dragRowId || isDraggingCol.current || dragRowId === task.id) {
+                    setDragRowId(null); setDragOverRowId(null); return;
+                  }
+                  const flatIds = displayTasks.map((t) => t.id);
+                  const newIds = flatIds.filter((id) => id !== dragRowId);
+                  const insertAt = newIds.indexOf(task.id);
+                  newIds.splice(dropAboveRow ? insertAt : insertAt + 1, 0, dragRowId);
+                  if (newIds.join() !== flatIds.join()) {
+                    onReorderTasks?.(newIds);
+                  }
+                  setDragRowId(null); setDragOverRowId(null);
+                }}
+                onDragEnd={() => { setDragRowId(null); setDragOverRowId(null); }}
+                onPointerDown={() => {
+                  lastRowPointerRef.current = task.id;
+                }}
               >
-                <input
-                  type="checkbox"
-                  className="rounded"
-                  checked={selectedIds.has(task.id)}
-                  onChange={() => toggleSelect(task.id)}
-                />
-              </td>
-              {visibleCols.map((col) => {
-                const isFrozenTitle = col.key === 'title';
-                return (
-                  <td
-                    key={col.key}
-                    className={`${rowPadding} border-b border-r border-[var(--border-color)] ${bodyAlignClass(col.key)} ${isFrozenTitle ? 'bg-[var(--card-bg-solid)] sticky z-[5] group-hover:bg-[var(--row-hover)]' : ''}`.trim()}
-                    style={{
-                      width: col.width,
-                      maxWidth: col.width,
-                      ...(isFrozenTitle ? { left: frozenLeftForTitle, minWidth: col.width } : {}),
-                    }}
-                  >
-                    {renderCell(task, col)}
-                  </td>
-                );
-              })}
-              <td
-                className={`${rowPadding} border-b border-[var(--border-color)] text-center align-middle`}
-                style={{ width: 80, minWidth: 80 }}
-              >
-                <div className="flex items-center justify-center gap-0.5">
-                  <button
-                    type="button"
-                    className={`opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)] hover:text-[var(--primary)] w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--primary-light)] transition-opacity`}
-                    onClick={() => onAddRecordBelow?.(task.id)}
-                    title="Add task below"
-                    aria-label="Add task below"
-                  >
-                    <Plus size={14} strokeWidth={2.5} aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    className={`mx-auto ${selectedIds.has(task.id) ? 'opacity-100 text-[var(--danger)]' : 'opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)]'} hover:text-[var(--danger)] w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--danger-light)] transition-opacity`}
-                    onClick={() => handleSingleCheckedDelete(task.id)}
-                    title="Delete task"
-                    aria-label="Delete task"
-                  >
-                    <Trash2 size={14} strokeWidth={2} aria-hidden />
-                  </button>
-                </div>
-              </td>
-            </tr>
-          ))}
+                <td
+                  className={`text-center ${rowPadding} border-b border-r border-[var(--border-color)] sticky left-0 z-[5] ${selectedIds.has(task.id) ? 'bg-[var(--sidebar-active)]' : 'bg-[var(--card-bg-solid)] group-hover:bg-[var(--row-hover)]'}`}
+                  style={{ minWidth: checkboxW, width: checkboxW }}
+                >
+                  <input
+                    type="checkbox"
+                    className="rounded"
+                    checked={selectedIds.has(task.id)}
+                    onChange={() => toggleSelect(task.id)}
+                  />
+                </td>
+                {visibleCols.map((col) => {
+                  const isFrozenTitle = col.key === 'title';
+                  return (
+                    <td
+                      key={col.key}
+                      className={`${rowPadding} border-b border-r border-[var(--border-color)] ${bodyAlignClass(col.key)} ${isFrozenTitle ? 'bg-[var(--card-bg-solid)] sticky z-[5] group-hover:bg-[var(--row-hover)]' : ''}`.trim()}
+                      style={{
+                        width: col.width,
+                        maxWidth: col.width,
+                        ...(isFrozenTitle ? { left: frozenLeftForTitle, minWidth: col.width } : {}),
+                      }}
+                    >
+                      {renderCell(task, col)}
+                    </td>
+                  );
+                })}
+                <td
+                  className={`${rowPadding} border-b border-[var(--border-color)] text-center align-middle`}
+                  style={{ width: 80, minWidth: 80 }}
+                >
+                  <div className="flex items-center justify-center gap-0.5">
+                    <button
+                      type="button"
+                      data-drag-handle
+                      className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)] hover:text-[var(--primary)] w-7 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--primary-light)] transition-opacity"
+                      aria-label="Drag to reorder"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      <GripVertical size={14} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className={`opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)] hover:text-[var(--primary)] w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--primary-light)] transition-opacity`}
+                      onClick={() => onAddRecordBelow?.(task.id)}
+                      title="Add task below"
+                      aria-label="Add task below"
+                    >
+                      <Plus size={14} strokeWidth={2.5} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className={`mx-auto ${selectedIds.has(task.id) ? 'opacity-100 text-[var(--danger)]' : 'opacity-0 group-hover:opacity-100 text-[var(--text-tertiary)]'} hover:text-[var(--danger)] w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--danger-light)] transition-opacity`}
+                      onClick={() => handleSingleCheckedDelete(task.id)}
+                      title="Delete task"
+                      aria-label="Delete task"
+                    >
+                      <Trash2 size={14} strokeWidth={2} aria-hidden />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+            if (!isDropTarget) return [rowElem];
+            const indicator = (
+              <tr key={`di-${task.id}`} className="pointer-events-none" aria-hidden>
+                <td colSpan={visibleCols.length + 2} style={{ height: 2, padding: 0, background: 'var(--primary)', borderBottom: 'none', borderTop: 'none' }} />
+              </tr>
+            );
+            return dropAboveRow ? [indicator, rowElem] : [rowElem, indicator];
+          })}
           {tasks.length === 0 && (
             <tr>
               <td colSpan={visibleCols.length + 2} className="text-center py-12 text-[var(--text-tertiary)] text-sm">
