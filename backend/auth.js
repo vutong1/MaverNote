@@ -152,7 +152,7 @@ router.get('/ws-ticket', requireAuth, (req, res) => {
   const ticket = jwt.sign(
     { sub: req.user.id, email: req.user.email, role: req.user.role },
     JWT_SECRET,
-    { expiresIn: '30s' },
+    { expiresIn: '60s' },
   );
   res.json({ ticket });
 });
@@ -255,15 +255,15 @@ router.post('/admin/users/:id/revoke', requireAuth, requireAdmin, async (req, re
 // GET /api/admin/stats
 router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const totalUsers = (await queryOne('SELECT COUNT(*) as count FROM users')).count;
-    const approvedUsers = (await queryOne('SELECT COUNT(*) as count FROM users WHERE approved = 1')).count;
-    const pendingUsers = (await queryOne('SELECT COUNT(*) as count FROM users WHERE approved = 0 AND role != $1', ['admin'])).count;
-    const adminCount = (await queryOne("SELECT COUNT(*) as count FROM users WHERE role = 'admin'")).count;
-    const totalTasks = (await queryOne('SELECT COUNT(*) as count FROM tasks')).count;
-    const totalDocs = (await queryOne('SELECT COUNT(*) as count FROM docs')).count;
-    const totalCategories = (await queryOne('SELECT COUNT(*) as count FROM categories')).count;
-    const totalShares = (await queryOne('SELECT COUNT(*) as count FROM shares')).count;
-    const totalStorageUsed = (await queryOne('SELECT COALESCE(SUM(storage_used_bytes), 0) as total FROM users')).total;
+    const totalUsers = Number((await queryOne('SELECT COUNT(*) as count FROM users')).count) || 0;
+    const approvedUsers = Number((await queryOne('SELECT COUNT(*) as count FROM users WHERE approved = 1')).count) || 0;
+    const pendingUsers = Number((await queryOne('SELECT COUNT(*) as count FROM users WHERE approved = 0 AND role != $1', ['admin'])).count) || 0;
+    const adminCount = Number((await queryOne("SELECT COUNT(*) as count FROM users WHERE role = 'admin'")).count) || 0;
+    const totalTasks = Number((await queryOne('SELECT COUNT(*) as count FROM tasks')).count) || 0;
+    const totalDocs = Number((await queryOne('SELECT COUNT(*) as count FROM docs')).count) || 0;
+    const totalCategories = Number((await queryOne('SELECT COUNT(*) as count FROM categories')).count) || 0;
+    const totalShares = Number((await queryOne('SELECT COUNT(*) as count FROM shares')).count) || 0;
+    const totalStorageUsed = Number((await queryOne('SELECT COALESCE(SUM(storage_used_bytes), 0) as total FROM users')).total) || 0;
     const recentLogins = await queryAll("SELECT id, email, name, role, last_login_at FROM users WHERE last_login_at IS NOT NULL ORDER BY last_login_at DESC LIMIT 10");
     res.json({ totalUsers, approvedUsers, pendingUsers, adminCount, totalTasks, totalDocs, totalCategories, totalShares, totalStorageUsed, recentLogins });
   } catch (err) { console.error('GET /api/admin/stats error:', err); res.status(500).json({ error: 'Internal server error' }); }

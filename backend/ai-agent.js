@@ -1037,10 +1037,10 @@ async function executeTool(name, rawArgs, context) {
         return { breadcrumbs };
       }
       case 'get_workspace_stats': {
-        const total      = (await queryOne('SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1', [workspaceId])).count;
-        const completed  = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Completed'", [workspaceId])).count;
-        const inProgress = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'In process'", [workspaceId])).count;
-        const stalled    = (await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Stalled'", [workspaceId])).count;
+        const total      = Number((await queryOne('SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1', [workspaceId])).count) || 0;
+        const completed  = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Completed'", [workspaceId])).count) || 0;
+        const inProgress = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'In process'", [workspaceId])).count) || 0;
+        const stalled    = Number((await queryOne("SELECT COUNT(*) as count FROM tasks WHERE workspace_id = $1 AND status = 'Stalled'", [workspaceId])).count) || 0;
         return { total, completed, inProgress, stalled };
       }
       case 'merge_task_custom_fields': {

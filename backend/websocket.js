@@ -24,6 +24,20 @@ const JWT_SECRET =
   process.env.AUTH_TOKEN ||
   'mavernote-jwt-secret-change-me';
 
+const COOKIE_NAME = 'auth_token';
+
+function parseCookieToken(cookieHeader) {
+  if (!cookieHeader) return null;
+  for (const part of String(cookieHeader).split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx < 0) continue;
+    const k = part.slice(0, eqIdx).trim();
+    const v = part.slice(eqIdx + 1).trim();
+    if (k === COOKIE_NAME) return decodeURIComponent(v);
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // In-memory state
 // ---------------------------------------------------------------------------
@@ -469,12 +483,15 @@ function attachWebSocket(server) {
     };
     clients.set(ws, state);
 
-    // --- Try token from query string ---
+    // --- Try token from query string, then fall back to cookie ---
     try {
       const params = new URL(req.url, 'http://localhost').searchParams;
       const token = params.get('token');
-      if (token) {
-        const decoded = verifyToken(token);
+      // Fallback: extract auth cookie from upgrade request headers
+      const cookieToken = !token ? parseCookieToken(req.headers.cookie) : null;
+      const authToken = token || cookieToken;
+      if (authToken) {
+        const decoded = verifyToken(authToken);
         if (decoded) {
           // Check per-user connection limit before authenticating
           const uid = decoded.id || decoded.sub;
@@ -487,7 +504,7 @@ function attachWebSocket(server) {
           }
           authenticateClient(ws, state, decoded);
         } else {
-          send(ws, { type: 'auth-error', message: 'Invalid token in query' });
+          send(ws, { type: 'auth-error', message: 'Invalid token' });
         }
       }
     } catch { /* URL parse error — ignore, client can auth via message */ }

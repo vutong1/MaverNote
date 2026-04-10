@@ -92,15 +92,15 @@ export function WsProvider({ children }: { children: ReactNode }) {
     const baseUrl = getWsUrl();
     if (!baseUrl) return;
 
-    // Fetch a short-lived WS ticket from the REST API (cookie-authenticated)
+    // Fetch a short-lived WS ticket from the REST API (cookie-authenticated).
+    // If that fails, still try connecting without a ticket — the backend can
+    // authenticate via the httpOnly auth cookie on the upgrade request.
     let url = baseUrl;
     try {
       const { ticket } = await api.auth.wsTicket();
       if (ticket) url = `${baseUrl}?token=${encodeURIComponent(ticket)}`;
     } catch {
-      // Not logged in yet — skip connection, retry on reconnect
-      reconnectTimer.current = setTimeout(() => { connect(); }, reconnectDelay.current);
-      return;
+      // wsTicket failed — try connecting with just the cookie (same-origin)
     }
 
     try {
