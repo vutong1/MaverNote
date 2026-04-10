@@ -1704,6 +1704,8 @@ app.get('/api/public/share/:id', async (req, res) => {
     const responseTasks = isEdit
       ? tasks
       : tasks.map((t) => ({
+          id: t.id,
+          parent_task_id: t.parent_task_id || null,
           title: t.title,
           status: t.status,
           priority: t.priority,
