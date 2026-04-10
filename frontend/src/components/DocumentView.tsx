@@ -194,6 +194,8 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       const c = await api.docComments.create(activeDocId, { content: commentDraft.trim() });
       setComments(prev => [...prev, c]);
       setCommentDraft('');
+    } catch (_) {
+      /* toast or silent — fetchJSON already handles 401 redirect */
     } finally {
       setCommentSending(false);
     }
@@ -219,9 +221,14 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
         if (!docIdAtCallTime) return;
         if (docIdAtCallTime !== activeDocIdRef.current) return;
         setSaving(true);
-        await api.docs.update(docIdAtCallTime, { content, title });
-        setSaving(false);
-        loadTree();
+        try {
+          await api.docs.update(docIdAtCallTime, { content, title });
+          loadTree();
+        } catch (_) {
+          /* auto-save failure is non-fatal; next keystroke retries */
+        } finally {
+          setSaving(false);
+        }
       }, 800);
     },
     [loadTree]

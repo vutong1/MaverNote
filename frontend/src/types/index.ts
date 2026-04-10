@@ -288,7 +288,7 @@ export interface ActivityEntry {
   entity_type: string;
   entity_id: string;
   entity_title: string;
-  meta: string;
+  meta: Record<string, unknown>;
   created_at: string;
 }
 

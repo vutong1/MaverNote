@@ -35,6 +35,7 @@ type SmartGroupedProjectViewProps = {
   onAddRecord?: () => void;
   onAddInBucket: (bucket: 'today' | 'upcoming') => void | Promise<void>;
   assignableUsers?: AssignableUser[];
+  onAddSubtask?: (parentTaskId: string) => void;
 };
 
 const BUCKET_META: Record<
@@ -308,6 +309,7 @@ export default function SmartGroupedProjectView({
   onAddRecord,
   onAddInBucket,
   assignableUsers,
+  onAddSubtask,
 }: SmartGroupedProjectViewProps) {
   const buckets = useMemo(() => splitSmartBuckets(tasks), [tasks]);
 
@@ -368,6 +370,7 @@ export default function SmartGroupedProjectView({
                   onAddRecord={onAddRecord}
                   assignableUsers={assignableUsers}
                   scrollMode="content"
+                  onAddSubtask={onAddSubtask}
                 />
               )}
             </BucketSection>

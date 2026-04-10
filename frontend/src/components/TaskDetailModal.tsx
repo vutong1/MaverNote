@@ -257,9 +257,11 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
 
   const handleAddSubtask = useCallback(async () => {
     if (!subtaskTitle.trim()) return;
+    const wsId = workspaceId || (task as unknown as Record<string, unknown>).workspace_id as string;
+    if (!wsId) return;
     try {
       const created = await api.tasks.create({
-        workspace_id: workspaceId,
+        workspace_id: wsId,
         title: subtaskTitle.trim(),
         parent_task_id: task.id,
         category_id: task.category_id,
@@ -269,8 +271,8 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
       setSubtasks(prev => [...prev, created]);
       setSubtaskTitle('');
       setAddingSubtask(false);
-    } catch { /* ignore */ }
-  }, [subtaskTitle, workspaceId, task.id, task.category_id]);
+    } catch (err) { console.error('Failed to create subtask:', err); }
+  }, [subtaskTitle, workspaceId, task]);
 
   const handleStartTimer = () => {
     setTimerStarted(new Date().toISOString());

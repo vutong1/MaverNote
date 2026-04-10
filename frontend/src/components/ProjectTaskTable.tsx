@@ -57,6 +57,7 @@ interface ProjectTaskTableProps {
   assignableUsers?: AssignableUser[];
   /** fill: flex-1 scroll (default). content: natural height, horizontal scroll only — for stacked grouped project views. */
   scrollMode?: 'fill' | 'content';
+  onAddSubtask?: (parentTaskId: string) => void;
 }
 
 type ColContextMenuState = {
@@ -1368,6 +1369,7 @@ function ContextMenu({
   onOpen,
   onEdit,
   onDelete,
+  onAddSubtask,
 }: {
   state: ContextMenuState;
   onClose: () => void;
@@ -1375,6 +1377,7 @@ function ContextMenu({
   onOpen: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onAddSubtask?: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -1402,6 +1405,7 @@ function ContextMenu({
     { label: 'Copy', icon: <Copy size={13} />, action: onCopy, className: '' },
     { label: 'Open', icon: <ExternalLink size={13} />, action: onOpen, className: '' },
     { label: 'Edit', icon: <Pencil size={13} />, action: onEdit, className: '' },
+    ...(onAddSubtask ? [{ label: 'Add Subtask', icon: <Plus size={13} />, action: onAddSubtask, className: '' }] : []),
     { label: 'Delete', icon: <Trash2 size={13} />, action: onDelete, className: 'text-[var(--danger)] hover:!bg-[var(--danger-light)]' },
   ];
 
@@ -1447,6 +1451,7 @@ export default function ProjectTaskTable({
   onAddRecord,
   assignableUsers = [],
   scrollMode = 'fill',
+  onAddSubtask,
 }: ProjectTaskTableProps) {
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>([]);
 
@@ -2121,6 +2126,11 @@ export default function ProjectTaskTable({
             onDeleteTask(contextMenu.taskId);
           }
         }}
+        onAddSubtask={onAddSubtask ? () => {
+          if (contextMenu) {
+            onAddSubtask(contextMenu.taskId);
+          }
+        } : undefined}
       />
 
       {/* Column header context menu */}
