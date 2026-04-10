@@ -246,7 +246,7 @@ function attachNotificationRoutes(app) {
     const token = parseCookieToken(req.headers.cookie) || req.query.token;
     if (!(await verifySseToken(token))) return res.status(401).json({ error: 'Authentication required' });
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     if (typeof res.flushHeaders === 'function') res.flushHeaders();
@@ -307,7 +307,7 @@ function attachNotificationRoutes(app) {
       const webhookUrl = (settings.webhook_url || '').trim();
       const agg = await aggregateActiveReminderStats();
       const logRow = await queryOne('SELECT COUNT(*) AS n FROM reminder_delivery_log');
-      const logCount = logRow?.n ?? 0;
+      const logCount = Number(logRow?.n) || 0;
       let nextInv = null;
       try { const ni = reminderScheduleJob && reminderScheduleJob.nextInvocation(); nextInv = ni ? ni.toISOString() : null; } catch (_) {}
       res.json({
