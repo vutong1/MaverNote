@@ -27,14 +27,19 @@ if (cluster.isPrimary) {
     cluster.fork();
   }
 
+  let isShuttingDown = false;
+
   cluster.on('exit', (worker, code, signal) => {
-    console.error(`[cluster] Worker ${worker.process.pid} exited (code=${code}, signal=${signal}). Restarting...`);
-    // Auto-restart crashed workers
+    console.error(`[cluster] Worker ${worker.process.pid} exited (code=${code}, signal=${signal}).`);
+    if (isShuttingDown) return;
+    console.log('[cluster] Restarting worker...');
     setTimeout(() => cluster.fork(), 1000);
   });
 
   // Graceful shutdown
   const shutdown = () => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     console.log('[cluster] Shutting down all workers...');
     for (const id in cluster.workers) {
       cluster.workers[id].process.kill('SIGTERM');
@@ -45,6 +50,11 @@ if (cluster.isPrimary) {
   process.on('SIGINT', shutdown);
 } else {
   // Each worker runs the full server
-  require('./server');
-  console.log(`[cluster] Worker ${process.pid} started`);
+  try {
+    require('./server');
+    console.log(`[cluster] Worker ${process.pid} started`);
+  } catch (err) {
+    console.error(`[cluster] Worker ${process.pid} failed to start:`, err);
+    process.exit(1);
+  }
 }

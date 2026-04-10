@@ -137,9 +137,9 @@ async function requireAuth(req, res, next) {
   if (auth && auth.startsWith('Bearer ')) token = auth.slice(7);
   else token = parseCookieToken(req.headers.cookie);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
-  if (process.env.AUTH_TOKEN && token.length === process.env.AUTH_TOKEN.length) {
-    const a = Buffer.from(token);
-    const b = Buffer.from(process.env.AUTH_TOKEN);
+  if (process.env.AUTH_TOKEN) {
+    const a = Buffer.from(token.padEnd(256, '\0'));
+    const b = Buffer.from(process.env.AUTH_TOKEN.padEnd(256, '\0'));
     if (crypto.timingSafeEqual(a, b)) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
   }
   try {
@@ -202,7 +202,7 @@ router.put('/profile', requireAuth, async (req, res) => {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Cannot update API token profile' });
     const sets = []; const vals = []; let idx = 1;
     if (name !== undefined) { const n = String(name).trim(); if (n.length > 100) return res.status(400).json({ error: 'Name too long' }); sets.push(`name = $${idx++}`); vals.push(n); }
-    if (password) { if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
+    if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
     sets.push(`updated_at = NOW()`);
     vals.push(req.user.id);
@@ -240,7 +240,7 @@ router.put('/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
     if (role !== undefined) { if (!['admin','user'].includes(role)) return res.status(400).json({ error: 'Invalid role' }); sets.push(`role = $${idx++}`); vals.push(role); }
     if (approved !== undefined) { sets.push(`approved = $${idx++}`); vals.push(approved ? 1 : 0); }
     if (storage_limit_bytes !== undefined) { const limit = parseInt(storage_limit_bytes, 10); if (isNaN(limit) || limit < 0) return res.status(400).json({ error: 'Invalid storage limit' }); sets.push(`storage_limit_bytes = $${idx++}`); vals.push(limit); }
-    if (password) { if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
+    if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
     sets.push('updated_at = NOW()');
     vals.push(req.params.id);
@@ -352,7 +352,7 @@ router.post('/reset-password', async (req, res) => {
   try {
     const { token, password } = req.body || {};
     if (!token || !password) return res.status(400).json({ error: 'Token and password are required' });
-    if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
     const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
     const row = await queryOne('SELECT * FROM password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()', [tokenHash]);
     if (!row) return res.status(400).json({ error: 'Invalid or expired reset token' });
