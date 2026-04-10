@@ -1501,6 +1501,46 @@ export default function ProjectTaskTable({
     else setSelectedIds(new Set(tasks.map((t) => t.id)));
   };
 
+  // ── Subtask hierarchy: expand/collapse ──
+  const [collapsedParents, setCollapsedParents] = useState<Set<string>>(new Set());
+  const toggleCollapse = useCallback((parentId: string) => {
+    setCollapsedParents(prev => {
+      const next = new Set(prev);
+      if (next.has(parentId)) next.delete(parentId);
+      else next.add(parentId);
+      return next;
+    });
+  }, []);
+
+  // Build parent→children map and produce a display-ordered flat list
+  const { displayTasks, childrenMap, depthMap } = (() => {
+    const cMap = new Map<string, Task[]>();
+    const dMap = new Map<string, number>();
+    const topLevel: Task[] = [];
+    for (const t of tasks) {
+      if (t.parent_task_id) {
+        const siblings = cMap.get(t.parent_task_id) || [];
+        siblings.push(t);
+        cMap.set(t.parent_task_id, siblings);
+      } else {
+        topLevel.push(t);
+      }
+    }
+    const ordered: Task[] = [];
+    const walk = (list: Task[], depth: number) => {
+      for (const t of list) {
+        dMap.set(t.id, depth);
+        ordered.push(t);
+        if (!collapsedParents.has(t.id)) {
+          const kids = cMap.get(t.id);
+          if (kids) walk(kids, depth + 1);
+        }
+      }
+    };
+    walk(topLevel, 0);
+    return { displayTasks: ordered, childrenMap: cMap, depthMap: dMap };
+  })();
+
   const [anchorElForReminder, setAnchorElForReminder] = useState<HTMLElement | null>(null);
   const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
 
@@ -1710,14 +1750,37 @@ export default function ProjectTaskTable({
             {task.task_number}
           </span>
         );
-      case 'title':
+      case 'title': {
+        const depth = depthMap.get(task.id) ?? 0;
+        const hasChildren = childrenMap.has(task.id);
+        const isCollapsed = collapsedParents.has(task.id);
         return (
-          <EditableCell
-            value={task.title}
-            onSave={(val) => onUpdateTask(task.id, { title: val })}
-            onContextMenu={(e) => handleContextMenu(e, task)}
-          />
+          <div className="flex items-center" style={{ paddingLeft: depth * 24 }}>
+            {hasChildren ? (
+              <button
+                type="button"
+                className="shrink-0 w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)] mr-0.5 transition-transform"
+                onClick={() => toggleCollapse(task.id)}
+                aria-label={isCollapsed ? 'Expand subtasks' : 'Collapse subtasks'}
+              >
+                <ChevronRight
+                  size={14}
+                  className={`transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`}
+                />
+              </button>
+            ) : depth > 0 ? (
+              <span className="shrink-0 w-5 mr-0.5" />
+            ) : null}
+            <div className="flex-1 min-w-0">
+              <EditableCell
+                value={task.title}
+                onSave={(val) => onUpdateTask(task.id, { title: val })}
+                onContextMenu={(e) => handleContextMenu(e, task)}
+              />
+            </div>
+          </div>
         );
+      }
       case 'priority':
         return (
           <SelectCell
@@ -2008,7 +2071,7 @@ export default function ProjectTaskTable({
           </tr>
         </thead>
         <tbody>
-          {tasks.map((task) => (
+          {displayTasks.map((task) => (
             <tr
               key={task.id}
               className={`task-row group ${focusTaskId === task.id ? 'task-row-highlight' : ''}`}
