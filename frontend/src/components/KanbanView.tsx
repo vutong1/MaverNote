@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
 import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
 import { Task } from '@/types';
 import TaskDetailModal from '@/components/TaskDetailModal';
+import { api } from '@/lib/api';
 
 interface KanbanViewProps {
   tasks: Task[];
@@ -11,6 +12,7 @@ interface KanbanViewProps {
   onAddTask?: (task: Partial<Task>) => void;
   onDeleteTask?: (id: string) => void;
   onAddSubtask?: (parentTaskId: string) => void;
+  onReorderTasks?: (orderedIds: string[]) => void;
 }
 
 interface Column {
@@ -245,7 +247,7 @@ function KanbanCard({
 }
 
 // ─── KanbanView ───────────────────────────────────────────────────────────────
-export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTask, onAddSubtask }: KanbanViewProps) {
+export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTask, onAddSubtask, onReorderTasks }: KanbanViewProps) {
   const [columns, setColumns] = useState<Column[]>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('mavernote_kanban_columns');
@@ -257,9 +259,36 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
   const [dragging, setDragging] = useState<{ taskId: string; fromCol: string } | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
   const [overCard, setOverCard] = useState<string | null>(null);
+  // null = append to end of column; a task id = insert before that task
+  const [dropBeforeCard, setDropBeforeCard] = useState<string | null | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [editingColId, setEditingColId] = useState<string | null>(null);
+
+  // Pre-compute flat task list per column (depth-first tree walk) for use in reorder
+  const colTasksMap = useMemo(() => {
+    const map = new Map<string, Task[]>();
+    for (const col of columns) {
+      const raw = tasks.filter((t) => t.status === col.key);
+      const idSet = new Set(raw.map((t) => t.id));
+      const cMap = new Map<string, Task[]>();
+      const topLevel: Task[] = [];
+      for (const t of raw) {
+        if (t.parent_task_id && idSet.has(t.parent_task_id)) {
+          const sib = cMap.get(t.parent_task_id) || [];
+          sib.push(t);
+          cMap.set(t.parent_task_id, sib);
+        } else {
+          topLevel.push(t);
+        }
+      }
+      const flat: Task[] = [];
+      const walk = (list: Task[]) => { for (const t of list) { flat.push(t); const kids = cMap.get(t.id); if (kids) walk(kids); } };
+      walk(topLevel);
+      map.set(col.key, flat);
+    }
+    return map;
+  }, [tasks, columns]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -273,13 +302,33 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
   }, []);
 
   const handleDragEnd = useCallback(() => {
-    if (dragging && overCol && overCol !== dragging.fromCol) {
-      onUpdateTask(dragging.taskId, { status: overCol as Task['status'] });
+    if (dragging && overCol) {
+      if (overCol !== dragging.fromCol) {
+        // Cross-column: change status
+        onUpdateTask(dragging.taskId, { status: overCol as Task['status'] });
+      } else if (dropBeforeCard !== undefined && overCard !== null) {
+        // Same-column: reorder
+        const colFlat = colTasksMap.get(overCol) || [];
+        const flatIds = colFlat.map((t) => t.id);
+        const newIds = flatIds.filter((id) => id !== dragging.taskId);
+        if (dropBeforeCard === null) {
+          newIds.push(dragging.taskId);
+        } else {
+          const ins = newIds.indexOf(dropBeforeCard);
+          newIds.splice(ins >= 0 ? ins : newIds.length, 0, dragging.taskId);
+        }
+        if (newIds.join() !== flatIds.join()) {
+          onReorderTasks?.(newIds);
+          const wsId = tasks[0]?.workspace_id;
+          if (wsId) api.tasks.reorder(newIds, wsId).catch(console.error);
+        }
+      }
     }
     setDragging(null);
     setOverCol(null);
     setOverCard(null);
-  }, [dragging, overCol, onUpdateTask]);
+    setDropBeforeCard(undefined);
+  }, [dragging, overCol, overCard, dropBeforeCard, colTasksMap, tasks, onUpdateTask, onReorderTasks]);
 
   const handleAddColumn = () => {
     const key = `Custom-${Date.now()}`;
@@ -304,18 +353,17 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
       <div className="flex-1 overflow-auto p-3 sm:p-5 pb-28">
         <div className="flex gap-3 sm:gap-4 min-h-full items-start overflow-x-auto pb-4">
           {columns.map((col) => {
+            // Use pre-computed flat task list from useMemo (depth-first tree walk)
+            const colFlat = colTasksMap.get(col.key) || [];
+            // We still need colCMap for tree-guide rendering
             const colTasksRaw = tasks.filter((t) => t.status === col.key);
-            // Sort column tasks hierarchically
             const colIdSet = new Set(colTasksRaw.map(t => t.id));
             const colCMap = new Map<string, Task[]>();
-            const colTopLevel: Task[] = [];
             for (const t of colTasksRaw) {
               if (t.parent_task_id && colIdSet.has(t.parent_task_id)) {
                 const siblings = colCMap.get(t.parent_task_id) || [];
                 siblings.push(t);
                 colCMap.set(t.parent_task_id, siblings);
-              } else {
-                colTopLevel.push(t);
               }
             }
             const colTasks: (Task & { _depth: number; _isLast: boolean })[] = [];
@@ -328,7 +376,12 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                 if (kids) walkCol(kids, depth + 1);
               }
             };
-            walkCol(colTopLevel, 0);
+            const colTopLevelForRender: Task[] = [];
+            for (const t of colTasksRaw) {
+              if (!t.parent_task_id || !colIdSet.has(t.parent_task_id)) colTopLevelForRender.push(t);
+            }
+            walkCol(colTopLevelForRender, 0);
+            const flatIds = colFlat.map(t => t.id);
             const isActiveDropTarget = dragging && overCol === col.key;
             const isEditing = editingColId === col.key;
 
@@ -411,38 +464,66 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                     const parentName = depth === 0 && task.parent_task_id && !colIdSet.has(task.parent_task_id)
                       ? tasks.find(t => t.id === task.parent_task_id)?.title
                       : null;
+                    // Drop indicator: show a line BEFORE this card when it's the drop target
+                    const showIndicatorBefore =
+                      dragging && overCol === col.key &&
+                      dragging.taskId !== task.id &&
+                      dropBeforeCard === task.id;
                     return (
-                      <div key={task.id} className="flex" style={{ paddingLeft: depth * 18 }}>
-                        {depth > 0 && (
-                          <div className="relative shrink-0" style={{ width: 18 }}>
-                            <div className="tree-vline" style={{ left: 8 }} />
-                            {isLast && !hasKids && <div className="absolute bg-[var(--card-bg-solid)]" style={{ left: 8, top: '50%', bottom: 0, width: 1 }} />}
-                            <div className="tree-hline" style={{ left: 8, width: 10 }} />
-                          </div>
+                      <Fragment key={task.id}>
+                        {showIndicatorBefore && (
+                          <div className="h-0.5 rounded-full mx-1 shrink-0" style={{ background: col.dotColor }} />
                         )}
-                        <div className="flex-1 min-w-0">
-                          {parentName && (
-                            <div className="text-[10px] text-[var(--text-tertiary)] mb-0.5 truncate pl-1" title={parentName}>
-                              ↳ {parentName}
+                        <div
+                          className="flex"
+                          style={{ paddingLeft: depth * 18 }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (!dragging) return;
+                            setOverCol(col.key);
+                            setOverCard(task.id);
+                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            const isAbove = e.clientY < rect.top + rect.height / 2;
+                            const idx = flatIds.indexOf(task.id);
+                            setDropBeforeCard(isAbove ? task.id : (flatIds[idx + 1] ?? null));
+                          }}
+                        >
+                          {depth > 0 && (
+                            <div className="relative shrink-0" style={{ width: 18 }}>
+                              <div className="tree-vline" style={{ left: 8 }} />
+                              {isLast && !hasKids && <div className="absolute bg-[var(--card-bg-solid)]" style={{ left: 8, top: '50%', bottom: 0, width: 1 }} />}
+                              <div className="tree-hline" style={{ left: 8, width: 10 }} />
                             </div>
                           )}
-                          <KanbanCard
-                            task={task}
-                            isDragging={dragging?.taskId === task.id}
-                            isOver={overCard === task.id && dragging?.taskId !== task.id}
-                            onDragStart={() => handleDragStart(task.id, col.key)}
-                            onDragEnd={handleDragEnd}
-                            onDragEnter={() => setOverCard(task.id)}
-                            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
-                            onUpdateTask={onUpdateTask}
-                            onOpenDetail={() => setDetailTaskId(task.id)}
-                          />
+                          <div className="flex-1 min-w-0">
+                            {parentName && (
+                              <div className="text-[10px] text-[var(--text-tertiary)] mb-0.5 truncate pl-1" title={parentName}>
+                                ↳ {parentName}
+                              </div>
+                            )}
+                            <KanbanCard
+                              task={task}
+                              isDragging={dragging?.taskId === task.id}
+                              isOver={overCard === task.id && dragging?.taskId !== task.id}
+                              onDragStart={() => handleDragStart(task.id, col.key)}
+                              onDragEnd={handleDragEnd}
+                              onDragEnter={() => setOverCard(task.id)}
+                              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
+                              onUpdateTask={onUpdateTask}
+                              onOpenDetail={() => setDetailTaskId(task.id)}
+                            />
+                          </div>
                         </div>
-                      </div>
+                      </Fragment>
                     );
                   })}
+
+                  {/* Indicator at end of column when dropping after last card */}
+                  {dragging && overCol === col.key && dropBeforeCard === null && colTasks.length > 0 && (
+                    <div className="h-0.5 rounded-full mx-1 shrink-0" style={{ background: col.dotColor }} />
+                  )}
                   
-                  {isActiveDropTarget && (
+                  {isActiveDropTarget && colTasks.length === 0 && (
                     <div
                       className="h-16 rounded-xl border-2 border-dashed flex items-center justify-center text-[11px] font-medium transition-all"
                       style={{ borderColor: col.dotColor, color: col.dotColor, background: `color-mix(in srgb, ${col.dotColor} 6%, transparent)` }}
@@ -453,7 +534,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                 </div>
               </div>
             );
-          })}
+          }}}
 
           {/* Add Column Button */}
           <button
