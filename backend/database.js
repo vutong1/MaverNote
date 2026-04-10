@@ -22,7 +22,7 @@ const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL ||
     'postgresql://mavernote:mavernote@postgres:5432/mavernote',
-  max: 20,
+  max: parseInt(process.env.DB_POOL_MAX || '100', 10),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
 });
@@ -229,10 +229,18 @@ DO $$ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION tasks_fts_update() RETURNS trigger AS $$
 BEGIN
-  NEW.fts_vector := to_tsvector('english',
-    COALESCE(NEW.title,'') || ' ' || COALESCE(NEW.notes,'') || ' ' ||
-    COALESCE(NEW.description,'') || ' ' || COALESCE(NEW.work_for,'') || ' ' ||
-    COALESCE(NEW.assignees,''));
+  -- Only rebuild tsvector when text columns actually change (skip sort_order-only updates etc.)
+  IF TG_OP = 'INSERT' OR
+     OLD.title IS DISTINCT FROM NEW.title OR
+     OLD.notes IS DISTINCT FROM NEW.notes OR
+     OLD.description IS DISTINCT FROM NEW.description OR
+     OLD.work_for IS DISTINCT FROM NEW.work_for OR
+     OLD.assignees IS DISTINCT FROM NEW.assignees THEN
+    NEW.fts_vector := to_tsvector('english',
+      COALESCE(NEW.title,'') || ' ' || COALESCE(NEW.notes,'') || ' ' ||
+      COALESCE(NEW.description,'') || ' ' || COALESCE(NEW.work_for,'') || ' ' ||
+      COALESCE(NEW.assignees,''));
+  END IF;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
@@ -296,6 +304,17 @@ CREATE INDEX IF NOT EXISTS idx_prt_expires ON password_reset_tokens(expires_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_workspace_number ON tasks(workspace_id, task_number) WHERE task_number IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_open_reminders ON tasks(status)
   WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb;
+
+-- Composite indexes critical for 10M+ scale
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_status ON tasks(workspace_id, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_category ON tasks(workspace_id, category_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_work_for ON tasks(workspace_id, work_for);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_tasknum ON tasks(workspace_id, task_number);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_sortorder ON tasks(workspace_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_created ON tasks(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_updated ON tasks(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_sprint ON tasks(sprint_id, workspace_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_priority ON tasks(workspace_id, priority);
 `;
 
 async function initSchema() {

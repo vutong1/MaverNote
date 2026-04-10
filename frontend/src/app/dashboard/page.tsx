@@ -129,8 +129,7 @@ export default function DashboardPage() {
 function DashboardInner() {
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [metrics, setMetrics] = useState<import('@/types').ServerDashboardMetrics | null>(null);
   const [stats, setStats] = useState<{
     total: number;
     completed: number;
@@ -144,9 +143,8 @@ function DashboardInner() {
     setLoading(true);
     setError(null);
     try {
-      const [t, c, s] = await Promise.all([api.tasks.list(workspaceId), api.categories.list(workspaceId), api.stats(workspaceId)]);
-      setTasks(t);
-      setCategories(c);
+      const [m, s] = await Promise.all([api.dashboardMetrics(workspaceId), api.stats(workspaceId)]);
+      setMetrics(m);
       setStats(s);
     } catch (e) {
       console.error(e);
@@ -164,21 +162,19 @@ function DashboardInner() {
     if (msg.entity_type === 'task' || msg.entity_type === 'category') load();
   });
 
-  const metrics = useMemo(() => computeDashboardMetrics(tasks, categories), [tasks, categories]);
-
   const barData = useMemo(
     () =>
-      metrics.byProject.slice(0, 10).map((p, i) => ({
+      (metrics?.byProject ?? []).slice(0, 10).map((p, i) => ({
         name: p.name.length > 14 ? `${p.name.slice(0, 12)}…` : p.name,
         full: p.name,
         count: p.total,
         fill: chartFillByIndex(i),
       })),
-    [metrics.byProject],
+    [metrics?.byProject],
   );
 
   const treemapPayload = useMemo(() => {
-    const raw = metrics.treemapData.length ? metrics.treemapData : [{ name: 'No data', size: 1 }];
+    const raw = metrics?.treemapData?.length ? metrics.treemapData : [{ name: 'No data', size: 1 }];
     const children = raw.map((item, i) => ({
       ...item,
       fill: chartFillByIndex(i),
@@ -191,16 +187,16 @@ function DashboardInner() {
         stroke: 'transparent',
       },
     ];
-  }, [metrics.treemapData]);
+  }, [metrics?.treemapData]);
 
   const projectHeatMax = useMemo(
-    () => Math.max(1, ...metrics.projectByStatusHeatmap.map((h) => h.count)),
-    [metrics.projectByStatusHeatmap],
+    () => Math.max(1, ...(metrics?.projectByStatusHeatmap ?? []).map((h) => h.count)),
+    [metrics?.projectByStatusHeatmap],
   );
 
   const priorityHeatMax = useMemo(
-    () => Math.max(1, ...metrics.priorityByStatusHeatmap.map((h) => h.count)),
-    [metrics.priorityByStatusHeatmap],
+    () => Math.max(1, ...(metrics?.priorityByStatusHeatmap ?? []).map((h) => h.count)),
+    [metrics?.priorityByStatusHeatmap],
   );
 
   if (loading) {
@@ -232,7 +228,18 @@ function DashboardInner() {
     );
   }
 
-  const { executive: ex } = metrics;
+  const ex = metrics?.executive ?? { totalTasks: 0, activeTasks: 0, overdueCount: 0, completedCount: 0, completionPct: 0, importantOpen: 0, projectsAtRisk: 0, topProjectByTasks: null };
+
+  // Derived from byProject (server-computed)
+  const bp = metrics?.byProject ?? [];
+  const topProjectByOverdueRate = useMemo(() => {
+    const eligible = bp.filter(p => p.total >= 2 && p.overdueRatePct > 0);
+    return eligible.length > 0 ? eligible.reduce((a, b) => b.overdueRatePct > a.overdueRatePct ? b : a) : null;
+  }, [bp]);
+  const overloadedProject = useMemo(() => {
+    const active = bp.filter(p => p.active > 0);
+    return active.length > 0 ? active.reduce((a, b) => b.active > a.active ? b : a) : null;
+  }, [bp]);
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-mav-primary">
@@ -310,44 +317,28 @@ function DashboardInner() {
           {ex.topProjectByTasks && (
             <CompactStat label="Largest project" value={ex.topProjectByTasks.count} sub={ex.topProjectByTasks.name} />
           )}
-          {ex.topProjectByOverdueRate && (
+          {topProjectByOverdueRate && (
             <CompactStat
               label="Worst overdue %"
-              value={`${ex.topProjectByOverdueRate.ratePct}%`}
-              sub={ex.topProjectByOverdueRate.name}
+              value={`${topProjectByOverdueRate.overdueRatePct}%`}
+              sub={topProjectByOverdueRate.name}
               accent="warning"
             />
           )}
-          {ex.overloadedProject && (
-            <CompactStat label="Heaviest load" value={ex.overloadedProject.activeCount} sub={ex.overloadedProject.name} />
-          )}
-          {ex.topBlockerTask && (
-            <CompactStat
-              label="Watch"
-              value={ex.topBlockerTask.title.length > 20 ? `${ex.topBlockerTask.title.slice(0, 18)}…` : ex.topBlockerTask.title}
-              sub={ex.topBlockerTask.reason}
-              accent="warning"
-            />
+          {overloadedProject && (
+            <CompactStat label="Heaviest load" value={overloadedProject.active} sub={overloadedProject.name} />
           )}
         </div>
-        {ex.topBlockerTask && (
-          <p className="-mt-4 text-[13px] text-mav-secondary">
-            {ex.topBlockerTask.reason} —{' '}
-            <Link href="/" className="text-[var(--primary)] font-medium hover:underline">
-              Open tasks
-            </Link>
-          </p>
-        )}
 
         <SectionCard
           title="Needs attention"
           description="Ranked from overdue / important signals. Jump to the main task list to act on them."
         >
-          {metrics.topIssues.length === 0 ? (
+          {(metrics?.topIssues ?? []).length === 0 ? (
             <p className="text-[14px] text-mav-tertiary">No flagged issues right now.</p>
           ) : (
             <ul className="divide-y divide-[var(--border-color)] rounded-xl border border-[var(--border-color)] overflow-hidden bg-[var(--sidebar-hover)]">
-              {metrics.topIssues.map((i) => (
+              {(metrics?.topIssues ?? []).map((i) => (
                 <li key={i.id} className="flex items-start justify-between gap-4 px-4 py-3.5 bg-[var(--card-bg-solid)]">
                   <div className="min-w-0 flex items-start gap-3">
                     <AlertTriangle

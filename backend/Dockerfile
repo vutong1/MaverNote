@@ -18,4 +18,5 @@ ENV DATA_DIR=/data
 
 EXPOSE 4000
 
-CMD ["node", "server.js"]
+# Use cluster.js for multi-core utilisation. Falls back to single-process server.js if preferred.
+CMD ["node", "cluster.js"]

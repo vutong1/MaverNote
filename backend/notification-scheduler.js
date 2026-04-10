@@ -158,7 +158,7 @@ async function evaluateReminder(task, rem, remIndex, nowKey, firedAtMs, maxNag) 
 }
 
 async function aggregateActiveReminderStats() {
-  const rows = await queryAll("SELECT reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb");
+  const rows = await queryAll("SELECT reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
   const byType = { absolute: 0, relative: 0, location: 0, nagging: 0, unknown: 0 };
   let totalActive = 0;
   for (const row of rows) {
@@ -217,7 +217,7 @@ async function runReminderTick() {
     const maxNag = Math.max(1, Math.min(100, Number(settings.max_nag_loops) || 10));
     const nowKey = currentVnMinuteKey();
     const firedAtMs = Date.now();
-    const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb");
+    const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
     for (const row of rows) {
       const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
       const reminders = parseRemindersJson(row.reminders);
@@ -243,7 +243,7 @@ async function runReminderTick() {
 function attachNotificationRoutes(app) {
   app.get('/api/reminders/location-feed', async (req, res) => {
     try {
-      const rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb");
+      const rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 50000");
       const out = [];
       for (const row of rows) {
         const reminders = parseRemindersJson(row.reminders);
@@ -391,7 +391,7 @@ function startReminderScheduler() {
     try {
       const now = new Date();
       const vnNow = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const recurringTasks = await queryAll("SELECT * FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed'");
+      const recurringTasks = await queryAll("SELECT * FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
       for (const task of recurringTasks) {
         let rule;
         try { rule = typeof task.recurrence === 'string' ? JSON.parse(task.recurrence) : task.recurrence; } catch { continue; }
