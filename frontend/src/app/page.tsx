@@ -53,7 +53,7 @@ function getTaskCustomFieldValue(task: Task, customKey: string): string {
 
 function setTaskCustomFieldValue(task: Task, customKey: string, value: string): Record<string, string> {
   const uuid = customKey.replace(/^custom:/, '');
-  return { ...task.custom_fields, [uuid]: value };
+  return { ...(task.custom_fields || {}), [uuid]: value };
 }
 
 // Persist view mode in localStorage
@@ -391,9 +391,13 @@ function HomeInner() {
     const prev = categories.find((c) => c.id === id);
     if (!prev || prev.name === trimmed) return;
 
-    // Backend atomically renames + updates work_for on related tasks
-    await api.categories.update(id, { name: trimmed });
-    await loadData();
+    try {
+      // Backend atomically renames + updates work_for on related tasks
+      await api.categories.update(id, { name: trimmed });
+      await loadData();
+    } catch (err) {
+      console.error('Failed to rename category:', err);
+    }
   };
 
   const handleDeleteCategory = async (id: string) => {

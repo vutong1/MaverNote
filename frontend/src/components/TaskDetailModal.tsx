@@ -113,10 +113,12 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [taskTagIds, setTaskTagIds] = useState<string[]>(task.tags?.map(t => t.id) ?? []);
   const [tagsLoaded, setTagsLoaded] = useState(false);
+  const [tagsError, setTagsError] = useState(false);
 
   // Comments state
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [commentsError, setCommentsError] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSending, setCommentSending] = useState(false);
 
@@ -124,6 +126,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [timeTotalMins, setTimeTotalMins] = useState(0);
   const [timeLoaded, setTimeLoaded] = useState(false);
+  const [timeError, setTimeError] = useState(false);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerStarted, setTimerStarted] = useState<string | null>(null);
   const [timeNote, setTimeNote] = useState('');
@@ -131,12 +134,14 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   // Subtasks state
   const [subtasks, setSubtasks] = useState<Task[]>([]);
   const [subtasksLoaded, setSubtasksLoaded] = useState(false);
+  const [subtasksError, setSubtasksError] = useState(false);
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [subtaskTitle, setSubtaskTitle] = useState('');
 
   // Dependencies state
   const [deps, setDeps] = useState<import('@/types').TaskDependencies | null>(null);
   const [depsLoaded, setDepsLoaded] = useState(false);
+  const [depsError, setDepsError] = useState(false);
   const [depSearch, setDepSearch] = useState('');
   const [depType, setDepType] = useState<'blocks' | 'relates_to'>('blocks');
   const [depAdding, setDepAdding] = useState(false);
@@ -205,7 +210,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
       setAllTags(all);
       setTaskTagIds(taskTags.map((t: Tag) => t.id));
       setTagsLoaded(true);
-    }).catch(() => setTagsLoaded(true));
+    }).catch(() => { setTagsLoaded(true); setTagsError(true); });
   }, [workspaceId, tagsLoaded, task.id]);
 
   const handleToggleTag = useCallback(async (tagId: string) => {
@@ -219,16 +224,16 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   // Load tab data on demand
   useEffect(() => {
     if (activeTab === 'comments' && !commentsLoaded) {
-      api.comments.list(task.id).then(data => { setComments(data); setCommentsLoaded(true); }).catch(() => setCommentsLoaded(true));
+      api.comments.list(task.id).then(data => { setComments(data); setCommentsLoaded(true); }).catch(() => { setCommentsLoaded(true); setCommentsError(true); });
     }
     if (activeTab === 'time' && !timeLoaded) {
-      api.timeEntries.list(task.id).then(data => { setTimeEntries(data.entries); setTimeTotalMins(data.total_minutes); setTimeLoaded(true); }).catch(() => setTimeLoaded(true));
+      api.timeEntries.list(task.id).then(data => { setTimeEntries(data.entries); setTimeTotalMins(data.total_minutes); setTimeLoaded(true); }).catch(() => { setTimeLoaded(true); setTimeError(true); });
     }
     if (activeTab === 'subtasks' && !subtasksLoaded) {
-      api.subtasks.list(task.id).then(data => { setSubtasks(data); setSubtasksLoaded(true); }).catch(() => setSubtasksLoaded(true));
+      api.subtasks.list(task.id).then(data => { setSubtasks(data); setSubtasksLoaded(true); }).catch(() => { setSubtasksLoaded(true); setSubtasksError(true); });
     }
     if (activeTab === 'dependencies' && !depsLoaded) {
-      api.dependencies.list(task.id).then(data => { setDeps(data); setDepsLoaded(true); }).catch(() => setDepsLoaded(true));
+      api.dependencies.list(task.id).then(data => { setDeps(data); setDepsLoaded(true); }).catch(() => { setDepsLoaded(true); setDepsError(true); });
     }
   }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, depsLoaded, task.id]);
 
@@ -589,7 +594,8 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
               <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-4" style={{ color: 'var(--text-tertiary)' }}>Comments ({comments.length})</h3>
               <div className="space-y-3 mb-4">
                 {!commentsLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
-                {commentsLoaded && comments.length === 0 && (
+                {commentsError && <div className="text-[13px]" style={{ color: 'var(--danger)' }}>Failed to load comments. Please try again.</div>}
+                {commentsLoaded && !commentsError && comments.length === 0 && (
                   <div className="text-[13px] text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No comments yet. Be the first!</div>
                 )}
                 {comments.map(c => (
@@ -749,6 +755,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                 Dependencies
               </h3>
               {!depsLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+              {depsError && <div className="text-[13px]" style={{ color: 'var(--danger)' }}>Failed to load dependencies. Please try again.</div>}
 
               {depsLoaded && deps && (
                 <>

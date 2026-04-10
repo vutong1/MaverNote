@@ -17,7 +17,7 @@ const {
   encodeStateAsUpdate,
   applyUpdate,
 } = require('yjs');
-const { queryOne, execute } = require('./database');
+const { queryOne, queryAll, execute } = require('./database');
 
 const JWT_SECRET =
   process.env.JWT_SECRET ||
@@ -262,10 +262,16 @@ function authenticateClient(ws, state, decoded) {
   send(ws, { type: 'auth-ok', user_id: state.userId, email: state.email });
 }
 
-function handleWorkspaceSubscribe(ws, state, payload) {
+async function handleWorkspaceSubscribe(ws, state, payload) {
   if (!state.authenticated) return send(ws, { type: 'error', message: 'Not authenticated' });
   const wid = payload.workspace_id;
   if (!wid) return send(ws, { type: 'error', message: 'Missing workspace_id' });
+  // Verify user actually has access to this workspace
+  const member = await queryOne(
+    'SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+    [wid, state.userId]
+  );
+  if (!member) return send(ws, { type: 'error', message: 'Workspace access denied' });
   state.workspaces.add(wid);
   if (!workspaceSubscribers.has(wid)) workspaceSubscribers.set(wid, new Set());
   workspaceSubscribers.get(wid).add(ws);
@@ -288,6 +294,26 @@ async function handleDocJoin(ws, state, payload) {
   if (!docId) return send(ws, { type: 'error', message: 'Missing doc_id' });
 
   try {
+    // Verify user has access to this document's workspace or is a doc/category member
+    const doc = await queryOne('SELECT id, workspace_id, category_id FROM docs WHERE id = $1', [docId]);
+    if (!doc) return send(ws, { type: 'error', message: 'Document not found' });
+    const wsMember = await queryOne(
+      'SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+      [doc.workspace_id, state.userId]
+    );
+    if (!wsMember) {
+      // Check doc_members or category_members as fallback
+      const docMember = await queryOne(
+        'SELECT 1 FROM doc_members WHERE doc_id = $1 AND user_id = $2', [docId, state.userId]
+      );
+      const catMember = doc.category_id ? await queryOne(
+        'SELECT 1 FROM category_members WHERE category_id = $1 AND user_id = $2', [doc.category_id, state.userId]
+      ) : null;
+      if (!docMember && !catMember) {
+        return send(ws, { type: 'error', message: 'Document access denied' });
+      }
+    }
+
     const room = await getOrCreateRoom(docId);
     room.clients.add(ws);
     state.docs.add(docId);

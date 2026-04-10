@@ -292,6 +292,8 @@ CREATE INDEX IF NOT EXISTS idx_sprints_ws ON sprints(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_ws ON notifications(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_rdl_fired_at ON reminder_delivery_log(fired_at_ms);
+CREATE INDEX IF NOT EXISTS idx_prt_expires ON password_reset_tokens(expires_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_workspace_number ON tasks(workspace_id, task_number) WHERE task_number IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_open_reminders ON tasks(status)
   WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb;
 `;
@@ -317,6 +319,8 @@ async function initSchema() {
   await pool.query("UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL");
   await seedAdmin();
   await seedData();
+  // Clean up expired, unused password reset tokens
+  await pool.query("DELETE FROM password_reset_tokens WHERE expires_at < NOW() AND used_at IS NULL");
   console.log('[db] Initialisation complete');
 }
 
@@ -389,4 +393,4 @@ async function seedData() {
   } catch (err) { console.error('[boot] seedData error:', err.message); }
 }
 
-module.exports = { pool, queryOne, queryAll, execute, transaction, initSchema };
+module.exports = { pool, queryOne, queryAll, execute, transaction, initSchema, shutdown: () => pool.end() };

@@ -94,10 +94,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshingRef = useRef(false);
+
   const refreshWorkspaces = useCallback(async () => {
+    if (refreshingRef.current) return; // Prevent concurrent refreshes
+    refreshingRef.current = true;
     fetchedRef.current = false;
-    await fetchWorkspaces();
-    fetchedRef.current = true;
+    try {
+      await fetchWorkspaces();
+    } finally {
+      fetchedRef.current = true;
+      refreshingRef.current = false;
+    }
   }, [fetchWorkspaces]);
 
   return (

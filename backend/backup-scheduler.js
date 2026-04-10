@@ -8,7 +8,7 @@ const MAX_BACKUPS = 7;
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const ENCRYPTION_KEY_HEX = process.env.BACKUP_ENCRYPTION_KEY || '';
-const ENCRYPT = ENCRYPTION_KEY_HEX.length === 64;
+const ENCRYPT = ENCRYPTION_KEY_HEX.length === 64 && /^[0-9a-fA-F]{64}$/.test(ENCRYPTION_KEY_HEX);
 
 if (ENCRYPT) console.log('[Backup] Encryption enabled (AES-256-GCM)');
 else if (ENCRYPTION_KEY_HEX) console.warn('[Backup] BACKUP_ENCRYPTION_KEY is set but is not 64 hex chars — encryption DISABLED.');
@@ -37,6 +37,8 @@ function runBackup() {
       execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer' }, (err, stdout, stderr) => {
         if (err) {
           console.error('[Backup] pg_dump failed:', (stderr && stderr.toString()) || err.message);
+          // Clean up incomplete tmp file if it exists
+          try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
           return reject(err);
         }
         try {
