@@ -181,35 +181,89 @@ body {
 /* ── Task hierarchy tree lines ── */
 .tree-guide {
   position: relative;
-  width: 22px;
+  width: 24px;
   min-height: 100%;
   flex-shrink: 0;
 }
+
+/* Continuous vertical line (intermediate ancestors) */
 .tree-vline {
   position: absolute;
-  left: 10px;
+  left: 11px;
   top: 0;
   bottom: 0;
-  width: 2px;
-  background: var(--text-secondary);
+  width: 1.5px;
+  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   pointer-events: none;
 }
+
+/* Vertical line stopping at midpoint (last child) */
 .tree-vline-half {
   position: absolute;
-  left: 10px;
+  left: 11px;
   top: 0;
   height: 50%;
-  width: 2px;
-  background: var(--text-secondary);
+  width: 1.5px;
+  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   pointer-events: none;
 }
+
+/* Horizontal connector from vertical line to content */
 .tree-hline {
   position: absolute;
-  left: 10px;
+  left: 11px;
   top: 50%;
-  width: 12px;
-  height: 2px;
-  background: var(--text-secondary);
+  width: 13px;
+  height: 1.5px;
+  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  pointer-events: none;
+}
+
+/* Rounded elbow corner for last-child (└) */
+.tree-elbow {
+  position: absolute;
+  left: 11px;
+  top: 0;
+  width: 13px;
+  height: calc(50% + 1px);
+  border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+
+/* T-junction for branch (├) — vertical line + rounded horizontal branch */
+.tree-tee {
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  pointer-events: none;
+}
+.tree-tee::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(50% - 1px);
+  width: 13px;
+  height: 13px;
+  border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  border-bottom-left-radius: 8px;
+}
+
+/* Small dot at the end of horizontal connector */
+.tree-dot {
+  position: absolute;
+  left: 23px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
   pointer-events: none;
 }
 
