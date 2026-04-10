@@ -627,9 +627,12 @@ function attachWebSocket(server) {
   }, HEARTBEAT_INTERVAL_MS);
 
   // --- Graceful shutdown hooks ---
+  let isShuttingDown = false;
   const shutdown = async () => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-    await persistAllDirty();
+    try { await persistAllDirty(); } catch (err) { console.error('[ws] Error persisting docs on shutdown:', err); }
     if (wss) {
       for (const ws of wss.clients) ws.terminate();
       wss.close();

@@ -34,7 +34,7 @@ function runBackup() {
       const dbUrl = process.env.DATABASE_URL || 'postgresql://mavernote:mavernote@postgres:5432/mavernote';
       const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
 
-      execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer' }, (err, stdout, stderr) => {
+      execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {
         if (err) {
           console.error('[Backup] pg_dump failed:', (stderr && stderr.toString()) || err.message);
           // Clean up incomplete tmp file if it exists
@@ -78,11 +78,17 @@ function cleanupOldBackups() {
   } catch (err) { console.error('[Backup] Cleanup error:', err); }
 }
 
+let _backupRunning = false;
+
 function startAutoBackup() {
   console.log(`[boot] Auto-backup scheduler started (interval: 24h, max retention: ${MAX_BACKUPS}, encrypted: ${ENCRYPT})`);
   setInterval(() => {
+    if (_backupRunning) { console.warn('[Backup] Previous backup still running, skipping'); return; }
+    _backupRunning = true;
     console.log('[Backup] Running scheduled daily backup...');
-    runBackup().catch(err => console.error('[Backup] Scheduled backup failed:', err));
+    runBackup()
+      .catch(err => console.error('[Backup] Scheduled backup failed:', err))
+      .finally(() => { _backupRunning = false; });
   }, BACKUP_INTERVAL_MS);
 }
 
