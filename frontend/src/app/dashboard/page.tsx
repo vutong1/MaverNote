@@ -29,9 +29,7 @@ import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { chartFillByIndex } from '@/lib/chart-palette';
-import type { Category, Task } from '@/types';
 import {
-  computeDashboardMetrics,
   heatmapIntensity,
   type TaskStatus,
 } from '@/lib/dashboard-metrics';
@@ -420,12 +418,12 @@ function DashboardInner() {
 
         <SectionCard
           title="Status mix"
-          description={`Four statuses in MaverNote today. Stall rate (stalled ÷ active): ${metrics.stallRatePct}%${
-            metrics.stallRatePct > 15 ? ' — above 15% guidance' : ''
+          description={`Four statuses in MaverNote today. Stall rate (stalled ÷ active): ${metrics?.stallRatePct ?? 0}%${
+            (metrics?.stallRatePct ?? 0) > 15 ? ' — above 15% guidance' : ''
           }.`}
         >
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {metrics.statusBreakdown.map((s) => (
+            {(metrics?.statusBreakdown ?? []).map((s) => (
               <CompactStat key={s.status} label={s.status} value={s.count} sub={`${s.pct}% of all`} />
             ))}
           </div>
@@ -455,13 +453,13 @@ function DashboardInner() {
                     </tr>
                   </thead>
                   <tbody>
-                    {Array.from(new Set(metrics.projectByStatusHeatmap.map((h) => h.project))).map((proj) => (
+                    {Array.from(new Set((metrics?.projectByStatusHeatmap ?? []).map((h) => h.project))).map((proj) => (
                       <tr key={proj}>
                         <td className="p-2 border-b border-[var(--border-color)] font-medium max-w-[120px] truncate">
                           {proj}
                         </td>
                         {STATUS_ORDER.map((st) => {
-                          const cell = metrics.projectByStatusHeatmap.find(
+                          const cell = (metrics?.projectByStatusHeatmap ?? []).find(
                             (h) => h.project === proj && h.status === st,
                           );
                           const n = cell?.count ?? 0;
@@ -511,7 +509,7 @@ function DashboardInner() {
                       <tr key={pr}>
                         <td className="p-2 border-b border-[var(--border-color)] font-medium">{pr}</td>
                         {STATUS_ORDER.map((st) => {
-                          const cell = metrics.priorityByStatusHeatmap.find(
+                          const cell = (metrics?.priorityByStatusHeatmap ?? []).find(
                             (h) => h.priority === pr && h.status === st,
                           );
                           const n = cell?.count ?? 0;
@@ -540,14 +538,14 @@ function DashboardInner() {
 
         <SectionCard
           title="Deadlines"
-          description={`${metrics.dueBucketsNote} On-time proxy: ${
-            metrics.onTimeProxyPct != null ? `${metrics.onTimeProxyPct}%` : 'n/a'
+          description={`${metrics?.dueBucketsNote ?? 'Deadline distribution of open tasks.'} On-time proxy: ${
+            metrics?.onTimeProxyPct != null ? `${metrics.onTimeProxyPct}%` : 'n/a'
           } of completed tasks with deadline were finished on or before due date.${
-            metrics.avgDelayDaysCompleted != null ? ` Avg. delay when late: ${metrics.avgDelayDaysCompleted}d.` : ''
+            metrics?.avgDelayDaysCompleted != null ? ` Avg. delay when late: ${metrics.avgDelayDaysCompleted}d.` : ''
           }`}
         >
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3">
-            {metrics.dueBuckets.map((b) => (
+            {(metrics?.dueBuckets ?? []).map((b) => (
               <CompactStat key={b.label} label={b.label} value={b.count} sub="Open work" />
             ))}
           </div>
@@ -559,7 +557,7 @@ function DashboardInner() {
         >
           <div className="h-[280px] sm:h-[300px] mb-8 -mx-1">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={metrics.weeklyActivity} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+              <AreaChart data={metrics?.weeklyActivity ?? []} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
                 <defs>
                   <linearGradient id="fillCreated" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
@@ -588,7 +586,7 @@ function DashboardInner() {
           </div>
           <div className="h-[240px] sm:h-[260px] -mx-1">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={metrics.burndownHeuristic} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+              <LineChart data={metrics?.burndownHeuristic ?? []} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" opacity={0.5} vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} />
                 <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} allowDecimals={false} width={36} />
@@ -622,7 +620,7 @@ function DashboardInner() {
                 </tr>
               </thead>
               <tbody>
-                {metrics.byAssignee.slice(0, 20).map((row) => (
+                {(metrics?.byAssignee ?? []).slice(0, 20).map((row) => (
                   <tr key={row.name} className="border-b border-[var(--border-color)]">
                     <td className="p-3 font-medium max-w-[220px] truncate">{row.name}</td>
                     <td className="p-3 text-right tabular-nums">{row.total}</td>
@@ -647,7 +645,7 @@ function DashboardInner() {
                 </tr>
               </thead>
               <tbody>
-                {metrics.byProject.slice(0, 15).map((p) => (
+                {(metrics?.byProject ?? []).slice(0, 15).map((p) => (
                   <tr key={p.name} className="border-b border-[var(--border-color)]">
                     <td className="p-3 font-medium max-w-[200px] truncate">{p.name}</td>
                     <td className="p-3 text-right tabular-nums">{p.total}</td>
@@ -664,11 +662,11 @@ function DashboardInner() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 pb-10">
           <SectionCard title="Risk signals" description="Rule-based flags from stall and overdue share.">
-            {metrics.riskAlerts.length === 0 ? (
+            {(metrics?.riskAlerts ?? []).length === 0 ? (
               <p className="text-[14px] text-mav-tertiary">No threshold alerts.</p>
             ) : (
               <ul className="space-y-3 text-[14px] text-mav-secondary leading-relaxed">
-                {metrics.riskAlerts.map((r) => (
+                {(metrics?.riskAlerts ?? []).map((r) => (
                   <li key={r} className="flex gap-2">
                     <span className="text-[var(--warning)] shrink-0">●</span>
                     <span>{r}</span>
@@ -677,18 +675,18 @@ function DashboardInner() {
               </ul>
             )}
           </SectionCard>
-          <SectionCard title="Forecast" description={metrics.forecast.note}>
+          <SectionCard title="Forecast" description={metrics?.forecast?.note ?? ''}>
             <ul className="text-[14px] space-y-2 text-mav-primary">
               <li>
-                Open tasks: <strong className="font-semibold">{metrics.forecast.openTasks}</strong>
+                Open tasks: <strong className="font-semibold">{metrics?.forecast?.openTasks ?? 0}</strong>
               </li>
               <li>
-                Avg. completed / week: <strong className="font-semibold">{metrics.forecast.avgCompletedPerWeek}</strong>
+                Avg. completed / week: <strong className="font-semibold">{metrics?.forecast?.avgCompletedPerWeek ?? 0}</strong>
               </li>
               <li>
                 Est. weeks to clear backlog:{' '}
                 <strong className="font-semibold">
-                  {metrics.forecast.weeksToClearOpen == null ? '—' : metrics.forecast.weeksToClearOpen}
+                  {metrics?.forecast?.weeksToClearOpen == null ? '—' : metrics.forecast.weeksToClearOpen}
                 </strong>
               </li>
             </ul>

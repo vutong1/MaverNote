@@ -84,9 +84,10 @@ export const api = {
   },
 
   tasks: {
-    list: (workspaceId: string, params?: Record<string, string>) => {
+    list: (workspaceId: string, params?: Record<string, string>): Promise<import('@/types').Task[]> => {
       const qp = new URLSearchParams({ workspace_id: workspaceId, ...params });
-      return fetchJSON<import('@/types').Task[]>(`/tasks?${qp.toString()}`);
+      return fetchJSON<import('@/types').Task[] | { tasks: import('@/types').Task[] }>(`/tasks?${qp.toString()}`)
+        .then(r => Array.isArray(r) ? r : r.tasks);
     },
     get: (id: string) => fetchJSON<import('@/types').Task>(`/tasks/${id}`),
     create: (data: Partial<import('@/types').Task> & { workspace_id: string }) =>
