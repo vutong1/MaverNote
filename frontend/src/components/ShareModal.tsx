@@ -1,25 +1,23 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Check,
-  ChevronDown,
   Copy,
   ExternalLink,
-  Eye,
   Globe,
   Link2,
   Lock,
-  Pencil,
   X,
   FileStack,
   UserPlus,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import type { CategoryMember } from '@/types';
+import AccessLevelPicker from '@/components/AccessLevelPicker';
+import type { AccessLevel } from '@/components/AccessLevelPicker';
 
 interface ShareEntry {
   id: string;
@@ -34,8 +32,6 @@ interface ShareModalProps {
   categoryName: string;
 }
 
-type AccessLevel = 'view' | 'edit';
-
 export default function ShareModal({ open, onClose, categoryId, categoryName }: ShareModalProps) {
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
@@ -44,8 +40,6 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [generating, setGenerating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
-  const [showAccessMenu, setShowAccessMenu] = useState(false);
-  const accessBtnRef = useRef<HTMLButtonElement>(null);
 
   // Member invite state
   const [inviteEmail, setInviteEmail] = useState('');
@@ -306,68 +300,8 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                       : 'They can open the same editor and change tasks.'}
                   </p>
                 </div>
-                <div className="relative shrink-0 self-center">
-                  <button
-                    ref={accessBtnRef}
-                    type="button"
-                    onClick={() => setShowAccessMenu(!showAccessMenu)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors hover:bg-[var(--sidebar-hover)]"
-                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                  >
-                    {accessLevel === 'view' ? (
-                      <>
-                        <Eye size={14} style={{ color: 'var(--primary)' }} /> Viewer
-                      </>
-                    ) : (
-                      <>
-                        <Pencil size={14} style={{ color: 'var(--orange)' }} /> Editor
-                      </>
-                    )}
-                    <ChevronDown size={12} style={{ color: 'var(--text-tertiary)' }} />
-                  </button>
-
-                  {showAccessMenu && (
-                    <>
-                      <div className="fixed inset-0 z-[215]" onClick={() => setShowAccessMenu(false)} aria-hidden="true" />
-                      <div
-                        className="absolute right-0 top-full mt-1.5 z-[216] w-56 rounded-xl border py-1 shadow-xl overflow-hidden glass-surface-strong"
-                        style={{ borderColor: 'var(--border-color)' }}
-                      >
-                        <button
-                          type="button"
-                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-[12px] transition-colors ${
-                            accessLevel === 'view' ? 'bg-[var(--primary-light)]' : 'hover:bg-[var(--sidebar-hover)]'
-                          }`}
-                          onClick={() => { setAccessLevel('view'); setShowAccessMenu(false); }}
-                        >
-                          <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-[var(--primary-light)]">
-                            <Eye size={14} style={{ color: 'var(--primary)' }} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>Viewer</div>
-                            <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>View only</div>
-                          </div>
-                          {accessLevel === 'view' && <Check size={14} style={{ color: 'var(--primary)' }} className="shrink-0" />}
-                        </button>
-                        <button
-                          type="button"
-                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-[12px] transition-colors ${
-                            accessLevel === 'edit' ? 'bg-[rgba(255,149,0,0.12)]' : 'hover:bg-[var(--sidebar-hover)]'
-                          }`}
-                          onClick={() => { setAccessLevel('edit'); setShowAccessMenu(false); }}
-                        >
-                          <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-[rgba(255,149,0,0.15)]">
-                            <Pencil size={14} style={{ color: 'var(--orange)' }} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>Editor</div>
-                            <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>View and edit</div>
-                          </div>
-                          {accessLevel === 'edit' && <Check size={14} style={{ color: 'var(--orange)' }} className="shrink-0" />}
-                        </button>
-                      </div>
-                    </>
-                  )}
+                <div className="shrink-0 self-center">
+                  <AccessLevelPicker value={accessLevel} onChange={setAccessLevel} />
                 </div>
               </div>
             </section>
