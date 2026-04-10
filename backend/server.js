@@ -123,10 +123,13 @@ async function checkStorageQuota(userId, estimatedBytes) {
   const row = await db.queryOne(
     'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = $1', [userId]
   );
-  if (!row || row.storage_limit_bytes <= 0) return { allowed: true };
-  const after = row.storage_used_bytes + estimatedBytes;
-  if (after > row.storage_limit_bytes) {
-    return { allowed: false, current: row.storage_used_bytes, limit: row.storage_limit_bytes };
+  if (!row) return { allowed: true };
+  // PostgreSQL BIGINT is returned as string by node-postgres — coerce to number
+  const used = Number(row.storage_used_bytes) || 0;
+  const limit = Number(row.storage_limit_bytes) || 0;
+  if (limit <= 0) return { allowed: true };
+  if (used + estimatedBytes > limit) {
+    return { allowed: false, current: used, limit };
   }
   return { allowed: true };
 }
