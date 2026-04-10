@@ -2,9 +2,9 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
 import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
-import { Task } from '@/types';
 import TaskDetailModal from '@/components/TaskDetailModal';
-import { api } from '@/lib/api';
+
+import { Task } from '@/types';
 
 interface KanbanViewProps {
   tasks: Task[];
@@ -319,8 +319,6 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
         }
         if (newIds.join() !== flatIds.join()) {
           onReorderTasks?.(newIds);
-          const wsId = tasks[0]?.workspace_id;
-          if (wsId) api.tasks.reorder(newIds, wsId).catch(console.error);
         }
       }
     }
@@ -328,7 +326,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
     setOverCol(null);
     setOverCard(null);
     setDropBeforeCard(undefined);
-  }, [dragging, overCol, overCard, dropBeforeCard, colTasksMap, tasks, onUpdateTask, onReorderTasks]);
+  }, [dragging, overCol, overCard, dropBeforeCard, colTasksMap, onUpdateTask, onReorderTasks]);
 
   const handleAddColumn = () => {
     const key = `Custom-${Date.now()}`;
@@ -489,10 +487,12 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                           }}
                         >
                           {depth > 0 && (
-                            <div className="relative shrink-0" style={{ width: 18 }}>
-                              <div className="tree-vline" style={{ left: 8 }} />
-                              {isLast && !hasKids && <div className="absolute bg-[var(--card-bg-solid)]" style={{ left: 8, top: '50%', bottom: 0, width: 1 }} />}
-                              <div className="tree-hline" style={{ left: 8, width: 10 }} />
+                            <div className="tree-guide">
+                              {isLast ? (
+                                <><div className="tree-vline-half" /><div className="tree-hline" /></>
+                              ) : (
+                                <><div className="tree-vline" /><div className="tree-hline" /></>
+                              )}
                             </div>
                           )}
                           <div className="flex-1 min-w-0">
@@ -534,7 +534,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                 </div>
               </div>
             );
-          }}}
+          })}
 
           {/* Add Column Button */}
           <button

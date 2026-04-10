@@ -89,10 +89,10 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
             return (
               <div key={task.id} className="flex items-stretch">
                 {guides.map((g, i) => (
-                  <div key={i} className="tree-guide shrink-0 relative" style={{ width: 22, minHeight: 48 }}>
-                    {g === 'line' && <div className="tree-vline" style={{ left: 10 }} />}
-                    {g === 'branch' && <><div className="tree-vline" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
-                    {g === 'last' && <><div className="tree-vline-half" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                  <div key={i} className="tree-guide">
+                    {g === 'line' && <div className="tree-vline" />}
+                    {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
+                    {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
                   </div>
                 ))}
                 <div className="flex-1 min-w-0 group flex items-center gap-4">

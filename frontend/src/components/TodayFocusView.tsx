@@ -390,10 +390,10 @@ function Section({
                 return (
                   <div key={t.id} className="flex items-stretch">
                     {guides.map((g, i) => (
-                      <div key={i} className="tree-guide shrink-0 relative" style={{ width: 20, minHeight: 36 }}>
-                        {g === 'line' && <div className="tree-vline" style={{ left: 9 }} />}
-                        {g === 'branch' && <><div className="tree-vline" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
-                        {g === 'last' && <><div className="tree-vline-half" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
+                      <div key={i} className="tree-guide">
+                        {g === 'line' && <div className="tree-vline" />}
+                        {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
+                        {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
                       </div>
                     ))}
                     <div className="flex-1 min-w-0">

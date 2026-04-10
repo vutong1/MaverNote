@@ -279,6 +279,21 @@ function HomeInner() {
     }
   };
 
+  const handleReorderTasks = (orderedIds: string[]) => {
+    setTasks((prev) => {
+      const idsSet = new Set(orderedIds);
+      const slots: number[] = [];
+      prev.forEach((t, i) => { if (idsSet.has(t.id)) slots.push(i); });
+      const result = [...prev];
+      orderedIds.forEach((id, ri) => {
+        const task = prev.find((t) => t.id === id);
+        if (task && slots[ri] !== undefined) result[slots[ri]] = task;
+      });
+      return result;
+    });
+    api.tasks.reorder(orderedIds, workspaceId).catch(console.error);
+  };
+
   const handleUpdateCustomField = async (taskId: string, customKey: string, value: string) => {
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
@@ -822,6 +837,7 @@ function HomeInner() {
                 onAddInBucket={handleAddInBucket}
                 assignableUsers={assignableUsers}
                 onAddSubtask={handleAddSubtask}
+                onReorderTasks={handleReorderTasks}
               />
             )}
 
@@ -842,6 +858,7 @@ function HomeInner() {
                 onAddRecord={handleQuickAddTask}
                 assignableUsers={assignableUsers}
                 onAddSubtask={handleAddSubtask}
+                onReorderTasks={handleReorderTasks}
               />
             )}
 
@@ -869,6 +886,7 @@ function HomeInner() {
                       onAddRecordBelow={handleQuickAddTaskBelow}
                       assignableUsers={assignableUsers}
                       onAddSubtask={handleAddSubtask}
+                      onReorderTasks={handleReorderTasks}
                     />
                   </div>
                 ))}
@@ -884,7 +902,7 @@ function HomeInner() {
             )}
 
             {viewMode === 'kanban' && (
-              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} />
+              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} onReorderTasks={handleReorderTasks} />
             )}
 
             {viewMode === 'matrix' && (

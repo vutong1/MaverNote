@@ -181,36 +181,35 @@ body {
 /* ── Task hierarchy tree lines ── */
 .tree-guide {
   position: relative;
+  width: 22px;
   min-height: 100%;
+  flex-shrink: 0;
 }
 .tree-vline {
   position: absolute;
-  left: 11px;
+  left: 10px;
   top: 0;
   bottom: 0;
   width: 2px;
   background: var(--text-secondary);
-  opacity: 1;
   pointer-events: none;
 }
 .tree-vline-half {
   position: absolute;
-  left: 11px;
+  left: 10px;
   top: 0;
   height: 50%;
   width: 2px;
   background: var(--text-secondary);
-  opacity: 1;
   pointer-events: none;
 }
 .tree-hline {
   position: absolute;
-  left: 11px;
+  left: 10px;
   top: 50%;
   width: 12px;
   height: 2px;
   background: var(--text-secondary);
-  opacity: 1;
   pointer-events: none;
 }
 

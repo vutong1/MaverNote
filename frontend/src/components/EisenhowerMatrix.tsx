@@ -425,10 +425,10 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
                       return (
                         <div key={task.id} className="flex items-stretch">
                           {guides.map((g, i) => (
-                            <div key={i} className="tree-guide shrink-0 relative" style={{ width: 18, minHeight: 32 }}>
-                              {g === 'line' && <div className="tree-vline" style={{ left: 8 }} />}
-                              {g === 'branch' && <><div className="tree-vline" style={{ left: 8 }} /><div className="tree-hline" style={{ left: 8, width: 10 }} /></>}
-                              {g === 'last' && <><div className="tree-vline-half" style={{ left: 8 }} /><div className="tree-hline" style={{ left: 8, width: 10 }} /></>}
+                            <div key={i} className="tree-guide">
+                              {g === 'line' && <div className="tree-vline" />}
+                              {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
+                              {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
                             </div>
                           ))}
                           <div className="flex-1 min-w-0">

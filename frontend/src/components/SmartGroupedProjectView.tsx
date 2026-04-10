@@ -36,6 +36,7 @@ type SmartGroupedProjectViewProps = {
   onAddInBucket: (bucket: 'today' | 'upcoming') => void | Promise<void>;
   assignableUsers?: AssignableUser[];
   onAddSubtask?: (parentTaskId: string) => void;
+  onReorderTasks?: (orderedIds: string[]) => void;
 };
 
 const BUCKET_META: Record<
@@ -310,6 +311,7 @@ export default function SmartGroupedProjectView({
   onAddInBucket,
   assignableUsers,
   onAddSubtask,
+  onReorderTasks,
 }: SmartGroupedProjectViewProps) {
   const buckets = useMemo(() => splitSmartBuckets(tasks), [tasks]);
 
@@ -371,6 +373,7 @@ export default function SmartGroupedProjectView({
                   assignableUsers={assignableUsers}
                   scrollMode="content"
                   onAddSubtask={onAddSubtask}
+                  onReorderTasks={onReorderTasks}
                 />
               )}
             </BucketSection>

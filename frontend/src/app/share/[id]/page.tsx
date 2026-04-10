@@ -305,15 +305,15 @@ function ViewDashboard({ categoryName, tasks, metrics }: { categoryName: string;
                     </td>
                   ) : null}
                   <td className="px-5 py-2.5 font-medium max-w-[280px]" style={{ color: 'var(--text-primary)' }} title={t.title}>
-                    <div className="flex items-center">
+                    <div className="flex items-stretch">
                       {t.guides.map((g, gi) => (
-                        <div key={gi} className="tree-guide shrink-0 relative" style={{ width: 22, minHeight: 28 }}>
-                          {g === 'line' && <div className="tree-vline" style={{ left: 10 }} />}
-                          {g === 'branch' && <><div className="tree-vline" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
-                          {g === 'last' && <><div className="tree-vline-half" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                        <div key={gi} className="tree-guide">
+                          {g === 'line' && <div className="tree-vline" />}
+                          {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
+                          {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
                         </div>
                       ))}
-                      <span className="truncate">{t.title}</span>
+                      <span className="truncate self-center">{t.title}</span>
                     </div>
                   </td>
                   <td className="px-5 py-2.5"><span className="flex items-center gap-1.5"><StatusDot status={t.status} /> {t.status}</span></td>
