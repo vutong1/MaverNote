@@ -396,23 +396,24 @@ async function initSchema() {
   console.log('[db] Schema created / verified');
   await pool.query(INDEXES_SQL);
   console.log('[db] Indexes created / verified');
-  await pool.query("UPDATE shares SET scope = 'project' WHERE scope = 'table'");
-  await pool.query("UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))");
-  await pool.query("UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL");
-  // Backfill deadline_date for existing tasks (runs once, no-op after)
-  await pool.query(`
-    UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY')
-    WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != ''
-      AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
-  `);
-  // Backfill task_assignees junction table for existing tasks
-  await pool.query(`
-    INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
-    SELECT t.id, TRIM(token), t.workspace_id
-    FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token
-    WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != ''
-    ON CONFLICT DO NOTHING
-  `);
+  // Backfill migrations — non-fatal, idempotent
+  try {
+    await pool.query("UPDATE shares SET scope = 'project' WHERE scope = 'table'");
+    await pool.query("UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))");
+    await pool.query("UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL");
+    await pool.query(`
+      UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY')
+      WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != ''
+        AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+    `);
+    await pool.query(`
+      INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
+      SELECT t.id, TRIM(token), t.workspace_id
+      FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token
+      WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != ''
+      ON CONFLICT DO NOTHING
+    `);
+  } catch (err) { console.error('[db] Backfill error (non-fatal):', err.message); }
   await seedAdmin();
   await seedData();
   // Clean up expired, unused password reset tokens
