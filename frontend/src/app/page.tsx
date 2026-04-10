@@ -524,6 +524,24 @@ function HomeInner() {
     }
   };
 
+  const handleAddSubtask = async (parentTaskId: string) => {
+    try {
+      const parent = tasks.find(t => t.id === parentTaskId);
+      const newTask = await api.tasks.create({
+        workspace_id: workspaceId,
+        title: 'Draft Subtask',
+        parent_task_id: parentTaskId,
+        category_id: parent?.category_id ?? null,
+        status: 'Todo',
+        priority: 'Normal',
+      });
+      await loadData();
+      setTaskDetailId(newTask.id);
+    } catch (err) {
+      console.error('Failed to add subtask:', err);
+    }
+  };
+
   const scopedTaskPayload = useCallback((): Partial<Task> => {
     const payload: Partial<Task> = {
       title: 'Draft Action Item',
@@ -798,6 +816,7 @@ function HomeInner() {
                 onAddRecord={handleQuickAddTask}
                 onAddInBucket={handleAddInBucket}
                 assignableUsers={assignableUsers}
+                onAddSubtask={handleAddSubtask}
               />
             )}
 
@@ -817,6 +836,7 @@ function HomeInner() {
                 onUpdateCustomField={handleUpdateCustomField}
                 onAddRecord={handleQuickAddTask}
                 assignableUsers={assignableUsers}
+                onAddSubtask={handleAddSubtask}
               />
             )}
 
@@ -843,6 +863,7 @@ function HomeInner() {
                       onAddRecord={handleQuickAddTask}
                       onAddRecordBelow={handleQuickAddTaskBelow}
                       assignableUsers={assignableUsers}
+                      onAddSubtask={handleAddSubtask}
                     />
                   </div>
                 ))}
