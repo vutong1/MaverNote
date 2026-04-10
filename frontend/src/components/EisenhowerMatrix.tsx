@@ -304,7 +304,32 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
 
   const quadrantTasks = useMemo(() =>
     QUADRANTS.map((q) => {
-      const filtered = tasks.filter((t) => q.test(t));
+      const raw = tasks.filter((t) => q.test(t));
+      // Build hierarchy within quadrant
+      const qSet = new Set(raw.map(t => t.id));
+      const cMap = new Map<string, Task[]>();
+      const topLevel: Task[] = [];
+      for (const t of raw) {
+        if (t.parent_task_id && qSet.has(t.parent_task_id)) {
+          const siblings = cMap.get(t.parent_task_id) || [];
+          siblings.push(t);
+          cMap.set(t.parent_task_id, siblings);
+        } else {
+          topLevel.push(t);
+        }
+      }
+      const filtered: { task: Task; depth: number; isLast: boolean; chain: string[] }[] = [];
+      const lastSet = new Set<string>();
+      const walk = (list: Task[], depth: number, chain: string[]) => {
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          if (i === list.length - 1) lastSet.add(t.id);
+          filtered.push({ task: t, depth, isLast: i === list.length - 1, chain });
+          const kids = cMap.get(t.id);
+          if (kids) walk(kids, depth + 1, [...chain, t.id]);
+        }
+      };
+      walk(topLevel, 0, []);
       const page = pages[q.id] || 1;
       const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
       const visibleTasks = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -315,6 +340,7 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
         tasks: visibleTasks,
         currentPage: page,
         totalPages,
+        lastChildSet: lastSet,
       };
     }),
     [tasks, pages]
@@ -387,16 +413,36 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
                   </div>
                 ) : (
                   <>
-                    {q.tasks.map((task) => (
-                      <MatrixCard
-                        key={task.id}
-                        task={task}
-                        accent={q.accent}
-                        onUpdateTask={onUpdateTask}
-                        onOpenDetail={() => setDetailTaskId(task.id)}
-                        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
-                      />
-                    ))}
+                    {q.tasks.map(({ task, depth, isLast, chain }) => {
+                      const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
+                      for (let gi = 0; gi < depth; gi++) {
+                        if (gi === depth - 1) {
+                          guides.push(isLast ? 'last' : 'branch');
+                        } else {
+                          guides.push(q.lastChildSet.has(chain[gi + 1]) ? 'none' : 'line');
+                        }
+                      }
+                      return (
+                        <div key={task.id} className="flex items-stretch">
+                          {guides.map((g, i) => (
+                            <div key={i} className="tree-guide shrink-0 relative" style={{ width: 18, minHeight: 32 }}>
+                              {g === 'line' && <div className="tree-vline" style={{ left: 8 }} />}
+                              {g === 'branch' && <><div className="tree-vline" style={{ left: 8 }} /><div className="tree-hline" style={{ left: 8, width: 10 }} /></>}
+                              {g === 'last' && <><div className="tree-vline-half" style={{ left: 8 }} /><div className="tree-hline" style={{ left: 8, width: 10 }} /></>}
+                            </div>
+                          ))}
+                          <div className="flex-1 min-w-0">
+                            <MatrixCard
+                              task={task}
+                              accent={q.accent}
+                              onUpdateTask={onUpdateTask}
+                              onOpenDetail={() => setDetailTaskId(task.id)}
+                              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
 
                     {/* Pagination Controls */}
                     {q.totalPages > 1 && (
