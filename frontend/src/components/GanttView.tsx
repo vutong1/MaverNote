@@ -11,7 +11,7 @@ interface GanttViewProps {
 
 const DAY_WIDTH = 28; // px per day
 const ROW_HEIGHT = 36; // px per row
-const LABEL_WIDTH = 200; // px for task name column
+const LABEL_WIDTH = 240; // px for task name column (wider for tree indent)
 const VISIBLE_DAYS = 60; // days to show in the viewport
 
 function parseDate(s: string | null | undefined): Date | null {
@@ -51,11 +51,35 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
 
   // Filter tasks that have at least a start or deadline date
   const ganttTasks = useMemo(() => {
-    return tasks.filter(t => t.start_date || t.estimate_deadline).map(t => {
-      const start = parseDate(t.start_date) ?? parseDate(t.estimate_deadline)!;
-      const end = parseDate(t.estimate_deadline) ?? start;
-      return { task: t, start: startOfDay(start), end: startOfDay(end) };
-    });
+    const dated = tasks.filter(t => t.start_date || t.estimate_deadline);
+    const datedIds = new Set(dated.map(t => t.id));
+    // Build hierarchy from dated tasks
+    const cMap = new Map<string, Task[]>();
+    const topLevel: Task[] = [];
+    for (const t of dated) {
+      if (t.parent_task_id && datedIds.has(t.parent_task_id)) {
+        const siblings = cMap.get(t.parent_task_id) || [];
+        siblings.push(t);
+        cMap.set(t.parent_task_id, siblings);
+      } else {
+        topLevel.push(t);
+      }
+    }
+    const ordered: { task: Task; start: Date; end: Date; depth: number; isLast: boolean; chain: string[] }[] = [];
+    const lastSet = new Set<string>();
+    const walk = (list: Task[], depth: number, chain: string[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        const s = parseDate(t.start_date) ?? parseDate(t.estimate_deadline)!;
+        const e = parseDate(t.estimate_deadline) ?? s;
+        if (i === list.length - 1) lastSet.add(t.id);
+        ordered.push({ task: t, start: startOfDay(s), end: startOfDay(e), depth, isLast: i === list.length - 1, chain });
+        const kids = cMap.get(t.id);
+        if (kids) walk(kids, depth + 1, [...chain, t.id]);
+      }
+    };
+    walk(topLevel, 0, []);
+    return { items: ordered, lastChildSet: lastSet };
   }, [tasks]);
 
   // Build day headers grouped by month
@@ -105,11 +129,11 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
           {MONTH_NAMES[viewStart.getMonth()]} {viewStart.getFullYear()} – {MONTH_NAMES[viewEnd.getMonth()]} {viewEnd.getFullYear()}
         </span>
         <span className="ml-auto text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-          {ganttTasks.length} task{ganttTasks.length !== 1 ? 's' : ''} with dates
+          {ganttTasks.items.length} task{ganttTasks.items.length !== 1 ? 's' : ''} with dates
         </span>
       </div>
 
-      {ganttTasks.length === 0 && (
+      {ganttTasks.items.length === 0 && (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <div className="text-[15px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>No tasks with dates</div>
@@ -118,7 +142,7 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
         </div>
       )}
 
-      {ganttTasks.length > 0 && (
+      {ganttTasks.items.length > 0 && (
         <div className="flex-1 overflow-auto">
           <div style={{ display: 'flex', minWidth: LABEL_WIDTH + VISIBLE_DAYS * DAY_WIDTH }}>
             {/* Left label column */}
@@ -128,30 +152,48 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
               {/* Day header spacer */}
               <div style={{ height: 26, borderBottom: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }} />
               {/* Rows */}
-              {ganttTasks.map(({ task }) => (
-                <div
-                  key={task.id}
-                  style={{
-                    height: ROW_HEIGHT,
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0 12px',
-                    borderBottom: '1px solid var(--border-color)',
-                    background: 'var(--card-bg-solid)',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 2,
-                  }}
-                >
-                  <span
-                    className="truncate text-[12px] font-medium"
-                    style={{ color: 'var(--text-primary)', maxWidth: LABEL_WIDTH - 24 }}
-                    title={task.title}
+              {ganttTasks.items.map(({ task, depth, isLast, chain }) => {
+                const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
+                for (let i = 0; i < depth; i++) {
+                  if (i === depth - 1) {
+                    guides.push(isLast ? 'last' : 'branch');
+                  } else {
+                    guides.push(ganttTasks.lastChildSet.has(chain[i + 1]) ? 'none' : 'line');
+                  }
+                }
+                return (
+                  <div
+                    key={task.id}
+                    style={{
+                      height: ROW_HEIGHT,
+                      display: 'flex',
+                      alignItems: 'stretch',
+                      borderBottom: '1px solid var(--border-color)',
+                      background: 'var(--card-bg-solid)',
+                      position: 'sticky',
+                      left: 0,
+                      zIndex: 2,
+                    }}
                   >
-                    {task.title}
-                  </span>
-                </div>
-              ))}
+                    {guides.map((g, i) => (
+                      <div key={i} className="tree-guide shrink-0 relative" style={{ width: 20 }}>
+                        {g === 'line' && <div className="tree-vline" style={{ left: 9 }} />}
+                        {g === 'branch' && <><div className="tree-vline" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
+                        {g === 'last' && <><div className="tree-vline-half" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
+                      </div>
+                    ))}
+                    <div className="flex items-center flex-1 min-w-0 px-1.5">
+                      <span
+                        className="truncate text-[12px] font-medium"
+                        style={{ color: 'var(--text-primary)' }}
+                        title={task.title}
+                      >
+                        {task.title}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Grid area */}
@@ -207,7 +249,7 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
               </div>
 
               {/* Task bars */}
-              {ganttTasks.map(({ task, start, end }, rowIdx) => {
+              {ganttTasks.items.map(({ task, start, end, depth }, rowIdx) => {
                 const barStart = diffDays(viewStart, start);
                 const barEnd = diffDays(viewStart, end);
                 const clampedStart = Math.max(0, barStart);

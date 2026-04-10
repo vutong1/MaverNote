@@ -64,7 +64,7 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.options('/{*path}', cors(corsOptions));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 // ── Rate limiting ──
 const generalLimiter = rateLimit({
@@ -84,15 +84,26 @@ const writeLimiter = rateLimit({
 });
 app.use('/api', generalLimiter);
 
-// Prevent crash on unexpected errors — Docker will restart if process exits
+// Prevent crash on unexpected errors — attempt graceful shutdown
+let _serverRef = null;
+function gracefulExit(code) {
+  if (_serverRef) {
+    _serverRef.close(() => process.exit(code));
+    setTimeout(() => process.exit(code), 5000); // force exit after 5s
+  } else {
+    process.exit(code);
+  }
+}
 process.on('uncaughtException', (err) => {
   console.error('[FATAL] Uncaught exception:', err);
-  process.exit(1);
+  gracefulExit(1);
 });
 process.on('unhandledRejection', (reason) => {
   console.error('[FATAL] Unhandled promise rejection:', reason);
-  process.exit(1);
+  gracefulExit(1);
 });
+process.on('SIGTERM', () => { console.log('[server] SIGTERM received'); gracefulExit(0); });
+process.on('SIGINT', () => { console.log('[server] SIGINT received'); gracefulExit(0); });
 
 // Optional bearer token authentication
 const AUTH_TOKEN = process.env.AUTH_TOKEN;
@@ -3184,6 +3195,7 @@ async function main() {
   }
   const http = require('http');
   const server = http.createServer(app);
+  _serverRef = server;
   attachWebSocket(server);
   server.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);

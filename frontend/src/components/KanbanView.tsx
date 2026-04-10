@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
 import { Task } from '@/types';
 import TaskDetailModal from '@/components/TaskDetailModal';
@@ -304,7 +304,31 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
       <div className="flex-1 overflow-auto p-3 sm:p-5 pb-28">
         <div className="flex gap-3 sm:gap-4 min-h-full items-start overflow-x-auto pb-4">
           {columns.map((col) => {
-            const colTasks = tasks.filter((t) => t.status === col.key);
+            const colTasksRaw = tasks.filter((t) => t.status === col.key);
+            // Sort column tasks hierarchically
+            const colIdSet = new Set(colTasksRaw.map(t => t.id));
+            const colCMap = new Map<string, Task[]>();
+            const colTopLevel: Task[] = [];
+            for (const t of colTasksRaw) {
+              if (t.parent_task_id && colIdSet.has(t.parent_task_id)) {
+                const siblings = colCMap.get(t.parent_task_id) || [];
+                siblings.push(t);
+                colCMap.set(t.parent_task_id, siblings);
+              } else {
+                colTopLevel.push(t);
+              }
+            }
+            const colTasks: (Task & { _depth: number; _isLast: boolean })[] = [];
+            const walkCol = (list: Task[], depth: number) => {
+              for (let i = 0; i < list.length; i++) {
+                (list[i] as any)._depth = depth;
+                (list[i] as any)._isLast = i === list.length - 1;
+                colTasks.push(list[i] as any);
+                const kids = colCMap.get(list[i].id);
+                if (kids) walkCol(kids, depth + 1);
+              }
+            };
+            walkCol(colTopLevel, 0);
             const isActiveDropTarget = dragging && overCol === col.key;
             const isEditing = editingColId === col.key;
 
@@ -380,20 +404,43 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                     </div>
                   )}
 
-                  {colTasks.map((task) => (
-                    <KanbanCard
-                      key={task.id}
-                      task={task}
-                      isDragging={dragging?.taskId === task.id}
-                      isOver={overCard === task.id && dragging?.taskId !== task.id}
-                      onDragStart={() => handleDragStart(task.id, col.key)}
-                      onDragEnd={handleDragEnd}
-                      onDragEnter={() => setOverCard(task.id)}
-                      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
-                      onUpdateTask={onUpdateTask}
-                      onOpenDetail={() => setDetailTaskId(task.id)}
-                    />
-                  ))}
+                  {colTasks.map((task) => {
+                    const depth = (task as any)._depth || 0;
+                    const isLast = (task as any)._isLast;
+                    const hasKids = colCMap.has(task.id);
+                    const parentName = depth === 0 && task.parent_task_id && !colIdSet.has(task.parent_task_id)
+                      ? tasks.find(t => t.id === task.parent_task_id)?.title
+                      : null;
+                    return (
+                      <div key={task.id} className="flex" style={{ paddingLeft: depth * 18 }}>
+                        {depth > 0 && (
+                          <div className="relative shrink-0" style={{ width: 18 }}>
+                            <div className="tree-vline" style={{ left: 8 }} />
+                            {isLast && !hasKids && <div className="absolute bg-[var(--card-bg-solid)]" style={{ left: 8, top: '50%', bottom: 0, width: 1 }} />}
+                            <div className="tree-hline" style={{ left: 8, width: 10 }} />
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          {parentName && (
+                            <div className="text-[10px] text-[var(--text-tertiary)] mb-0.5 truncate pl-1" title={parentName}>
+                              ↳ {parentName}
+                            </div>
+                          )}
+                          <KanbanCard
+                            task={task}
+                            isDragging={dragging?.taskId === task.id}
+                            isOver={overCard === task.id && dragging?.taskId !== task.id}
+                            onDragStart={() => handleDragStart(task.id, col.key)}
+                            onDragEnd={handleDragEnd}
+                            onDragEnter={() => setOverCard(task.id)}
+                            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, taskId: task.id }); }}
+                            onUpdateTask={onUpdateTask}
+                            onOpenDetail={() => setDetailTaskId(task.id)}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                   
                   {isActiveDropTarget && (
                     <div

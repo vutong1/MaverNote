@@ -94,14 +94,26 @@ export default function NotificationBridge() {
     const scheduleReconnect = () => {
       if (cancelled) return;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      const delay = Math.min(60000, 800 * 2 ** Math.min(attempt++, 6));
+      // Max backoff 15s (was 60s) — CDN/proxy may cut SSE connections frequently
+      const delay = Math.min(15000, 800 * 2 ** Math.min(attempt++, 4));
       reconnectTimer = setTimeout(connect, delay);
     };
 
     connect();
 
+    // When auth refreshes, reconnect SSE immediately with fresh cookie
+    const onAuthRefreshed = () => {
+      attempt = 0;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      es?.close();
+      es = null;
+      setTimeout(connect, 500); // small delay to let cookie settle
+    };
+    window.addEventListener('mavernote:auth-refreshed', onAuthRefreshed);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('mavernote:auth-refreshed', onAuthRefreshed);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.removeEventListener('message', onMessage);
       es?.removeEventListener('open', onOpen);

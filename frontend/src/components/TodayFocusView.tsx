@@ -304,8 +304,37 @@ function Section({
   const [open, setOpen] = useState(defaultOpen);
   const [showAll, setShowAll] = useState(false);
 
-  const visible = showAll ? tasks : tasks.slice(0, PREVIEW_COUNT);
-  const hiddenCount = tasks.length - visible.length;
+  // Build hierarchy within bucket
+  const { orderedTasks, lastChildSet: bucketLastSet } = useMemo(() => {
+    const taskSet = new Set(tasks.map(t => t.id));
+    const cMap = new Map<string, Task[]>();
+    const topLevel: Task[] = [];
+    for (const t of tasks) {
+      if (t.parent_task_id && taskSet.has(t.parent_task_id)) {
+        const siblings = cMap.get(t.parent_task_id) || [];
+        siblings.push(t);
+        cMap.set(t.parent_task_id, siblings);
+      } else {
+        topLevel.push(t);
+      }
+    }
+    const ordered: { task: Task; depth: number; isLast: boolean; chain: string[] }[] = [];
+    const lSet = new Set<string>();
+    const walk = (list: Task[], depth: number, chain: string[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (i === list.length - 1) lSet.add(t.id);
+        ordered.push({ task: t, depth, isLast: i === list.length - 1, chain });
+        const kids = cMap.get(t.id);
+        if (kids) walk(kids, depth + 1, [...chain, t.id]);
+      }
+    };
+    walk(topLevel, 0, []);
+    return { orderedTasks: ordered, lastChildSet: lSet };
+  }, [tasks]);
+
+  const visible = showAll ? orderedTasks : orderedTasks.slice(0, PREVIEW_COUNT);
+  const hiddenCount = orderedTasks.length - visible.length;
 
   return (
     <div className="mb-6">
@@ -349,21 +378,41 @@ function Section({
             </p>
           ) : (
             <>
-              {visible.map(t => (
-                <TaskRow
-                  key={t.id}
-                  task={t}
-                  isOverdue={isOverdue}
-                  onOpen={() => onOpenDetail?.(t.id)}
-                  onOpenReminder={onOpenReminder}
-                  onQuickComplete={() =>
-                    void onUpdateTask(t.id, {
-                      status: t.status === 'Completed' ? 'Todo' : 'Completed',
-                    })
+              {visible.map(({ task: t, depth, isLast, chain }) => {
+                const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
+                for (let gi = 0; gi < depth; gi++) {
+                  if (gi === depth - 1) {
+                    guides.push(isLast ? 'last' : 'branch');
+                  } else {
+                    guides.push(bucketLastSet.has(chain[gi + 1]) ? 'none' : 'line');
                   }
-                  onCreateTask={onCreateTask}
-                />
-              ))}
+                }
+                return (
+                  <div key={t.id} className="flex items-stretch">
+                    {guides.map((g, i) => (
+                      <div key={i} className="tree-guide shrink-0 relative" style={{ width: 20, minHeight: 36 }}>
+                        {g === 'line' && <div className="tree-vline" style={{ left: 9 }} />}
+                        {g === 'branch' && <><div className="tree-vline" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
+                        {g === 'last' && <><div className="tree-vline-half" style={{ left: 9 }} /><div className="tree-hline" style={{ left: 9, width: 11 }} /></>}
+                      </div>
+                    ))}
+                    <div className="flex-1 min-w-0">
+                      <TaskRow
+                        task={t}
+                        isOverdue={isOverdue}
+                        onOpen={() => onOpenDetail?.(t.id)}
+                        onOpenReminder={onOpenReminder}
+                        onQuickComplete={() =>
+                          void onUpdateTask(t.id, {
+                            status: t.status === 'Completed' ? 'Todo' : 'Completed',
+                          })
+                        }
+                        onCreateTask={onCreateTask}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
 
               {hiddenCount > 0 && (
                 <button
