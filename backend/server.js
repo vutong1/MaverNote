@@ -30,7 +30,6 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, payloa
     cache.delPattern(`categories:${workspaceId}:*`);
   } else if (entityType === 'task') {
     cache.del(`stats:${workspaceId}`);
-    cache.del(`dashboard:${workspaceId}`);
   } else if (entityType === 'tag') {
     cache.del(`tags:${workspaceId}`);
   } else if (entityType === 'sprint') {
