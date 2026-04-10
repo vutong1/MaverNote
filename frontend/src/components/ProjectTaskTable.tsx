@@ -1513,9 +1513,11 @@ export default function ProjectTaskTable({
   }, []);
 
   // Build parent→children map and produce a display-ordered flat list
-  const { displayTasks, childrenMap, depthMap } = (() => {
+  const { displayTasks, childrenMap, depthMap, lastChildSet, parentChainMap } = (() => {
     const cMap = new Map<string, Task[]>();
     const dMap = new Map<string, number>();
+    const lastSet = new Set<string>();
+    const chainMap = new Map<string, string[]>();
     const topLevel: Task[] = [];
     for (const t of tasks) {
       if (t.parent_task_id) {
@@ -1527,18 +1529,21 @@ export default function ProjectTaskTable({
       }
     }
     const ordered: Task[] = [];
-    const walk = (list: Task[], depth: number) => {
-      for (const t of list) {
+    const walk = (list: Task[], depth: number, chain: string[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
         dMap.set(t.id, depth);
+        chainMap.set(t.id, chain);
+        if (i === list.length - 1) lastSet.add(t.id);
         ordered.push(t);
         if (!collapsedParents.has(t.id)) {
           const kids = cMap.get(t.id);
-          if (kids) walk(kids, depth + 1);
+          if (kids) walk(kids, depth + 1, [...chain, t.id]);
         }
       }
     };
-    walk(topLevel, 0);
-    return { displayTasks: ordered, childrenMap: cMap, depthMap: dMap };
+    walk(topLevel, 0, []);
+    return { displayTasks: ordered, childrenMap: cMap, depthMap: dMap, lastChildSet: lastSet, parentChainMap: chainMap };
   })();
 
   const [anchorElForReminder, setAnchorElForReminder] = useState<HTMLElement | null>(null);
@@ -1754,29 +1759,48 @@ export default function ProjectTaskTable({
         const depth = depthMap.get(task.id) ?? 0;
         const hasChildren = childrenMap.has(task.id);
         const isCollapsed = collapsedParents.has(task.id);
+        const chain = parentChainMap.get(task.id) ?? [];
+        // Build tree guide types for each depth level
+        const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
+        for (let i = 0; i < depth; i++) {
+          if (i === depth - 1) {
+            guides.push(lastChildSet.has(task.id) ? 'last' : 'branch');
+          } else {
+            guides.push(lastChildSet.has(chain[i + 1]) ? 'none' : 'line');
+          }
+        }
         return (
-          <div className="flex items-center" style={{ paddingLeft: depth * 24 }}>
-            {hasChildren ? (
-              <button
-                type="button"
-                className="shrink-0 w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)] mr-0.5 transition-transform"
-                onClick={() => toggleCollapse(task.id)}
-                aria-label={isCollapsed ? 'Expand subtasks' : 'Collapse subtasks'}
-              >
-                <ChevronRight
-                  size={14}
-                  className={`transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`}
+          <div className="flex items-stretch">
+            {guides.map((g, i) => (
+              <div key={i} className="tree-guide shrink-0" style={{ width: 24 }}>
+                {g === 'line' && <div className="tree-vline" />}
+                {g === 'branch' && <><div className="tree-vline" /><div className="tree-hline" /></>}
+                {g === 'last' && <><div className="tree-vline-half" /><div className="tree-hline" /></>}
+              </div>
+            ))}
+            <div className="flex items-center flex-1 min-w-0">
+              {hasChildren ? (
+                <button
+                  type="button"
+                  className="shrink-0 w-5 h-5 flex items-center justify-center rounded hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)] mr-0.5 transition-transform"
+                  onClick={() => toggleCollapse(task.id)}
+                  aria-label={isCollapsed ? 'Expand subtasks' : 'Collapse subtasks'}
+                >
+                  <ChevronRight
+                    size={14}
+                    className={`transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`}
+                  />
+                </button>
+              ) : depth > 0 ? (
+                <span className="shrink-0 w-5 mr-0.5" />
+              ) : null}
+              <div className="flex-1 min-w-0">
+                <EditableCell
+                  value={task.title}
+                  onSave={(val) => onUpdateTask(task.id, { title: val })}
+                  onContextMenu={(e) => handleContextMenu(e, task)}
                 />
-              </button>
-            ) : depth > 0 ? (
-              <span className="shrink-0 w-5 mr-0.5" />
-            ) : null}
-            <div className="flex-1 min-w-0">
-              <EditableCell
-                value={task.title}
-                onSave={(val) => onUpdateTask(task.id, { title: val })}
-                onContextMenu={(e) => handleContextMenu(e, task)}
-              />
+              </div>
             </div>
           </div>
         );

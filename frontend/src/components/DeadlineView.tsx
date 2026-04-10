@@ -16,13 +16,39 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
   const now = midnight(new Date());
 
   const sortedTasks = useMemo(() => {
-    return [...tasks].sort((a, b) => {
+    const base = [...tasks].sort((a, b) => {
       if (a.status === 'Completed' && b.status !== 'Completed') return 1;
       if (a.status !== 'Completed' && b.status === 'Completed') return -1;
       const da = parseTaskDate(a.estimate_deadline || a.end_date) || new Date(9999, 11, 31);
       const db = parseTaskDate(b.estimate_deadline || b.end_date) || new Date(9999, 11, 31);
       return da.getTime() - db.getTime();
     });
+    // Build hierarchy
+    const taskSet = new Set(base.map(t => t.id));
+    const cMap = new Map<string, Task[]>();
+    const topLevel: Task[] = [];
+    for (const t of base) {
+      if (t.parent_task_id && taskSet.has(t.parent_task_id)) {
+        const siblings = cMap.get(t.parent_task_id) || [];
+        siblings.push(t);
+        cMap.set(t.parent_task_id, siblings);
+      } else {
+        topLevel.push(t);
+      }
+    }
+    const ordered: { task: Task; depth: number; isLast: boolean; chain: string[] }[] = [];
+    const lastSet = new Set<string>();
+    const walk = (list: Task[], depth: number, chain: string[]) => {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (i === list.length - 1) lastSet.add(t.id);
+        ordered.push({ task: t, depth, isLast: i === list.length - 1, chain });
+        const kids = cMap.get(t.id);
+        if (kids) walk(kids, depth + 1, [...chain, t.id]);
+      }
+    };
+    walk(topLevel, 0, []);
+    return { items: ordered, lastChildSet: lastSet };
   }, [tasks]);
 
   const detailTask = detailTaskId ? tasks.find(t => t.id === detailTaskId) : null;
@@ -41,7 +67,7 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
         </header>
 
         <div className="space-y-3">
-          {sortedTasks.map(task => {
+          {sortedTasks.items.map(({ task, depth, isLast, chain }) => {
             const deadline = parseTaskDate(task.estimate_deadline || task.end_date);
             if (!deadline) return null;
 
@@ -50,8 +76,26 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
             const isUrgent = diffDays <= 7 && !isCompleted;
             const isOverdue = diffDays < 0 && !isCompleted;
 
+            // Build tree guides
+            const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
+            for (let i = 0; i < depth; i++) {
+              if (i === depth - 1) {
+                guides.push(isLast ? 'last' : 'branch');
+              } else {
+                guides.push(sortedTasks.lastChildSet.has(chain[i + 1]) ? 'none' : 'line');
+              }
+            }
+
             return (
-              <div key={task.id} className="group flex items-center gap-4">
+              <div key={task.id} className="flex items-stretch">
+                {guides.map((g, i) => (
+                  <div key={i} className="tree-guide shrink-0 relative" style={{ width: 22, minHeight: 48 }}>
+                    {g === 'line' && <div className="tree-vline" style={{ left: 10 }} />}
+                    {g === 'branch' && <><div className="tree-vline" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                    {g === 'last' && <><div className="tree-vline-half" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                  </div>
+                ))}
+                <div className="flex-1 min-w-0 group flex items-center gap-4">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -104,6 +148,7 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                   </span>
                 </div>
               </div>
+            </div>
             </div>
             );
           })}

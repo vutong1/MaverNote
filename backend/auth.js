@@ -184,7 +184,7 @@ router.get('/ws-ticket', requireAuth, (req, res) => {
   const ticket = jwt.sign(
     { sub: req.user.id, email: req.user.email, role: req.user.role },
     JWT_SECRET,
-    { expiresIn: '60s' },
+    { expiresIn: '5m' },
   );
   res.json({ ticket });
 });

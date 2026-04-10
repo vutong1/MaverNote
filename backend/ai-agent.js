@@ -1413,6 +1413,15 @@ async function openaiChat(messages, tools, { model: modelOpt, temperature: tempO
 }
 
 async function runAiChat(history, context) {
+  // Hard timeout to prevent runaway tool loops (max_rounds=14 × ~12s each ≈ 168s)
+  const HARD_TIMEOUT = 180_000; // 3 minutes
+  return Promise.race([
+    _runAiChatInner(history, context),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('AI chat timed out after 3 minutes')), HARD_TIMEOUT)),
+  ]);
+}
+
+async function _runAiChatInner(history, context) {
   const cfg = await getAiConfig();
   const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
@@ -1512,6 +1521,15 @@ async function parseOpenAiStream(streamResponse, onToken) {
 }
 
 async function runAiChatStream(history, context, onToken) {
+  // Hard timeout for streaming variant (max_rounds_stream=8 × ~30s each ≈ 240s)
+  const HARD_TIMEOUT = 300_000; // 5 minutes
+  return Promise.race([
+    _runAiChatStreamInner(history, context, onToken),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('AI streaming chat timed out after 5 minutes')), HARD_TIMEOUT)),
+  ]);
+}
+
+async function _runAiChatStreamInner(history, context, onToken) {
   const cfg = await getAiConfig();
   const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');

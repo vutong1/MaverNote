@@ -178,6 +178,42 @@ body {
   transition: background-color 0.15s ease;
 }
 
+/* ── Task hierarchy tree lines ── */
+.tree-guide {
+  position: relative;
+  min-height: 100%;
+}
+.tree-vline {
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-color);
+  opacity: 0.38;
+  pointer-events: none;
+}
+.tree-vline-half {
+  position: absolute;
+  left: 11px;
+  top: 0;
+  height: 50%;
+  width: 1px;
+  background: var(--border-color);
+  opacity: 0.38;
+  pointer-events: none;
+}
+.tree-hline {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 12px;
+  height: 1px;
+  background: var(--border-color);
+  opacity: 0.38;
+  pointer-events: none;
+}
+
 .editable-cell {
   cursor: text;
   min-height: 34px;

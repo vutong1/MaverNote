@@ -44,6 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(u);
       cancelRefreshTimer.current();
       cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
+      // Notify WS/SSE to reconnect with the fresh cookie
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('mavernote:auth-refreshed'));
+      }
     } catch {
       // Silent refresh failed — don't log out; the next protected API call will
       // get a 401 and trigger the standard redirect in fetchJSON.
