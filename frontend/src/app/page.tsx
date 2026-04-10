@@ -879,14 +879,16 @@ function HomeInner() {
             )}
 
             {viewMode === 'kanban' && (
-              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onAddTask={handleQuickCapture} />
+              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} />
             )}
 
             {viewMode === 'matrix' && (
               <EisenhowerMatrix
                 tasks={filteredTasks}
                 onUpdateTask={handleUpdateTask}
+                onDeleteTask={handleDeleteTask}
                 onAddTask={handleQuickCapture}
+                onAddSubtask={handleAddSubtask}
               />
             )}
 

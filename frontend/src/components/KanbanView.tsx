@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Clock, Plus, ExternalLink, Trash2, Edit2 } from 'lucide-react';
+import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
 import { Task } from '@/types';
 import TaskDetailModal from '@/components/TaskDetailModal';
 
@@ -9,6 +9,8 @@ interface KanbanViewProps {
   tasks: Task[];
   onUpdateTask: (id: string, data: Partial<Task>) => void;
   onAddTask?: (task: Partial<Task>) => void;
+  onDeleteTask?: (id: string) => void;
+  onAddSubtask?: (parentTaskId: string) => void;
 }
 
 interface Column {
@@ -31,7 +33,15 @@ const PRIORITY_STYLES: Record<string, { bg: string; text: string; border: string
 };
 
 // ─── Context Menu ────────────────────────────────────────────────────────────
-function ContextMenu({ x, y, onOpen, onClose }: { x: number; y: number; onOpen: () => void; onClose: () => void }) {
+function ContextMenu({ x, y, onCopy, onOpen, onAddSubtask, onDelete, onClose }: {
+  x: number;
+  y: number;
+  onCopy: () => void;
+  onOpen: () => void;
+  onAddSubtask?: () => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
@@ -40,7 +50,14 @@ function ContextMenu({ x, y, onOpen, onClose }: { x: number; y: number; onOpen: 
   }, [onClose]);
 
   const mx = Math.min(x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 180);
-  const my = Math.min(y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 100);
+  const my = Math.min(y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 160);
+
+  const items = [
+    { label: 'Copy', icon: <Copy size={13} />, action: onCopy, cls: '' },
+    { label: 'Open', icon: <ExternalLink size={13} />, action: onOpen, cls: '' },
+    ...(onAddSubtask ? [{ label: 'Add Subtask', icon: <Plus size={13} />, action: onAddSubtask, cls: '' }] : []),
+    ...(onDelete ? [{ label: 'Delete', icon: <Trash2 size={13} />, action: onDelete, cls: 'text-[var(--danger)] hover:!bg-[var(--danger-light)]' }] : []),
+  ];
 
   return (
     <div
@@ -48,14 +65,17 @@ function ContextMenu({ x, y, onOpen, onClose }: { x: number; y: number; onOpen: 
       className="fixed z-[200] rounded-xl border border-[var(--border-color)] bg-[var(--background)] shadow-2xl py-1 min-w-[170px] context-menu-appear"
       style={{ left: mx, top: my }}
     >
-      <button
-        type="button"
-        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-primary)] transition-colors"
-        onClick={() => { onOpen(); onClose(); }}
-      >
-        <ExternalLink size={13} />
-        Mở chi tiết task
-      </button>
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-primary)] transition-colors ${item.cls}`}
+          onClick={() => { item.action(); onClose(); }}
+        >
+          {item.icon}
+          {item.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -225,7 +245,7 @@ function KanbanCard({
 }
 
 // ─── KanbanView ───────────────────────────────────────────────────────────────
-export default function KanbanView({ tasks, onUpdateTask, onAddTask }: KanbanViewProps) {
+export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTask, onAddSubtask }: KanbanViewProps) {
   const [columns, setColumns] = useState<Column[]>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('mavernote_kanban_columns');
@@ -404,7 +424,13 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask }: KanbanVie
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
+          onCopy={() => {
+            const task = tasks.find((t) => t.id === contextMenu.taskId);
+            if (task) navigator.clipboard.writeText(task.title);
+          }}
           onOpen={() => setDetailTaskId(contextMenu.taskId)}
+          onAddSubtask={onAddSubtask ? () => onAddSubtask(contextMenu.taskId) : undefined}
+          onDelete={onDeleteTask ? () => onDeleteTask(contextMenu.taskId) : undefined}
           onClose={() => setContextMenu(null)}
         />
       )}
