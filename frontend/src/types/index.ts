@@ -368,11 +368,15 @@ export interface ServerDashboardMetrics {
   }>;
   treemapData: Array<{ name: string; size: number }>;
   dueBuckets: Array<{ label: string; count: number }>;
+  dueBucketsNote: string;
+  onTimeProxyPct: number | null;
+  avgDelayDaysCompleted: number | null;
   priorityByStatus: Array<{ priority: string; status: string; count: number }>;
   projectByStatusHeatmap: Array<{ project: string; status: string; count: number }>;
   priorityByStatusHeatmap: Array<{ priority: string; status: string; count: number }>;
   topIssues: Array<{ id: string; title: string; detail: string; severity: string }>;
   weeklyActivity: Array<{ weekStart: string; weekLabel: string; created: number; completed: number }>;
+  burndownHeuristic: Array<{ label: string; remainingOpen: number }>;
   forecast: {
     openTasks: number;
     avgCompletedPerWeek: number;

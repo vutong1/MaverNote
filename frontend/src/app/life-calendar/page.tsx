@@ -144,7 +144,7 @@ export default function LifeCalendarPage() {
   useEffect(() => {
     if (!currentWorkspace?.id) return;
     setLoading(true);
-    api.tasks.list(currentWorkspace.id)
+    api.tasks.list(currentWorkspace.id, { limit: '500', page: '1' })
       .then(t => setTasks(t))
       .catch(() => {})
       .finally(() => setLoading(false));

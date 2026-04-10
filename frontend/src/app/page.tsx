@@ -198,6 +198,7 @@ function HomeInner() {
       if (searchQuery) extraParams.search = searchQuery;
 
       if (isAllTasks) {
+        extraParams.limit = '500';
         const allTasks = await api.tasks.list(workspaceId, extraParams);
         if (epoch !== loadEpoch.current) return;
         setTasks(allTasks);
