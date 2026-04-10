@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Task, ColumnConfig, ColumnDataType, DropdownOption, Reminder, AssignableUser } from '@/types';
 import ReminderEditor from '@/components/ReminderEditor';
 import type { LucideIcon } from 'lucide-react';
+import { api } from '@/lib/api';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -58,6 +59,7 @@ interface ProjectTaskTableProps {
   /** fill: flex-1 scroll (default). content: natural height, horizontal scroll only — for stacked grouped project views. */
   scrollMode?: 'fill' | 'content';
   onAddSubtask?: (parentTaskId: string) => void;
+  onReorderTasks?: (orderedIds: string[]) => void;
 }
 
 type ColContextMenuState = {
@@ -1452,6 +1454,7 @@ export default function ProjectTaskTable({
   assignableUsers = [],
   scrollMode = 'fill',
   onAddSubtask,
+  onReorderTasks,
 }: ProjectTaskTableProps) {
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>([]);
 
@@ -1511,6 +1514,11 @@ export default function ProjectTaskTable({
       return next;
     });
   }, []);
+
+  // ── Row drag-and-drop ──
+  const [dragRowId, setDragRowId] = useState<string | null>(null);
+  const [dragOverRowId, setDragOverRowId] = useState<string | null>(null);
+  const [dropAboveRow, setDropAboveRow] = useState(true);
 
   // Build parent→children map and produce a display-ordered flat list
   const { displayTasks, childrenMap, depthMap, lastChildSet, parentChainMap } = (() => {
