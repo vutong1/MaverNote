@@ -135,6 +135,8 @@ function monthProjectSortKey(t: {
 }
 
 type DashboardTask = {
+  id?: string;
+  parent_task_id?: string | null;
   title: string;
   status: string;
   priority: string;
@@ -148,6 +150,8 @@ type GroupedDashRow = DashboardTask & {
   monthRowSpan: number;
   monthPrimary: string;
   monthSecondary: string;
+  depth: number;
+  guides: ('line' | 'branch' | 'last' | 'none')[];
 };
 
 function buildGroupedDashboardRows(tasks: DashboardTask[]): GroupedDashRow[] {
@@ -171,14 +175,50 @@ function buildGroupedDashboardRows(tasks: DashboardTask[]): GroupedDashRow[] {
     const { bucket, monthLabel, project } = meta[i];
     let j = i;
     while (j < meta.length && meta[j].bucket === bucket) j++;
-    const span = j - i;
-    for (let k = i; k < j; k++) {
-      const task = meta[k].task;
+    // Hierarchical sort within bucket
+    const bucketTasks = meta.slice(i, j).map(m => m.task);
+    const taskSet = new Set(bucketTasks.filter(t => t.id).map(t => t.id!));
+    const cMap = new Map<string, DashboardTask[]>();
+    const topLevel: DashboardTask[] = [];
+    for (const t of bucketTasks) {
+      if (t.parent_task_id && taskSet.has(t.parent_task_id)) {
+        const siblings = cMap.get(t.parent_task_id) || [];
+        siblings.push(t);
+        cMap.set(t.parent_task_id, siblings);
+      } else {
+        topLevel.push(t);
+      }
+    }
+    const ordered: { task: DashboardTask; depth: number; isLast: boolean; chain: string[] }[] = [];
+    const lastSet = new Set<string>();
+    const walk = (list: DashboardTask[], depth: number, chain: string[]) => {
+      for (let idx = 0; idx < list.length; idx++) {
+        const t = list[idx];
+        if (idx === list.length - 1 && t.id) lastSet.add(t.id);
+        ordered.push({ task: t, depth, isLast: idx === list.length - 1, chain });
+        const kids = t.id ? cMap.get(t.id) : undefined;
+        if (kids) walk(kids, depth + 1, [...chain, t.id!]);
+      }
+    };
+    walk(topLevel, 0, []);
+    const span = ordered.length;
+    for (let k = 0; k < ordered.length; k++) {
+      const { task, depth, isLast, chain } = ordered[k];
+      const guides: ('line' | 'branch' | 'last' | 'none')[] = [];
+      for (let g = 0; g < depth; g++) {
+        if (g === depth - 1) {
+          guides.push(isLast ? 'last' : 'branch');
+        } else {
+          guides.push(lastSet.has(chain[g + 1]) ? 'none' : 'line');
+        }
+      }
       out.push({
         ...task,
-        monthRowSpan: k === i ? span : 0,
+        monthRowSpan: k === 0 ? span : 0,
         monthPrimary: monthLabel,
         monthSecondary: project,
+        depth,
+        guides,
       });
     }
     i = j;
@@ -264,8 +304,17 @@ function ViewDashboard({ categoryName, tasks, metrics }: { categoryName: string;
                       </div>
                     </td>
                   ) : null}
-                  <td className="px-5 py-2.5 font-medium max-w-[280px] truncate" style={{ color: 'var(--text-primary)' }} title={t.title}>
-                    {t.title}
+                  <td className="px-5 py-2.5 font-medium max-w-[280px]" style={{ color: 'var(--text-primary)' }} title={t.title}>
+                    <div className="flex items-center">
+                      {t.guides.map((g, gi) => (
+                        <div key={gi} className="tree-guide shrink-0 relative" style={{ width: 22, minHeight: 28 }}>
+                          {g === 'line' && <div className="tree-vline" style={{ left: 10 }} />}
+                          {g === 'branch' && <><div className="tree-vline" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                          {g === 'last' && <><div className="tree-vline-half" style={{ left: 10 }} /><div className="tree-hline" style={{ left: 10, width: 12 }} /></>}
+                        </div>
+                      ))}
+                      <span className="truncate">{t.title}</span>
+                    </div>
                   </td>
                   <td className="px-5 py-2.5"><span className="flex items-center gap-1.5"><StatusDot status={t.status} /> {t.status}</span></td>
                   <td className="px-5 py-2.5"><PriorityBadge priority={t.priority} /></td>
