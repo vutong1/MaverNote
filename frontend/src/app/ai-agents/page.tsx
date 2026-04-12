@@ -308,7 +308,7 @@ function AiAgentsInner() {
       >
         <div className="flex items-center gap-3 px-6 py-3">
           <Link
-            href={getWorkspaceUrl(currentWorkspace, user)}
+            href={getWorkspaceUrl(currentWorkspace)}
             className="p-1.5 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors shrink-0"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="Back"

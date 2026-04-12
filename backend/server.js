@@ -429,8 +429,10 @@ app.get('/api/workspaces', requireAuth, async (req, res) => {
   try {
     const rows = await db.queryAll(`
       SELECT w.*, wm.role, wm.joined_at,
+             u.slug AS owner_slug,
              (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) as member_count
       FROM workspaces w
+      INNER JOIN users u ON u.id = w.created_by
       INNER JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = $1
       ORDER BY w.created_at ASC
     `, [req.user.id]);
@@ -458,7 +460,11 @@ app.post('/api/workspaces', requireAuth, writeLimiter, async (req, res) => {
         [id, req.user.id]
       );
     });
-    const ws = await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [id]);
+    const ws = await db.queryOne(
+      `SELECT w.*, u.slug AS owner_slug FROM workspaces w
+       INNER JOIN users u ON u.id = w.created_by WHERE w.id = $1`,
+      [id]
+    );
     res.json({ ...ws, role: 'owner', member_count: 1 });
   } catch (err) {
     console.error('POST /api/workspaces error:', err);
@@ -498,7 +504,7 @@ app.get('/api/workspaces/by-slug/:username/:wsSlug', requireAuth, async (req, re
   try {
     const { username, wsSlug } = req.params;
     const ws = await db.queryOne(
-      `SELECT w.*, wm.role,
+      `SELECT w.*, u.slug AS owner_slug, wm.role,
               (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) as member_count
        FROM workspaces w
        INNER JOIN users u ON u.id = w.created_by AND u.slug = $1
@@ -517,7 +523,11 @@ app.get('/api/workspaces/by-slug/:username/:wsSlug', requireAuth, async (req, re
 app.get('/api/workspaces/:id', requireAuth, async (req, res) => {
   try {
     await assertWorkspaceAccess(req.user.id, req.params.id);
-    const ws = await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [req.params.id]);
+    const ws = await db.queryOne(
+      `SELECT w.*, u.slug AS owner_slug FROM workspaces w
+       INNER JOIN users u ON u.id = w.created_by WHERE w.id = $1`,
+      [req.params.id]
+    );
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
     res.json(ws);
   } catch (err) {
@@ -533,6 +543,9 @@ app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
     if (role !== 'owner' && role !== 'admin') {
       return res.status(403).json({ error: 'Only owner or admin can update workspace settings' });
     }
+    const wsMeta = await db.queryOne('SELECT created_by FROM workspaces WHERE id = $1', [req.params.id]);
+    if (!wsMeta) return res.status(404).json({ error: 'Workspace not found' });
+    const ownerId = wsMeta.created_by;
     const { name, description, color, icon } = req.body || {};
     const updates = [];
     const params = [];
@@ -542,8 +555,8 @@ app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
       if (!String(name).trim()) return res.status(400).json({ error: 'Name cannot be empty' });
       fieldUpdates.push('name');
       updates.push(`name = $${paramIdx++}`); params.push(String(name).trim());
-      // Regenerate slug on rename
-      const newSlug = await findUniqueWorkspaceSlug(generateSlug(String(name).trim()), req.user.id, req.params.id);
+      // Regenerate slug on rename (uniqueness is per workspace owner, not necessarily the editor)
+      const newSlug = await findUniqueWorkspaceSlug(generateSlug(String(name).trim()), ownerId, req.params.id);
       fieldUpdates.push('slug');
       updates.push(`slug = $${paramIdx++}`); params.push(newSlug);
     }
@@ -555,7 +568,12 @@ app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
     updates.push('updated_at = NOW()');
     params.push(req.params.id);
     await db.execute(`UPDATE workspaces SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
-    res.json(await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [req.params.id]));
+    const updated = await db.queryOne(
+      `SELECT w.*, u.slug AS owner_slug FROM workspaces w
+       INNER JOIN users u ON u.id = w.created_by WHERE w.id = $1`,
+      [req.params.id]
+    );
+    res.json(updated);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('PUT /api/workspaces/:id error:', err);

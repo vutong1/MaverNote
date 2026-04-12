@@ -227,7 +227,7 @@ function DashboardInner() {
         >
           Retry
         </button>
-        <Link href={getWorkspaceUrl(currentWorkspace, user)} className="text-sm font-medium text-[var(--primary)]">
+        <Link href={getWorkspaceUrl(currentWorkspace)} className="text-sm font-medium text-[var(--primary)]">
           Back to tasks
         </Link>
       </div>
@@ -256,7 +256,7 @@ function DashboardInner() {
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1280px] mx-auto w-full">
           <div className="flex items-center gap-3 min-w-0">
             <Link
-              href={getWorkspaceUrl(currentWorkspace, user)}
+              href={getWorkspaceUrl(currentWorkspace)}
               className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors shrink-0"
               style={{ color: 'var(--text-secondary)' }}
               aria-label="Back to tasks"
@@ -357,7 +357,7 @@ function DashboardInner() {
                       <div className="text-[13px] text-mav-secondary mt-0.5">{i.detail}</div>
                     </div>
                   </div>
-                  <Link href={getWorkspaceUrl(currentWorkspace, user)} className="text-[13px] font-medium text-[var(--primary)] shrink-0 whitespace-nowrap hover:underline">
+                  <Link href={getWorkspaceUrl(currentWorkspace)} className="text-[13px] font-medium text-[var(--primary)] shrink-0 whitespace-nowrap hover:underline">
                     Tasks
                   </Link>
                 </li>

@@ -264,7 +264,7 @@ function SettingsInner() {
       {/* Settings Sidebar */}
       <div className="w-64 border-r border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col">
         <div className="p-4 border-b border-[var(--border-color)] space-y-2">
-          <Link href={getWorkspaceUrl(currentWorkspace, user)} className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] transition-colors text-sm font-medium">
+          <Link href={getWorkspaceUrl(currentWorkspace)} className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] transition-colors text-sm font-medium">
             <ArrowLeft size={16} />
             Back to tasks
           </Link>

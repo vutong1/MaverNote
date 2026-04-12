@@ -196,6 +196,8 @@ export interface Workspace {
   id: string;
   name: string;
   slug: string;
+  /** URL segment: workspace creator's user slug (matches /workspace/[owner_slug]/[slug]) */
+  owner_slug: string;
   description: string;
   color: string;
   icon: string;

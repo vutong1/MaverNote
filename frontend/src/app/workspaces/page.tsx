@@ -68,7 +68,7 @@ export default function WorkspacesPage() {
       const ws = await api.workspaces.create({ name: newName.trim(), description: newDesc.trim(), color: newColor });
       await refreshWorkspaces();
       switchWorkspace(ws);
-      router.push(getWorkspaceUrl(ws, user));
+      router.push(getWorkspaceUrl(ws));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to create workspace');
     } finally {
@@ -78,7 +78,7 @@ export default function WorkspacesPage() {
 
   async function handleSelect(ws: Workspace) {
     switchWorkspace(ws);
-    router.push(getWorkspaceUrl(ws, user));
+    router.push(getWorkspaceUrl(ws));
   }
 
   async function handleSaveEdit() {

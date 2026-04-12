@@ -327,7 +327,7 @@ function SprintsInner() {
       >
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-4 border-b border-[var(--border-color)]">
-          <Link href={getWorkspaceUrl(currentWorkspace, user)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+          <Link href={getWorkspaceUrl(currentWorkspace)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
             <ArrowLeft size={16} />
           </Link>
           <div className="flex items-center gap-2 flex-1 min-w-0">

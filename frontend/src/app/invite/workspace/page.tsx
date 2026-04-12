@@ -54,7 +54,7 @@ function InviteWorkspaceInner() {
       await refreshWorkspaces();
       const ws = await api.workspaces.get(workspace_id);
       switchWorkspace(ws);
-      router.replace(getWorkspaceUrl(ws, user));
+      router.replace(getWorkspaceUrl(ws));
     } catch (e) {
       setAcceptError(e instanceof Error ? e.message : 'Could not accept invite.');
     } finally {

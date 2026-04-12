@@ -120,10 +120,10 @@ export function useWorkspace() {
 }
 
 /**
- * Build the URL for a workspace page given the owner's slug and the workspace slug.
+ * Build the URL for a workspace page using the workspace owner's slug and workspace slug.
  * Falls back to /workspaces if slug data is not yet available.
  */
-export function getWorkspaceUrl(workspace: Workspace | null, user: import('@/types').User | null): string {
-  if (!workspace?.slug || !user?.slug) return '/workspaces';
-  return `/workspace/${user.slug}/${workspace.slug}`;
+export function getWorkspaceUrl(workspace: Workspace | null): string {
+  if (!workspace?.slug || !workspace.owner_slug) return '/workspaces';
+  return `/workspace/${workspace.owner_slug}/${workspace.slug}`;
 }

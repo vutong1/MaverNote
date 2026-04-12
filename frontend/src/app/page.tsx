@@ -4,8 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
-import { getWorkspaceUrl } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban } from 'lucide-react';
 
 export default function LandingPage() {
@@ -17,7 +16,7 @@ export default function LandingPage() {
   useEffect(() => {
     if (authLoading || wsLoading) return;
     if (user && currentWorkspace) {
-      router.replace(getWorkspaceUrl(currentWorkspace, user));
+      router.replace(getWorkspaceUrl(currentWorkspace));
     }
   }, [authLoading, wsLoading, user, currentWorkspace, router]);
 
