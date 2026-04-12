@@ -1,4 +1,4 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -33,19 +33,19 @@ function runBackup() {
       const backupPath = path.join(BACKUP_DIR, `taskmanager_backup_${timestamp}${ext}`);
       const tmpPath = backupPath + '.tmp';
 
-      const dbUrl = process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim();
-      if (!dbUrl) {
-        console.error('[Backup] DATABASE_URL is not set — skipping backup (set DATABASE_URL in production)');
-        return reject(new Error('DATABASE_URL is required for backups'));
-      }
+      const dbUrl = (process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim()) || 'postgresql://mavernote:mavernote@localhost:5432/mavernote';
       const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
 
       execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {
         if (err) {
-          console.error('[Backup] pg_dump failed:', (stderr && stderr.toString()) || err.message);
+          let errMsg = (stderr && stderr.toString()) || err.message;
+          if (err.code === 'ENOENT') {
+            errMsg = 'pg_dump is not installed or not in PATH. Backups are not supported in this environment.';
+          }
+          console.error('[Backup] pg_dump failed:', errMsg);
           // Clean up incomplete tmp file if it exists
           try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
-          return reject(err);
+          return reject(new Error(errMsg));
         }
         try {
           const dumpBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
@@ -76,7 +76,7 @@ function runBackup() {
 function cleanupOldBackups() {
   try {
     const files = fs.readdirSync(BACKUP_DIR)
-      .filter(f => f.startsWith('taskmanager_backup_') && (f.endsWith('.sql') || f.endsWith('.sql.enc')))
+      .filter(f => f.startsWith('taskmanager_backup_') && /\.(sql|sql\.enc|db|db\.enc)$/.test(f))
       .sort((a, b) => b.localeCompare(a));
     if (files.length > MAX_BACKUPS) {
       files.slice(MAX_BACKUPS).forEach(file => {

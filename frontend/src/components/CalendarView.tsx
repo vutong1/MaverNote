@@ -145,9 +145,9 @@ function buildSpans(
   for (const task of tasks) {
     const s = effectiveStart(task);
     const e = effectiveEnd(task);
-    if (!e) continue; // no anchor date → skip
-    const rawStart = s ?? e; // if no start, treat start == end (single day)
-    const rawEnd = e;
+    if (!s && !e) continue; // no anchor date → skip
+    const rawStart = s ?? e!;
+    const rawEnd = e ?? s!;
     if (rawEnd < rawStart) continue;
 
     // Clip to this period
