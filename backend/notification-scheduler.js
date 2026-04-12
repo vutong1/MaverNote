@@ -198,9 +198,11 @@ async function postWebhook(url, secret, body) {
   try {
     const parsed = new URL(url.trim());
     const host = parsed.hostname.toLowerCase();
+    // Block localhost, private IPs (IPv4 + IPv6), link-local, internal domains
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1' ||
         host === '0.0.0.0' || host.endsWith('.local') || host.endsWith('.internal') ||
         /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.)/.test(host) ||
+        /^(::ffff:127\.|fe80:|fc00:|fd00:)/.test(host) || // IPv6 localhost/link-local/ULA
         host === 'metadata.google.internal' || host.startsWith('[')) {
       console.warn('[notifications] Webhook blocked: private/internal address', host);
       return;

@@ -733,7 +733,7 @@ async function executeTool(name, rawArgs, context) {
         if (b.priority && !VALID_PRIORITIES.includes(b.priority)) return { error: `Invalid priority: ${b.priority}` };
         if (b.status && !VALID_STATUSES.includes(b.status)) return { error: `Invalid status: ${b.status}` };
         if (b.category_id) {
-          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1', [b.category_id]);
+          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [b.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${b.category_id} not found` };
         }
         const id = uuidv4();
@@ -791,7 +791,7 @@ async function executeTool(name, rawArgs, context) {
         if (args.priority !== undefined && !VALID_PRIORITIES_U.includes(args.priority)) return { error: `Invalid priority: ${args.priority}` };
         if (args.status !== undefined && !VALID_STATUSES_U.includes(args.status)) return { error: `Invalid status: ${args.status}` };
         if (args.category_id !== undefined && args.category_id !== null) {
-          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1', [args.category_id]);
+          const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${args.category_id} not found` };
         }
         const fields = [
@@ -900,9 +900,13 @@ async function executeTool(name, rawArgs, context) {
         if (!VALID_CAT_TYPES.includes(typeVal)) return { error: `Invalid type: ${typeVal}` };
         const id = uuidv4();
         const pid = args.parent_id || null;
+        if (pid) {
+          const parentOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [pid, workspaceId]);
+          if (!parentOk) return { error: 'Parent category not found or access denied' };
+        }
         const maxOrder = pid
-          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id = $1', [pid])
-          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL');
+          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id = $1 AND workspace_id = $2', [pid, workspaceId])
+          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
         await execute(
           'INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)',
           [id, String(args.name).trim(), typeVal, pid, maxOrder.next, workspaceId]
@@ -912,7 +916,11 @@ async function executeTool(name, rawArgs, context) {
       }
       case 'update_category': {
         const existing = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
-        if (!existing) return { error: 'Category not found' };
+        if (!existing || existing.workspace_id !== workspaceId) return { error: 'Category not found' };
+        if (args.parent_id !== undefined && args.parent_id !== null) {
+          const parentOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.parent_id, workspaceId]);
+          if (!parentOk) return { error: 'Parent category not found or access denied' };
+        }
         const fields = ['name', 'type', 'sort_order'];
         const updates = [];
         const params = [];
@@ -941,7 +949,7 @@ async function executeTool(name, rawArgs, context) {
       }
       case 'delete_category': {
         const existing = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
-        if (!existing) return { error: 'Category not found' };
+        if (!existing || existing.workspace_id !== workspaceId) return { error: 'Category not found' };
 
         // Collect this category + all descendants using recursive CTE
         const allIds = (await queryAll(
@@ -1032,10 +1040,14 @@ async function executeTool(name, rawArgs, context) {
         return { docs: await queryAll(query, params) };
       }
       case 'get_doc_children': {
+        const parentDoc = await queryOne('SELECT workspace_id FROM docs WHERE id = $1', [args.parent_doc_id]);
+        if (!parentDoc || parentDoc.workspace_id !== workspaceId) return { error: 'Document not found' };
         const children = await queryAll('SELECT * FROM docs WHERE parent_id = $1 ORDER BY sort_order, created_at', [args.parent_doc_id]);
         return { children };
       }
       case 'get_doc_breadcrumbs': {
+        const anchor = await queryOne('SELECT workspace_id FROM docs WHERE id = $1', [args.doc_id]);
+        if (!anchor || anchor.workspace_id !== workspaceId) return { error: 'Document not found' };
         const breadcrumbs = (await queryAll(
           `WITH RECURSIVE crumbs(id, title, parent_id, depth) AS (
             SELECT id, title, parent_id, 0 FROM docs WHERE id = $1
@@ -1082,11 +1094,15 @@ async function executeTool(name, rawArgs, context) {
       }
       case 'preview_public_share': {
         const share = await queryOne('SELECT * FROM shares WHERE id = $1', [args.share_id]);
-        if (!share) return { error: 'Share not found' };
+        if (!share || share.workspace_id !== workspaceId) return { error: 'Share not found or access denied' };
         if (share.doc_id) {
           const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [share.doc_id]);
-          if (!doc) return { error: 'Document not found' };
+          if (!doc || doc.workspace_id !== workspaceId) return { error: 'Document not found' };
           return { share, doc, type: 'document' };
+        }
+        if (share.category_id) {
+          const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [share.category_id, workspaceId]);
+          if (!catOk) return { error: 'Category not found or access denied' };
         }
         const { tasks, categoryName } = await loadTasksForCategory(share.category_id, workspaceId);
         const metrics = computeTaskMetrics(tasks);
@@ -1104,9 +1120,17 @@ async function executeTool(name, rawArgs, context) {
       case 'create_doc': {
         const id = uuidv4();
         const parent_id = args.parent_id || null;
+        if (parent_id) {
+          const parentOk = await queryOne('SELECT id FROM docs WHERE id = $1 AND workspace_id = $2', [parent_id, workspaceId]);
+          if (!parentOk) return { error: 'Parent document not found or access denied' };
+        }
+        if (args.category_id) {
+          const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
+          if (!catOk) return { error: 'Category not found or access denied' };
+        }
         const maxOrder = parent_id
-          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id = $1', [parent_id])
-          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL');
+          ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id = $1 AND workspace_id = $2', [parent_id, workspaceId])
+          : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
         await execute(
           'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
           [id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next, workspaceId]
@@ -1117,6 +1141,14 @@ async function executeTool(name, rawArgs, context) {
       case 'update_doc': {
         const docToUpdate = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
         if (!docToUpdate || docToUpdate.workspace_id !== workspaceId) return { error: 'Document not found' };
+        if (args.parent_id !== undefined && args.parent_id !== null) {
+          const parentOk = await queryOne('SELECT id FROM docs WHERE id = $1 AND workspace_id = $2', [args.parent_id, workspaceId]);
+          if (!parentOk) return { error: 'Parent document not found or access denied' };
+        }
+        if (args.category_id !== undefined && args.category_id !== null) {
+          const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
+          if (!catOk) return { error: 'Category not found or access denied' };
+        }
         const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
         const updates = [];
         const params = [];
@@ -1168,14 +1200,22 @@ async function executeTool(name, rawArgs, context) {
         const modeVal = ['view', 'edit'].includes(args.mode) ? args.mode : 'view';
         const scopeVal = normalizeShareScope(args.scope, { hasDocument: Boolean(args.doc_id) });
         const isPublicVal = args.is_public !== undefined ? (args.is_public ? 1 : 0) : 1;
+        if (args.doc_id) {
+          const docOk = await queryOne('SELECT id FROM docs WHERE id = $1 AND workspace_id = $2', [args.doc_id, workspaceId]);
+          if (!docOk) return { error: 'Document not found or access denied' };
+        }
+        if (args.category_id) {
+          const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
+          if (!catOk) return { error: 'Category not found or access denied' };
+        }
         let existingShare;
         if (args.doc_id) {
-          existingShare = await queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3', [args.doc_id, modeVal, isPublicVal]);
+          existingShare = await queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3 AND workspace_id = $4', [args.doc_id, modeVal, isPublicVal, workspaceId]);
         } else {
           if (args.category_id) {
-            existingShare = await queryOne('SELECT * FROM shares WHERE category_id = $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3', [args.category_id, modeVal, isPublicVal]);
+            existingShare = await queryOne('SELECT * FROM shares WHERE category_id = $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3 AND workspace_id = $4', [args.category_id, modeVal, isPublicVal, workspaceId]);
           } else {
-            existingShare = await queryOne('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND mode = $1 AND is_public = $2', [modeVal, isPublicVal]);
+            existingShare = await queryOne('SELECT * FROM shares WHERE category_id IS NULL AND doc_id IS NULL AND mode = $1 AND is_public = $2 AND workspace_id = $3', [modeVal, isPublicVal, workspaceId]);
           }
         }
         if (existingShare) return { share: existingShare, note: 'Existing share returned' };
@@ -1188,6 +1228,10 @@ async function executeTool(name, rawArgs, context) {
         return { share };
       }
       case 'delete_share': {
+        const share = await queryOne('SELECT workspace_id FROM shares WHERE id = $1', [args.share_id]);
+        if (!share || share.workspace_id !== workspaceId) {
+          return { error: 'Share not found or access denied' };
+        }
         await execute('DELETE FROM shares WHERE id = $1', [args.share_id]);
         return { ok: true };
       }
@@ -1297,7 +1341,7 @@ async function executeTool(name, rawArgs, context) {
         // Create a result document for execution output
         const docId = uuidv4();
         const docTitle = `AI Result: ${task.title}`;
-        const docOrder = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL')).next;
+        const docOrder = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId])).next;
         const placeholderContent = `# ${docTitle}\n\n*Execution in progress...*\n`;
         await execute(
           'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
