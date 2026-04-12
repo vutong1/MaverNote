@@ -38,6 +38,7 @@ type SmartGroupedProjectViewProps = {
   onAddSubtask?: (parentTaskId: string) => void;
   onReorderTasks?: (orderedIds: string[]) => void;
   workspaceId?: string;
+  userId?: string;
 };
 
 const BUCKET_META: Record<
@@ -314,6 +315,7 @@ export default function SmartGroupedProjectView({
   onAddSubtask,
   onReorderTasks,
   workspaceId,
+  userId,
 }: SmartGroupedProjectViewProps) {
   const buckets = useMemo(() => splitSmartBuckets(tasks), [tasks]);
 
@@ -377,6 +379,7 @@ export default function SmartGroupedProjectView({
                   onAddSubtask={onAddSubtask}
                   onReorderTasks={onReorderTasks}
                   workspaceId={workspaceId}
+                  userId={userId}
                 />
               )}
             </BucketSection>

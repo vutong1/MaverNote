@@ -22,9 +22,10 @@ const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL ||
     'postgresql://mavernote:mavernote@postgres:5432/mavernote',
-  max: parseInt(process.env.DB_POOL_MAX || '100', 10),
+  max: parseInt(process.env.DB_POOL_MAX || '30', 10),
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
+  connectionTimeoutMillis: 5000,
+  statement_timeout: 30000,
 });
 
 pool.on('error', (err) => {
@@ -609,6 +610,91 @@ async function initSchema() {
   } catch (err) {
     console.error('[db] manifest/finance migration (non-fatal):', err.message);
   }
+  try {
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION finance_tx_jar_must_match_user() RETURNS TRIGGER AS $$
+      BEGIN
+        IF NEW.jar_id IS NULL THEN RETURN NEW; END IF;
+        IF NOT EXISTS (SELECT 1 FROM finance_jars j WHERE j.id = NEW.jar_id AND j.user_id = NEW.user_id) THEN
+          RAISE EXCEPTION 'finance_transactions.jar_id must belong to the same user as finance_transactions.user_id';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS tr_finance_tx_jar_user ON finance_transactions;
+      CREATE TRIGGER tr_finance_tx_jar_user
+        BEFORE INSERT OR UPDATE OF jar_id, user_id ON finance_transactions
+        FOR EACH ROW EXECUTE PROCEDURE finance_tx_jar_must_match_user();
+    `);
+  } catch (err) {
+    console.error('[db] finance_transactions jar/user trigger (non-fatal):', err.message);
+  }
+
+  // ── workspace_id FK integrity migrations ────────────────────────────────────
+  // Orphaned rows (workspace_id not in workspaces) cause silent data corruption.
+  // These are non-fatal, idempotent: add FK constraint only if workspace table is populated.
+  const fkMigrations = [
+    {
+      name: 'categories workspace_id FK',
+      constraint: 'fk_categories_workspace',
+      table: 'categories',
+      col: 'workspace_id',
+      ref: 'workspaces(id)',
+      // Null out orphaned workspace_ids first (existing data before workspaces table existed used '')
+      cleanupSql: `UPDATE categories SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = categories.workspace_id)`,
+      alterSql: `ALTER TABLE categories ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+    },
+    {
+      name: 'tasks workspace_id FK',
+      constraint: 'fk_tasks_workspace',
+      table: 'tasks',
+      col: 'workspace_id',
+      ref: 'workspaces(id)',
+      cleanupSql: `UPDATE tasks SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tasks.workspace_id)`,
+      alterSql: `ALTER TABLE tasks ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+    },
+    {
+      name: 'docs workspace_id FK',
+      constraint: 'fk_docs_workspace',
+      table: 'docs',
+      col: 'workspace_id',
+      ref: 'workspaces(id)',
+      cleanupSql: `UPDATE docs SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = docs.workspace_id)`,
+      alterSql: `ALTER TABLE docs ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+    },
+    {
+      name: 'tags workspace_id FK',
+      constraint: 'fk_tags_workspace',
+      table: 'tags',
+      col: 'workspace_id',
+      ref: 'workspaces(id)',
+      cleanupSql: `UPDATE tags SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tags.workspace_id)`,
+      alterSql: `ALTER TABLE tags ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+    },
+  ];
+  for (const m of fkMigrations) {
+    try {
+      // Skip if constraint already exists
+      const exists = await pool.query(
+        `SELECT 1 FROM information_schema.table_constraints WHERE table_name = $1 AND constraint_name = $2`,
+        [m.table, m.constraint]
+      );
+      if (exists.rows.length > 0) continue;
+      // Only add FK if there are workspaces to reference (avoids breaking empty/legacy installs)
+      const wsCount = await pool.query('SELECT COUNT(*)::int AS c FROM workspaces');
+      if (!wsCount.rows[0] || wsCount.rows[0].c === 0) continue;
+      // Null out orphaned rows to avoid FK violation on constraint add
+      await pool.query(m.cleanupSql);
+      // Add FK constraint (allow NULL for legacy rows with empty workspace_id)
+      await pool.query(
+        `ALTER TABLE ${m.table} ADD CONSTRAINT ${m.constraint} FOREIGN KEY (${m.col}) REFERENCES ${m.ref} ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED`
+      );
+      console.log(`[db] Added FK constraint: ${m.name}`);
+    } catch (err) {
+      console.error(`[db] FK migration "${m.name}" (non-fatal):`, err.message);
+    }
+  }
+
   await seedAdmin();
   await seedData();
   // Clean up expired, unused password reset tokens

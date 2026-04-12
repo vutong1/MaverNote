@@ -12,7 +12,8 @@ const { validateUserStorageLimit, defaultStorageLimitForNewUser, getStoragePoolS
 
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
+// JWT signing must use JWT_SECRET only — never reuse AUTH_TOKEN (static API bearer) as a signing key
+const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 if (JWT_SECRET === 'mavernote-jwt-secret-change-me') {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('[SECURITY FATAL] JWT_SECRET must be set in production! Refusing to start with default secret.');
@@ -64,8 +65,9 @@ function signToken(user) {
   const tv = Number(user.token_version ?? 0);
   return jwt.sign({ sub: user.id, email: user.email, role: user.role, tv }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 }
+/** Strip secrets and session internals from DB rows — safe for JSON responses. */
 function sanitizeUser(u) {
-  const { password_hash, token_version, ...safe } = u;
+  const { password_hash, token_version: _tv, ...safe } = u;
   return safe;
 }
 
@@ -99,6 +101,24 @@ function checkForgotRateLimit(ip) {
 const _registerForgotCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of registerAttempts) { if (now > e.resetAt) registerAttempts.delete(ip); } for (const [ip, e] of forgotAttempts) { if (now > e.resetAt) forgotAttempts.delete(ip); } }, 30 * 60 * 1000);
 if (_registerForgotCleanupInterval.unref) _registerForgotCleanupInterval.unref();
 
+const totpVerifyAttempts = new Map();
+const TOTP_WINDOW_MS = 15 * 60 * 1000;
+const TOTP_MAX_ATTEMPTS = 15;
+function checkTotpVerifyRateLimit(ip) {
+  const now = Date.now();
+  const entry = totpVerifyAttempts.get(ip);
+  if (!entry || now > entry.resetAt) { totpVerifyAttempts.set(ip, { count: 0, resetAt: now + TOTP_WINDOW_MS }); return true; }
+  return entry.count < TOTP_MAX_ATTEMPTS;
+}
+function recordTotpVerifyFailure(ip) {
+  const now = Date.now();
+  const entry = totpVerifyAttempts.get(ip);
+  if (!entry || now > entry.resetAt) { totpVerifyAttempts.set(ip, { count: 1, resetAt: now + TOTP_WINDOW_MS }); }
+  else entry.count++;
+}
+const _totpCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of totpVerifyAttempts) { if (now > e.resetAt) totpVerifyAttempts.delete(ip); } }, 30 * 60 * 1000);
+if (_totpCleanupInterval.unref) _totpCleanupInterval.unref();
+
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
@@ -111,7 +131,11 @@ router.post('/register', async (req, res) => {
     if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     const existing = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [emailStr]);
-    if (existing) return res.status(409).json({ error: 'Email already registered' });
+    if (existing) {
+      return res.status(400).json({
+        error: 'Unable to register with this email. Try signing in, or use a different email address.',
+      });
+    }
 
     const id = uuidv4();
     const hash = await bcrypt.hash(String(password), 12);
@@ -166,17 +190,26 @@ async function requireAuth(req, res, next) {
       if (crypto.timingSafeEqual(a, b)) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
     } catch { /* ignore comparison errors */ }
   }
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+  try {
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [decoded.sub]);
     if (!user) return res.status(401).json({ error: 'User not found' });
     if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval' });
     if (!jwtTokenVersionMatches(decoded, user)) {
       return res.status(401).json({ error: 'Session invalidated — please sign in again' });
     }
-    req.user = sanitizeUser(user);
+    // Keep token_version on req.user for ws-ticket (not sent to clients — stripped by sanitizeUser).
+    req.user = { ...sanitizeUser(user), token_version: Number(user.token_version ?? 0) };
     next();
-  } catch { return res.status(401).json({ error: 'Invalid or expired token' }); }
+  } catch (err) {
+    console.error('[requireAuth] DB error:', err.message);
+    return res.status(503).json({ error: 'Service temporarily unavailable' });
+  }
 }
 function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
@@ -189,7 +222,7 @@ router.get('/me', requireAuth, (req, res) => {
     (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
   let tokenExpiresAt = null;
   if (rawToken && rawToken !== process.env.AUTH_TOKEN) { try { tokenExpiresAt = jwt.decode(rawToken)?.exp ?? null; } catch {} }
-  res.json({ user: req.user, tokenExpiresAt });
+  res.json({ user: sanitizeUser(req.user), tokenExpiresAt });
 });
 
 // POST /api/auth/refresh
@@ -206,11 +239,11 @@ router.post('/refresh', requireAuth, async (req, res) => {
 });
 
 // GET /api/auth/ws-ticket — short-lived JWT for WebSocket authentication
-router.get('/ws-ticket', requireAuth, async (req, res) => {
+router.get('/ws-ticket', requireAuth, (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
-    const row = await queryOne('SELECT token_version FROM users WHERE id = $1', [req.user.id]);
-    const tv = Number(row?.token_version ?? 0);
+    // token_version is already on req.user from requireAuth (no extra DB query needed)
+    const tv = Number(req.user.token_version ?? 0);
     const ticket = jwt.sign(
       { sub: req.user.id, email: req.user.email, role: req.user.role, tv },
       JWT_SECRET,
@@ -493,6 +526,10 @@ router.post('/2fa/disable', requireAuth, async (req, res) => {
 
 router.post('/2fa/verify', async (req, res) => {
   try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkTotpVerifyRateLimit(ip)) {
+      return res.status(429).json({ error: 'Too many verification attempts. Please try again later.' });
+    }
     const { temp_token, code } = req.body || {};
     if (!temp_token || !code) return res.status(400).json({ error: 'temp_token and code required' });
     let decoded;
@@ -500,7 +537,11 @@ router.post('/2fa/verify', async (req, res) => {
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [decoded.sub]);
     if (!user) return res.status(401).json({ error: 'User not found' });
     const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
-    if (!valid) return res.status(400).json({ error: 'Invalid authenticator code' });
+    if (!valid) {
+      recordTotpVerifyFailure(ip);
+      return res.status(400).json({ error: 'Invalid authenticator code' });
+    }
+    totpVerifyAttempts.delete(ip);
     const token = signToken(user);
     const payload = jwt.decode(token);
     await execute('UPDATE users SET last_login_at = $1 WHERE id = $2', [new Date().toISOString(), user.id]);

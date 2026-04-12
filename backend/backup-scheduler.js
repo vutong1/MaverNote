@@ -33,7 +33,11 @@ function runBackup() {
       const backupPath = path.join(BACKUP_DIR, `taskmanager_backup_${timestamp}${ext}`);
       const tmpPath = backupPath + '.tmp';
 
-      const dbUrl = process.env.DATABASE_URL || 'postgresql://mavernote:mavernote@postgres:5432/mavernote';
+      const dbUrl = process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim();
+      if (!dbUrl) {
+        console.error('[Backup] DATABASE_URL is not set — skipping backup (set DATABASE_URL in production)');
+        return reject(new Error('DATABASE_URL is required for backups'));
+      }
       const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
 
       execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {

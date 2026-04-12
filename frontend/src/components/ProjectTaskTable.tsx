@@ -61,6 +61,7 @@ interface ProjectTaskTableProps {
   onAddSubtask?: (parentTaskId: string) => void;
   onReorderTasks?: (orderedIds: string[]) => void;
   workspaceId?: string;
+  userId?: string;
 }
 
 type ColContextMenuState = {
@@ -1452,6 +1453,10 @@ const DEFAULT_KANBAN_COLS = [
   { key: 'Completed', label: 'Completed' },
 ];
 
+function kanbanLocalKey(userId?: string) {
+  return userId ? `${userId}:mavernote_kanban_columns` : 'mavernote_kanban_columns';
+}
+
 export default function ProjectTaskTable({
   tasks,
   onUpdateTask,
@@ -1471,22 +1476,24 @@ export default function ProjectTaskTable({
   onAddSubtask,
   onReorderTasks,
   workspaceId,
+  userId,
 }: ProjectTaskTableProps) {
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>(DEFAULT_KANBAN_COLS);
 
   useEffect(() => {
+    const lsKey = kanbanLocalKey(userId);
     if (!workspaceId) {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+      const saved = typeof window !== 'undefined' ? localStorage.getItem(lsKey) : null;
       if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
       return;
     }
     pttFetch<{ value: typeof DEFAULT_KANBAN_COLS | null }>(`/workspaces/${workspaceId}/settings/kanban_columns`)
       .then(r => { if (r.value && Array.isArray(r.value)) setKanbanCols(r.value); })
       .catch(() => {
-        const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(lsKey) : null;
         if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
       });
-  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceId, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const statusOptions = kanbanCols.map(c => ({ value: c.key, label: c.label }));
   const getStatusLabel = (key: string) => kanbanCols.find(c => c.key === key)?.label || key;
@@ -1500,7 +1507,7 @@ export default function ProjectTaskTable({
     if (workspaceId) {
       pttFetch(`/workspaces/${workspaceId}/settings/kanban_columns`, { method: 'PUT', body: JSON.stringify({ value: nextCols }) }).catch(() => {});
     } else {
-      localStorage.setItem('mavernote_kanban_columns', JSON.stringify(nextCols));
+      localStorage.setItem(kanbanLocalKey(userId), JSON.stringify(nextCols));
     }
   };
 

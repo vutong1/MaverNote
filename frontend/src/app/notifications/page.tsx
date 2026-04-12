@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, API_ORIGIN } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import { useAuth } from '@/lib/auth-context';
 
 /** Resolves the display origin for same-origin (rewrite) or external API mode. */
 const SSE_DISPLAY_ORIGIN = API_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
@@ -42,6 +43,7 @@ export default function NotificationsAdminPage() {
 }
 
 function NotificationsInner() {
+  const { user } = useAuth();
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof api.notifications.overview>> | null>(null);
   const [log, setLog] = useState<Awaited<ReturnType<typeof api.notifications.deliveryLog>> | null>(null);
   const [tasks, setTasks] = useState<Awaited<ReturnType<typeof api.notifications.reminderTasks>> | null>(null);
@@ -50,6 +52,7 @@ function NotificationsInner() {
   const [clearing, setClearing] = useState(false);
 
   const loadAll = useCallback(async (signal?: AbortSignal) => {
+    if (user?.role !== 'admin') return;
     setErr(null);
     try {
       const [o, l, t] = await Promise.all([
@@ -67,23 +70,26 @@ function NotificationsInner() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [user?.role]);
 
   useEffect(() => {
+    if (user?.role !== 'admin') return;
     const controller = new AbortController();
     void loadAll(controller.signal);
     return () => controller.abort();
-  }, [loadAll]);
+  }, [loadAll, user?.role]);
 
   useEffect(() => {
+    if (user?.role !== 'admin') return;
     const controller = new AbortController();
     const id = setInterval(() => {
       void loadAll(controller.signal);
     }, 20000);
     return () => { clearInterval(id); controller.abort(); };
-  }, [loadAll]);
+  }, [loadAll, user?.role]);
 
   const clearLog = async () => {
+    if (user?.role !== 'admin') return;
     if (!confirm('Clear delivery log? Time-based reminders can fire again for the same minute (after dedupe reset).')) return;
     setClearing(true);
     try {
@@ -95,6 +101,18 @@ function NotificationsInner() {
       setClearing(false);
     }
   };
+
+  if (user?.role !== 'admin') {
+    return (
+      <div className="flex min-h-screen bg-[var(--background)] items-center justify-center px-6">
+        <div className="text-center max-w-md">
+          <h1 className="text-lg font-semibold text-mav-primary mb-2">Admin only</h1>
+          <p className="text-sm text-mav-secondary">Notification delivery diagnostics and server-side settings are restricted to administrators.</p>
+          <Link href="/" className="inline-block mt-4 text-sm text-[var(--primary)] font-medium">Back to tasks</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-[var(--background)]">

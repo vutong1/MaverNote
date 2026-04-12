@@ -94,6 +94,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
 
   const connectingRef = useRef(false);
   const unmountedRef = useRef(false);
+  // Track consecutive ticket failures to apply longer backoff
+  const ticketFailCount = useRef(0);
 
   const connect = useCallback(async () => {
     if (typeof window === 'undefined') return;
@@ -108,6 +110,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
     try {
       const { ticket } = await api.auth.wsTicket();
       if (ticket) url = `${baseUrl}?token=${encodeURIComponent(ticket)}`;
+      ticketFailCount.current = 0;
     } catch (err) {
       const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
       if (httpStatus === 401) {
@@ -115,12 +118,21 @@ export function WsProvider({ children }: { children: ReactNode }) {
           await api.auth.refresh();
           const { ticket } = await api.auth.wsTicket();
           if (ticket) url = `${baseUrl}?token=${encodeURIComponent(ticket)}`;
+          ticketFailCount.current = 0;
         } catch {
           connectingRef.current = false;
           return;
         }
+      } else {
+        // 5xx / 502 / network error — backend is struggling.
+        // Do NOT immediately try connecting without a ticket; schedule a delayed retry instead.
+        ticketFailCount.current++;
+        connectingRef.current = false;
+        if (unmountedRef.current) return;
+        const backoff = Math.min(2000 * Math.pow(2, ticketFailCount.current - 1), 60000);
+        reconnectTimer.current = setTimeout(() => connect(), backoff);
+        return;
       }
-      // 5xx / network errors — fall through and try connecting with cookie only
     }
 
     try {
@@ -132,7 +144,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
         connectingRef.current = false;
         setStatus('connected');
         reconnectDelay.current = 1000;
-        reconnectAttempts.current = 0; // Reset on successful connection
+        reconnectAttempts.current = 0;
+        ticketFailCount.current = 0;
       };
 
       ws.onmessage = (ev) => {
@@ -163,24 +176,25 @@ export function WsProvider({ children }: { children: ReactNode }) {
         wsRef.current = null;
         if (intentionalClose.current) {
           intentionalClose.current = false;
-          reconnectAttempts.current = 0; // Reset on intentional close
+          reconnectAttempts.current = 0;
           return;
         }
-        // Don't reconnect if component is unmounted
         if (unmountedRef.current) return;
 
-        // Check max reconnection attempts
         if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
-          console.error('[ws] Max reconnection attempts reached, giving up');
-          setStatus('disconnected');
+          // Hit max attempts — wait longer then reset and try again
+          reconnectTimer.current = setTimeout(() => {
+            reconnectAttempts.current = 0;
+            reconnectDelay.current = 1000;
+            connect();
+          }, 60000);
           return;
         }
         
         reconnectAttempts.current++;
-        reconnectTimer.current = setTimeout(() => {
-          reconnectDelay.current = Math.min(reconnectDelay.current * 2, 30000);
-          connect();
-        }, reconnectDelay.current);
+        const delay = reconnectDelay.current;
+        reconnectDelay.current = Math.min(delay * 2, 30000);
+        reconnectTimer.current = setTimeout(() => connect(), delay);
       };
 
       ws.onerror = () => {

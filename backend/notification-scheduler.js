@@ -6,7 +6,7 @@ const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
 const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
 
-const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
+const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
 
 function parseCookieToken(cookieHeader) {
@@ -297,8 +297,22 @@ async function postWebhook(url, secret, body) {
 
 let _reminderTickRunning = false;
 
+const ADVISORY_LOCK_REMINDER_KEY = 872364219;
+
 async function runReminderTick() {
   if (_reminderTickRunning) { console.warn('[notifications] Previous tick still running, skipping'); return; }
+  let lockHeld = false;
+  try {
+    const lockRow = await queryOne('SELECT pg_try_advisory_lock($1) AS ok', [ADVISORY_LOCK_REMINDER_KEY]);
+    if (!lockRow?.ok) {
+      console.log('[notifications] Another instance holds the reminder advisory lock; skipping tick');
+      return;
+    }
+    lockHeld = true;
+  } catch (e) {
+    console.error('[notifications] Advisory lock failed:', e.message);
+    return;
+  }
   _reminderTickRunning = true;
   try {
     const settings = await loadSettingsTick();
@@ -331,6 +345,13 @@ async function runReminderTick() {
     throw err;
   } finally {
     _reminderTickRunning = false;
+    if (lockHeld) {
+      try {
+        await queryOne('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_REMINDER_KEY]);
+      } catch (e) {
+        console.error('[notifications] Advisory unlock failed:', e.message);
+      }
+    }
   }
 }
 

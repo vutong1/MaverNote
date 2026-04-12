@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { Task, TaskComment, TimeEntry, Tag, AssignableUser } from '@/types';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useAuth } from '@/lib/auth-context';
 import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check, Plus } from 'lucide-react';
 
 interface TaskDetailModalProps {
@@ -100,7 +101,13 @@ function EditableDetailField({
   );
 }
 
+function kanbanLocalKey(userId?: string) {
+  return userId ? `${userId}:mavernote_kanban_columns` : 'mavernote_kanban_columns';
+}
+
 export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDetailModalProps) {
+  const { user } = useAuth();
+  const uid = user?.id ?? '';
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
 
@@ -230,8 +237,9 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   }, [assignableUsers, onUpdateTask, task.id]);
 
   useEffect(() => {
+    const lsKey = kanbanLocalKey(uid);
     if (!workspaceId) {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+      const saved = typeof window !== 'undefined' ? localStorage.getItem(lsKey) : null;
       if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
       return;
     }
@@ -240,10 +248,10 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.value && Array.isArray(d.value)) setKanbanCols(d.value); })
       .catch(() => {
-        const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(lsKey) : null;
         if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
       });
-  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceId, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load workspace tags + task's current tags on mount
   useEffect(() => {
