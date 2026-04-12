@@ -77,7 +77,7 @@ function safeJsonParse(str, fallback) {
 const ALLOWED_UPDATE_FIELDS = {
   workspaces: new Set(['name', 'description', 'color', 'icon', 'updated_at']),
   categories: new Set(['name', 'description', 'type', 'color', 'icon', 'sort_order', 'parent_id']),
-  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'tags', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'updated_at']),
+  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'tags', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
   docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
   sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
   users: new Set(['timezone', 'email_notify'])
