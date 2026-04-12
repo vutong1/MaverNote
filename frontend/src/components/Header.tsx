@@ -7,7 +7,6 @@ import {
   Bot,
   CalendarDays,
   Check,
-  Clock,
   Eye,
   Grid2x2,
   Kanban,
@@ -69,7 +68,6 @@ export default function Header({
     { key: 'preview', label: 'Overview', icon: <LayoutDashboard size={14} /> },
     { key: 'deadline', label: 'Deadline', icon: <CalendarClock size={14} /> },
     { key: 'gantt', label: 'Gantt', icon: <GanttChartSquare size={14} /> },
-    { key: 'timeVisual', label: 'Time Visual', icon: <Clock size={14} /> },
   ];
 
   const completionPct = stats && stats.total > 0

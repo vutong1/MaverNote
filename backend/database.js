@@ -540,6 +540,17 @@ CREATE TABLE IF NOT EXISTS finance_goals (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- ── Time Visual: per-user per-day 8-8-8 schedule (tasks must belong to workspace) ──
+CREATE TABLE IF NOT EXISTS time_visual_schedules (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  schedule_date TEXT NOT NULL,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (workspace_id, user_id, schedule_date)
+);
+CREATE INDEX IF NOT EXISTS idx_time_visual_ws_user ON time_visual_schedules(workspace_id, user_id);
+
 -- BRIN indexes for time-range scans on billion-row tables (very small, very fast)
 CREATE INDEX IF NOT EXISTS idx_tasks_created_brin ON tasks USING BRIN(created_at) WITH (pages_per_range = 32);
 CREATE INDEX IF NOT EXISTS idx_tasks_updated_brin ON tasks USING BRIN(updated_at) WITH (pages_per_range = 32);

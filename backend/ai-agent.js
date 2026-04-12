@@ -802,6 +802,29 @@ function getTools(toolsDisabled = []) {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'suggest_task_schedules',
+        description:
+          'Use AI to propose time_to_do, start_date, start_time, end_time, estimate_deadline, and reminders for tasks by id. Tasks in the same project (same work_for) or same target day get sequential time blocks when appropriate. Call when the user asks to auto-schedule times, estimate duration from titles, or arrange timing for one or more tasks.',
+        parameters: {
+          type: 'object',
+          properties: {
+            task_ids: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Task UUIDs in the workspace (max 45)',
+            },
+            hint: {
+              type: 'string',
+              description: 'Optional: e.g. same day, 9–18 working hours, language preferences',
+            },
+          },
+          required: ['task_ids'],
+        },
+      },
+    },
   ];
   if (!toolsDisabled || toolsDisabled.length === 0) return all;
   const disabledSet = new Set(toolsDisabled);
@@ -822,6 +845,146 @@ function applyCreateTaskDefaults(body, context) {
     }
   }
   return b;
+}
+
+const SUGGEST_SCHEDULE_MAX_TASKS = 45;
+
+/**
+ * AI-assisted scheduling: time_to_do, start/end times, estimate_deadline, reminders from task titles + context.
+ * Used by HTTP endpoint and suggest_task_schedules tool.
+ */
+async function runSuggestTaskSchedules(workspaceId, taskIds, userHint = '') {
+  const ids = [...new Set((taskIds || []).filter((id) => typeof id === 'string' && id.trim()))].slice(
+    0,
+    SUGGEST_SCHEDULE_MAX_TASKS
+  );
+  if (ids.length === 0) return { ok: false, error: 'task_ids required', updated: 0, tasks: [] };
+
+  const cfg = await getAiConfig();
+  const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+  if (!apiKey) return { ok: false, error: 'AI is not configured (OPENAI_API_KEY)', updated: 0, tasks: [] };
+  const rt = pickRuntimeConfig(cfg, {});
+
+  const rows = await queryAll(
+    'SELECT * FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[]) ORDER BY sort_order ASC, task_number ASC',
+    [workspaceId, ids]
+  );
+  if (rows.length === 0) return { ok: false, error: 'No matching tasks in workspace', updated: 0, tasks: [] };
+
+  const compact = rows.map((r) => {
+    const t = parseTaskRow(r);
+    return {
+      id: t.id,
+      title: t.title,
+      work_for: t.work_for || '',
+      status: t.status,
+      time_to_do: t.time_to_do || '',
+      start_date: t.start_date || '',
+      start_time: t.start_time || '',
+      end_time: t.end_time || '',
+      estimate_deadline: t.estimate_deadline || '',
+      priority: t.priority || 'Normal',
+    };
+  });
+
+  const hint = String(userHint || '').slice(0, 2000);
+  const system = `You are a task scheduling assistant for MaverNote. Timezone: Asia/Ho_Chi_Minh. Today is ${vnDateStr()} ${vnTimeStr()}.
+
+Return JSON only with this exact shape:
+{"updates":[{"task_id":"<uuid>","time_to_do":"optional string like 2 hours or 30 min","start_date":"DD/MM/YYYY optional","start_time":"HH:mm optional","end_time":"HH:mm optional","estimate_deadline":"DD/MM/YYYY optional","reminders":[{"type":"time","time":"HH:mm","message":"optional"},{"type":"deadline","value":1440,"message":"optional"}]}]}
+
+Rules:
+- Only use task_id values from the input list.
+- Infer realistic time_to_do from task title (e.g. short admin task vs deep work).
+- For tasks sharing the same work_for (same project) or the same calendar day target, assign sequential time blocks within 09:00–18:00 on that day when possible; avoid overlapping start/end on the same day.
+- For Completed tasks, prefer minimal changes (e.g. only reminders) unless the user hint asks to refresh schedule.
+- Reminders: 0–2 per task; deadline type uses value = minutes before deadline.
+- Omit a field entirely if it should stay unchanged.
+
+User hint: ${hint || '(none)'}
+
+Tasks JSON:
+${JSON.stringify(compact)}`;
+
+  let data;
+  try {
+    const res = await fetch(OPENAI_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: rt.model,
+        temperature: Math.min(0.35, rt.temperature),
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: 'Return only the JSON object with updates.' },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const errBody = await res.text();
+        detail = errBody.slice(0, 300);
+      } catch (_) {}
+      return { ok: false, error: `OpenAI error ${res.status}: ${detail}`, updated: 0, tasks: [] };
+    }
+    data = await res.json();
+  } catch (e) {
+    return { ok: false, error: e.message || String(e), updated: 0, tasks: [] };
+  }
+
+  const content = data.choices?.[0]?.message?.content;
+  if (!content || typeof content !== 'string') {
+    return { ok: false, error: 'Empty model response', updated: 0, tasks: [] };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return { ok: false, error: 'Model returned invalid JSON', updated: 0, tasks: [] };
+  }
+  const updates = Array.isArray(parsed.updates) ? parsed.updates : [];
+  const idSet = new Set(ids);
+  const toolCtx = { workspace_id: workspaceId };
+  let updated = 0;
+  const errors = [];
+
+  for (const u of updates) {
+    if (!u || typeof u.task_id !== 'string' || !idSet.has(u.task_id)) continue;
+    const patch = { task_id: u.task_id };
+    if (u.time_to_do !== undefined && u.time_to_do !== null) patch.time_to_do = String(u.time_to_do);
+    if (u.start_date !== undefined && u.start_date !== null) patch.start_date = String(u.start_date);
+    if (u.start_time !== undefined && u.start_time !== null) patch.start_time = String(u.start_time);
+    if (u.end_time !== undefined && u.end_time !== null) patch.end_time = String(u.end_time);
+    if (u.estimate_deadline !== undefined && u.estimate_deadline !== null) {
+      patch.estimate_deadline = String(u.estimate_deadline);
+    }
+    if (Array.isArray(u.reminders)) patch.reminders = u.reminders;
+    const keys = Object.keys(patch).filter((k) => k !== 'task_id');
+    if (keys.length === 0) continue;
+    try {
+      const r = await executeTool('update_task', patch, toolCtx);
+      if (r.error) errors.push({ task_id: u.task_id, error: r.error });
+      else updated += 1;
+    } catch (e) {
+      errors.push({ task_id: u.task_id, error: e.message || String(e) });
+    }
+  }
+
+  const outRows =
+    updated > 0
+      ? await queryAll(
+          'SELECT * FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[])',
+          [workspaceId, ids]
+        )
+      : [];
+  return {
+    ok: true,
+    updated,
+    tasks: outRows.map((r) => parseTaskRow(r)),
+    errors: errors.length > 0 ? errors : undefined,
+  };
 }
 
 async function executeTool(name, rawArgs, context) {
@@ -1525,6 +1688,12 @@ async function executeTool(name, rawArgs, context) {
           next_steps: `You have the task details above. Now: (1) Read task.description, task.notes, and any task.documents carefully to understand what needs to be done. ${instructions ? `Additional instructions: ${instructions}. ` : ''}(2) Perform the actual intellectual work (research, draft, analyse, compute, etc.) in your reasoning. (3) Call update_doc with doc_id="${docId}" and your complete, detailed Markdown result. (4) Call update_task with task_id="${task.id}", status="Completed", result="Execution doc: ${docId}". (5) Inform the user the task is done and provide the doc id.`,
         };
       }
+      case 'suggest_task_schedules': {
+        const stIds = (args.task_ids || []).filter((id) => typeof id === 'string');
+        if (stIds.length === 0) return { error: 'task_ids array required' };
+        const hint = typeof args.hint === 'string' ? args.hint : '';
+        return runSuggestTaskSchedules(workspaceId, stIds, hint);
+      }
       default:
         return { error: `Unknown tool: ${name}` };
     }
@@ -1555,7 +1724,7 @@ Rules:
 - If the user does not specify a field, omit it or leave it empty — do not invent data.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
-- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user).
+- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user).
 - execute_task: when you call it, you will receive the task object and an execution_doc_id. Read the task content, perform the real intellectual work in your own reasoning, call update_doc with the full Markdown result, call update_task to mark Completed, then tell the user the task is done and give them the doc id.
 - After actions, reply briefly in the user's language confirming what you did (task titles, ids if helpful). Use Markdown in replies (headings, lists, bold) when it improves clarity.
 
@@ -1864,4 +2033,5 @@ module.exports = {
   resolveToolsForContext,
   resolveSystemPrompt,
   pickRuntimeConfig,
+  runSuggestTaskSchedules,
 };

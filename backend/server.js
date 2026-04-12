@@ -17,6 +17,7 @@ const {
   buildSystemPrompt,
   buildFinanceSystemPrompt,
   pickRuntimeConfig,
+  runSuggestTaskSchedules,
 } = require('./ai-agent');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
@@ -63,7 +64,8 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, payloa
 }
 
 const app = express();
-app.set('trust proxy', 1);
+// Cloudflare / Nginx / Dokploy may add multiple X-Forwarded-* hops; trust the chain (not only the first hop).
+app.set('trust proxy', true);
 const PORT = 4000;
 
 function safeJsonParse(str, fallback) {
@@ -118,15 +120,26 @@ const rlUser = rateLimitStore.createRedisStore('user');
 const rlWrite = rateLimitStore.createRedisStore('write');
 const rlAi = rateLimitStore.createRedisStore('ai');
 if (rlGeneral) console.log('[boot] Rate limits: Redis-backed (multi-instance / multi-worker safe)');
+
+/** Paths under /api that must not consume the global IP bucket (reconnect storms, SSE). req.path is relative to /api mount. */
+function shouldSkipGeneralRateLimit(req) {
+  const p = req.path || '';
+  if (p === '/health') return true;
+  if (p === '/auth/ws-ticket') return true;
+  if (p === '/notifications/stream') return true;
+  return false;
+}
+
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
-  skip: (req) => req.path === '/health',
+  skip: shouldSkipGeneralRateLimit,
   validate: { trustProxy: false, xForwardedForHeader: false },
-  ...(rlGeneral ? { store: rlGeneral, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR !== 'false' } : {}),
+  // Always allow traffic if Redis is down for this limiter — avoids 502/500 for all /api when Redis blips (see RATE_LIMIT_PASS_ON_STORE_ERROR for write/ai).
+  ...(rlGeneral ? { store: rlGeneral, passOnStoreError: true } : {}),
 });
 const userApiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -2719,6 +2732,29 @@ app.put('/api/ai/config', requireAdmin, async (req, res) => {
   }
 });
 
+app.post('/api/ai/suggest-task-schedules', requireAuth, aiLimiter, async (req, res) => {
+  try {
+    const { workspace_id, task_ids, hint } = req.body || {};
+    if (!workspace_id || typeof workspace_id !== 'string') {
+      return res.status(400).json({ error: 'workspace_id required' });
+    }
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    if (!Array.isArray(task_ids) || task_ids.length === 0) {
+      return res.status(400).json({ error: 'task_ids array required' });
+    }
+    const out = await runSuggestTaskSchedules(workspace_id, task_ids, String(hint || ''));
+    if (!out.ok) {
+      const status = out.error && String(out.error).includes('not configured') ? 503 : 400;
+      return res.status(status).json(out);
+    }
+    res.json(out);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/ai/suggest-task-schedules error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ── Helper: log activity ──────────────────────────────────────────────────
 async function logActivity(workspaceId, userId, userName, action, entityType, entityId, entityTitle, meta = {}) {
   try {
@@ -3135,6 +3171,129 @@ app.delete('/api/views/:id', requireAuth, writeLimiter, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Time Visual (8-8-8 day schedule, per user + workspace; tasks validated server-side) ──
+
+function validateTimeVisualItemsPayload(rawItems) {
+  if (!Array.isArray(rawItems)) {
+    throw Object.assign(new Error('items must be an array'), { httpStatus: 400 });
+  }
+  if (rawItems.length > 500) {
+    throw Object.assign(new Error('Too many scheduled items'), { httpStatus: 400 });
+  }
+  const segments = new Set(['work', 'sleep', 'personal']);
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object') continue;
+    const taskId = String(raw.taskId ?? '').trim();
+    const segment = raw.segment;
+    const startMinute = Number(raw.startMinute);
+    const durationMinutes = Number(raw.durationMinutes);
+    if (!taskId || seen.has(taskId)) continue;
+    if (!segments.has(segment)) {
+      throw Object.assign(new Error(`Invalid segment for task ${taskId}`), { httpStatus: 400 });
+    }
+    if (!Number.isFinite(startMinute) || startMinute < 0 || startMinute > 479) {
+      throw Object.assign(new Error('startMinute must be 0–479'), { httpStatus: 400 });
+    }
+    if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 480) {
+      throw Object.assign(new Error('durationMinutes must be 1–480'), { httpStatus: 400 });
+    }
+    seen.add(taskId);
+    out.push({
+      taskId,
+      segment,
+      startMinute: Math.floor(startMinute),
+      durationMinutes: Math.floor(durationMinutes),
+    });
+  }
+  return out;
+}
+
+async function assertTaskIdsInWorkspace(taskIds, workspaceId) {
+  if (!taskIds.length) return;
+  const row = await db.queryOne(
+    'SELECT COUNT(*)::int AS c FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[])',
+    [workspaceId, taskIds]
+  );
+  const c = row ? row.c : 0;
+  if (c !== taskIds.length) {
+    throw Object.assign(new Error('One or more tasks are missing or not in this workspace'), { httpStatus: 400 });
+  }
+}
+
+app.get('/api/time-visual-schedule', requireAuth, async (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(403).json({ error: 'Not available for API token' });
+    const { workspace_id, date } = req.query;
+    if (!workspace_id || typeof workspace_id !== 'string') {
+      return res.status(400).json({ error: 'workspace_id is required' });
+    }
+    if (!date || typeof date !== 'string' || !/^\d{2}\/\d{2}\/\d{4}$/.test(date)) {
+      return res.status(400).json({ error: 'date is required (DD/MM/YYYY)' });
+    }
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const row = await db.queryOne(
+      'SELECT items, updated_at FROM time_visual_schedules WHERE workspace_id = $1 AND user_id = $2 AND schedule_date = $3',
+      [workspace_id, req.user.id, date]
+    );
+    let items = row ? safeJsonParse(row.items, []) : [];
+    if (!Array.isArray(items)) items = [];
+    // Drop references to deleted tasks or tasks moved to another workspace (stale JSON)
+    if (items.length > 0) {
+      const ids = [...new Set(items.map((i) => i && i.taskId).filter(Boolean))];
+      if (ids.length > 0) {
+        const validRows = await db.queryAll(
+          'SELECT id FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[])',
+          [workspace_id, ids]
+        );
+        const valid = new Set(validRows.map((r) => r.id));
+        items = items.filter((i) => i && i.taskId && valid.has(String(i.taskId)));
+      }
+    }
+    res.json({ items, updated_at: row ? row.updated_at : null });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/time-visual-schedule error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/time-visual-schedule', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    if (req.user.id === '__api_token__') return res.status(403).json({ error: 'Not available for API token' });
+    const { workspace_id, date, items: rawItems } = req.body || {};
+    if (!workspace_id || typeof workspace_id !== 'string') {
+      return res.status(400).json({ error: 'workspace_id is required' });
+    }
+    if (!date || typeof date !== 'string' || !/^\d{2}\/\d{2}\/\d{4}$/.test(date)) {
+      return res.status(400).json({ error: 'date is required (DD/MM/YYYY)' });
+    }
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    const sanitized = validateTimeVisualItemsPayload(rawItems == null ? [] : rawItems);
+    const taskIds = sanitized.map((i) => i.taskId);
+    await assertTaskIdsInWorkspace(taskIds, workspace_id);
+    const json = JSON.stringify(sanitized);
+    await db.execute(
+      `INSERT INTO time_visual_schedules (workspace_id, user_id, schedule_date, items, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (workspace_id, user_id, schedule_date)
+       DO UPDATE SET items = EXCLUDED.items, updated_at = NOW()`,
+      [workspace_id, req.user.id, date, json]
+    );
+    const row = await db.queryOne(
+      'SELECT items, updated_at FROM time_visual_schedules WHERE workspace_id = $1 AND user_id = $2 AND schedule_date = $3',
+      [workspace_id, req.user.id, date]
+    );
+    broadcastEntityChange(workspace_id, 'time_visual_schedule', 'update', req.user.id, { date, user_id: req.user.id });
+    res.json({ items: safeJsonParse(row.items, []), updated_at: row.updated_at });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/time-visual-schedule error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
