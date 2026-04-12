@@ -30,6 +30,9 @@ async function aiFreeStorage(userId, bytes) {
   await execute('UPDATE users SET storage_used_bytes = GREATEST(0, storage_used_bytes - $1) WHERE id = $2', [bytes, userId]);
 }
 
+/** Per-document overhead — must match server.js POST /api/docs and DELETE /api/docs/:id accounting. */
+const DOC_STORAGE_OVERHEAD_BYTES = 200;
+
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
 // Module-level Vietnam timezone formatters
@@ -1478,7 +1481,7 @@ async function executeTool(name, rawArgs, context) {
         }
         const docTitle = args.title || 'Untitled';
         const docContent = args.content || '';
-        const estimatedBytes = Buffer.byteLength(docTitle + docContent, 'utf8');
+        const estimatedBytes = Buffer.byteLength(docTitle + docContent, 'utf8') + DOC_STORAGE_OVERHEAD_BYTES;
         const quota = await aiCheckStorageQuota(context.user_id, estimatedBytes);
         if (!quota.allowed) return { error: 'Storage quota exceeded' };
         const maxOrder = parent_id
@@ -1534,9 +1537,13 @@ async function executeTool(name, rawArgs, context) {
         const allDocIds = allDocs.map(r => r.id);
         // Compute total bytes to free before deletion
         const docsToFree = await queryAll('SELECT title, content FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
-        const totalBytes = docsToFree.reduce((s, d) => s + Buffer.byteLength((d.title || '') + (d.content || ''), 'utf8'), 0);
+        const totalBytes = docsToFree.reduce(
+          (s, d) => s + Buffer.byteLength((d.title || '') + (d.content || ''), 'utf8') + DOC_STORAGE_OVERHEAD_BYTES,
+          0
+        );
         await transaction(async (client) => {
           await client.execute('DELETE FROM shares WHERE doc_id = ANY($1::text[])', [allDocIds]);
+          await client.execute('DELETE FROM doc_members WHERE doc_id = ANY($1::text[])', [allDocIds]);
           await client.execute('DELETE FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
         });
         await aiFreeStorage(context.user_id, totalBytes);
