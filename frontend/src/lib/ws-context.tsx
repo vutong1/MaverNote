@@ -90,14 +90,16 @@ export function WsProvider({ children }: { children: ReactNode }) {
     return () => { set.delete(cb as never); };
   }, []);
 
+  const connectingRef = useRef(false);
+
   const connect = useCallback(async () => {
     if (typeof window === 'undefined') return;
-    if (!user) return; // don't connect when logged out
+    if (!user) return;
+    if (connectingRef.current) return;
+    connectingRef.current = true;
     const baseUrl = getWsUrl();
-    if (!baseUrl) return;
+    if (!baseUrl) { connectingRef.current = false; return; }
 
-    // Fetch a short-lived WS ticket from the REST API (cookie-authenticated).
-    // If the ticket fetch fails with 401, attempt a silent token refresh first.
     let url = baseUrl;
     try {
       const { ticket } = await api.auth.wsTicket();
@@ -105,17 +107,16 @@ export function WsProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
       if (httpStatus === 401) {
-        // Cookie expired — try silent refresh then retry ticket
         try {
           await api.auth.refresh();
           const { ticket } = await api.auth.wsTicket();
           if (ticket) url = `${baseUrl}?token=${encodeURIComponent(ticket)}`;
         } catch {
-          // Refresh also failed — user is truly logged out, don't keep reconnecting
+          connectingRef.current = false;
           return;
         }
       }
-      // Other errors (network, 5xx) — try connecting with just the cookie
+      // 5xx / network errors — fall through and try connecting with cookie only
     }
 
     try {
@@ -124,6 +125,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
       setStatus('connecting');
 
       ws.onopen = () => {
+        connectingRef.current = false;
         setStatus('connected');
         reconnectDelay.current = 1000;
       };
@@ -134,18 +136,15 @@ export function WsProvider({ children }: { children: ReactNode }) {
           if (msg.type === 'auth-ok' && 'user_id' in msg) {
             setUserId(msg.user_id);
           }
-          // On auth-error from server, attempt refresh and reconnect
           if (msg.type === 'auth-error') {
             api.auth.refresh().then(() => {
               ws.close();
             }).catch(() => {
-              // refresh failed — stop reconnecting
               intentionalClose.current = true;
               ws.close();
             });
             return;
           }
-          // Dispatch to listeners
           const set = listenersRef.current.get(msg.type);
           if (set) set.forEach((cb) => (cb as (m: WsServerMessage) => void)(msg));
         } catch {
@@ -154,13 +153,13 @@ export function WsProvider({ children }: { children: ReactNode }) {
       };
 
       ws.onclose = () => {
+        connectingRef.current = false;
         setStatus('disconnected');
         wsRef.current = null;
         if (intentionalClose.current) {
           intentionalClose.current = false;
           return;
         }
-        // Reconnect with exponential backoff (max 30s)
         reconnectTimer.current = setTimeout(() => {
           reconnectDelay.current = Math.min(reconnectDelay.current * 2, 30000);
           connect();
@@ -171,7 +170,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
         ws.close();
       };
     } catch {
-      // WebSocket constructor can throw in some environments
+      connectingRef.current = false;
       setStatus('disconnected');
     }
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps

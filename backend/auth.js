@@ -180,13 +180,18 @@ router.post('/refresh', requireAuth, async (req, res) => {
 
 // GET /api/auth/ws-ticket — short-lived JWT for WebSocket authentication
 router.get('/ws-ticket', requireAuth, (req, res) => {
-  if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
-  const ticket = jwt.sign(
-    { sub: req.user.id, email: req.user.email, role: req.user.role },
-    JWT_SECRET,
-    { expiresIn: '5m' },
-  );
-  res.json({ ticket });
+  try {
+    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
+    const ticket = jwt.sign(
+      { sub: req.user.id, email: req.user.email, role: req.user.role },
+      JWT_SECRET,
+      { expiresIn: '5m' },
+    );
+    res.json({ ticket });
+  } catch (err) {
+    console.error('GET /api/auth/ws-ticket error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 // POST /api/auth/logout
