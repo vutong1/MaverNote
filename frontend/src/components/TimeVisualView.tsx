@@ -220,7 +220,8 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
   const [availablePage, setAvailablePage] = useState(1);
   const [segments, setSegments] = useState<SegmentTime[]>(DEFAULT_SEGMENT_TIMES);
   const [isEditingSettings, setIsEditingSettings] = useState(false);
-  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
 
   const saveGen = useRef(0);
   const loadGen = useRef(0);
@@ -619,10 +620,29 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
                 {taskArcsAM.map((arc) => {
                   const isHovered = hoveredSlot?.item.taskId === arc.taskId;
                   const task = arc.task!;
+                  // Pad angles by 1.5 deg on each side to create visual gap between adjacent arcs
+                  const GAP = 1.5;
+                  const sa = arc.startAngle + GAP;
+                  const ea = arc.endAngle - GAP;
+                  if (ea <= sa) return null;
                   return (
-                    <g key={`am-task-${arc.taskId}`} onMouseEnter={() => setHoveredSlot({ segment: arc.segment, item: arc, taskData: task })} onMouseLeave={() => setHoveredSlot(null)} style={{ cursor: 'pointer' }}>
-                      <path d={describeArc(CX, CY, TASK_R, arc.startAngle, arc.endAngle)} fill="none" stroke={priorityColor(task.priority)} strokeWidth={isHovered ? 14 : 10} strokeLinecap="round" opacity={isHovered ? 1 : 0.85} filter={isHovered ? 'url(#tv-glow)' : undefined} />
-                      {(() => { const p = polarToCartesian(CX, CY, TASK_R, arc.startAngle); return <circle cx={p.x} cy={p.y} r={3} fill={priorityColor(task.priority)} />; })()}
+                    <g key={`am-task-${arc.taskId}`}
+                      onMouseEnter={(e) => { setHoveredSlot({ segment: arc.segment, item: arc, taskData: task }); setTooltipPos({ x: e.clientX, y: e.clientY }); }}
+                      onMouseMove={(e) => setTooltipPos({ x: e.clientX, y: e.clientY })}
+                      onMouseLeave={() => { setHoveredSlot(null); setTooltipPos(null); }}
+                      onClick={(e) => { setHoveredSlot({ segment: arc.segment, item: arc, taskData: task }); setTooltipPos({ x: e.clientX, y: e.clientY }); }}
+                      style={{ cursor: 'pointer' }}>
+                      <path
+                        d={describeArc(CX, CY, TASK_R, sa, ea)}
+                        fill="none"
+                        stroke={priorityColor(task.priority)}
+                        strokeWidth={isHovered ? 14 : 10}
+                        strokeLinecap="round"
+                        opacity={isHovered ? 1 : 0.8}
+                        style={{ transition: 'stroke-width 0.2s ease, opacity 0.2s ease, filter 0.2s ease' }}
+                        filter={isHovered ? 'url(#tv-glow)' : undefined}
+                      />
+                      {(() => { const p = polarToCartesian(CX, CY, TASK_R, sa); return <circle cx={p.x} cy={p.y} r={2.5} fill={priorityColor(task.priority)} opacity={0.7} />; })()}
                     </g>
                   );
                 })}
@@ -677,10 +697,28 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
                 {taskArcsPM.map((arc) => {
                   const isHovered = hoveredSlot?.item.taskId === arc.taskId;
                   const task = arc.task!;
+                  const GAP = 1.5;
+                  const sa = arc.startAngle + GAP;
+                  const ea = arc.endAngle - GAP;
+                  if (ea <= sa) return null;
                   return (
-                    <g key={`pm-task-${arc.taskId}`} onMouseEnter={() => setHoveredSlot({ segment: arc.segment, item: arc, taskData: task })} onMouseLeave={() => setHoveredSlot(null)} style={{ cursor: 'pointer' }}>
-                      <path d={describeArc(CX, CY, TASK_R, arc.startAngle, arc.endAngle)} fill="none" stroke={priorityColor(task.priority)} strokeWidth={isHovered ? 14 : 10} strokeLinecap="round" opacity={isHovered ? 1 : 0.85} filter={isHovered ? 'url(#tv-glow)' : undefined} />
-                      {(() => { const p = polarToCartesian(CX, CY, TASK_R, arc.startAngle); return <circle cx={p.x} cy={p.y} r={3} fill={priorityColor(task.priority)} />; })()}
+                    <g key={`pm-task-${arc.taskId}`}
+                      onMouseEnter={(e) => { setHoveredSlot({ segment: arc.segment, item: arc, taskData: task }); setTooltipPos({ x: e.clientX, y: e.clientY }); }}
+                      onMouseMove={(e) => setTooltipPos({ x: e.clientX, y: e.clientY })}
+                      onMouseLeave={() => { setHoveredSlot(null); setTooltipPos(null); }}
+                      onClick={(e) => { setHoveredSlot({ segment: arc.segment, item: arc, taskData: task }); setTooltipPos({ x: e.clientX, y: e.clientY }); }}
+                      style={{ cursor: 'pointer' }}>
+                      <path
+                        d={describeArc(CX, CY, TASK_R, sa, ea)}
+                        fill="none"
+                        stroke={priorityColor(task.priority)}
+                        strokeWidth={isHovered ? 14 : 10}
+                        strokeLinecap="round"
+                        opacity={isHovered ? 1 : 0.8}
+                        style={{ transition: 'stroke-width 0.2s ease, opacity 0.2s ease, filter 0.2s ease' }}
+                        filter={isHovered ? 'url(#tv-glow)' : undefined}
+                      />
+                      {(() => { const p = polarToCartesian(CX, CY, TASK_R, sa); return <circle cx={p.x} cy={p.y} r={2.5} fill={priorityColor(task.priority)} opacity={0.7} />; })()}
                     </g>
                   );
                 })}
@@ -702,18 +740,45 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
                 <text x={CX} y={CY + 10} textAnchor="middle" fill="var(--text-tertiary)" fontSize={9} fontWeight={500}>PM</text>
               </svg>
             </div>
-            {/* Tooltip for dragged/hovered task */}
-            {hoveredSlot && (
-              <div className="mt-4 px-4 py-3 rounded-xl shadow-md text-[12px] w-full max-w-[340px]" style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
-                <div className="font-semibold truncate">{hoveredSlot.taskData.title}</div>
-                <div className="flex items-center gap-2 mt-1" style={{ color: 'var(--text-tertiary)' }}>
-                  <Clock size={10} />
+            {/* Floating tooltip — fixed position, no layout shift */}
+            {hoveredSlot && tooltipPos && (
+              <div
+                style={{
+                  position: 'fixed',
+                  left: tooltipPos.x + 14,
+                  top: tooltipPos.y - 12,
+                  zIndex: 9999,
+                  pointerEvents: 'none',
+                  background: 'var(--card-bg-solid, var(--card-bg))',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 12,
+                  padding: '10px 14px',
+                  boxShadow: '0 8px 32px rgba(0,0,0,0.18)',
+                  minWidth: 180,
+                  maxWidth: 260,
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
+                  animation: 'tvTooltipIn 0.15s ease',
+                }}
+              >
+                <style>{`@keyframes tvTooltipIn { from { opacity:0; transform:translateY(4px) } to { opacity:1; transform:translateY(0) } }`}</style>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {hoveredSlot.taskData.title}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                  <Clock size={11} />
                   {(() => {
                     const t = segmentOffsetToTime(hoveredSlot.item.segment, hoveredSlot.item.startMinute, segments);
                     const e = segmentOffsetToTime(hoveredSlot.item.segment, hoveredSlot.item.startMinute + hoveredSlot.item.durationMinutes, segments);
                     return `${formatTime(t.hour, t.minute)} – ${formatTime(e.hour, e.minute)}`;
                   })()}
-                  <span>({hoveredSlot.item.durationMinutes}m)</span>
+                  <span style={{ color: 'var(--text-tertiary)', fontSize: 11 }}>({hoveredSlot.item.durationMinutes}m)</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ width: 8, height: 8, borderRadius: 3, background: priorityColor(hoveredSlot.taskData.priority), flexShrink: 0 }} />
+                  <span style={{ fontSize: 11, color: 'var(--text-tertiary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    {hoveredSlot.item.segment} · {hoveredSlot.taskData.priority}
+                  </span>
                 </div>
               </div>
             )}
