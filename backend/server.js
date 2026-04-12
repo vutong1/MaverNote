@@ -4180,12 +4180,26 @@ app.delete('/api/finance/jars/:id', requireAuth, writeLimiter, async (req, res) 
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
+/** YYYY-MM-DD or ISO string for the aggregate "Monthly income distribution" transaction (default: now). */
+function parseFinanceDistributionDate(body) {
+  const raw = body?.date ?? body?.distributionDate;
+  if (raw == null || raw === '') return new Date();
+  const s = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, mo, d] = s.split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, d, 12, 0, 0, 0));
+  }
+  const t = new Date(s);
+  return Number.isNaN(t.getTime()) ? new Date() : t;
+}
+
 // Distribute income: add proportional amounts to each jar
 app.post('/api/finance/jars/distribute', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { amount } = req.body;
     const income = Math.max(0, Number(amount) || 0);
     if (!income) return res.status(400).json({ error: 'Amount must be > 0' });
+    const txDate = parseFinanceDistributionDate(req.body);
     const jars = await db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1', [req.user.id]);
     await db.transaction(async (client) => {
       for (const jar of jars) {
@@ -4193,8 +4207,8 @@ app.post('/api/finance/jars/distribute', requireAuth, writeLimiter, async (req, 
         await client.execute('UPDATE finance_jars SET balance = balance + $1, updated_at = NOW() WHERE id = $2', [add, jar.id]);
       }
       await client.execute(
-        'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7)',
-        [uuidv4(), req.user.id, null, 'income', income, 'Monthly income distribution', 'income']
+        'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [uuidv4(), req.user.id, null, 'income', income, 'Monthly income distribution', txDate, 'income']
       );
     });
     const updated = await db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1 ORDER BY sort_order', [req.user.id]);
@@ -4608,6 +4622,7 @@ function normalizeRelationship(r) {
     years_known: Number(r.years_known),
     is_archived: Number(r.is_archived),
     interaction_count: r.interaction_count !== undefined ? Number(r.interaction_count) : undefined,
+    birthday_reminder_days: r.birthday_reminder_days !== undefined ? Math.max(0, Math.min(90, Number(r.birthday_reminder_days) || 0)) : 0,
   };
 }
 
@@ -4706,17 +4721,19 @@ app.post('/api/relationships', requireAuth, writeLimiter, async (req, res) => {
       email = '', address = '', avatar = '', occupation = '', industry = '',
       years_known = 0, how_we_met = '', notes = '', how_they_helped = '',
       tags = [], social_links = {}, importance = 'medium', trust_level = 'neutral',
+      birthday_reminder_days = 0,
     } = req.body;
     if (!name || typeof name !== 'string') return res.status(400).json({ error: 'name is required' });
     if (!VALID_RELATIONSHIP_TYPES.has(relationship_type)) return res.status(400).json({ error: `Invalid relationship_type: ${relationship_type}` });
     if (!VALID_TRUST_LEVELS.has(trust_level)) return res.status(400).json({ error: `Invalid trust_level: ${trust_level}` });
     if (!VALID_IMPORTANCE_LEVELS.has(importance)) return res.status(400).json({ error: `Invalid importance: ${importance}` });
+    const remind = Math.max(0, Math.min(90, parseInt(String(birthday_reminder_days), 10) || 0));
     const id = uuidv4();
     const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM relationships WHERE user_id = $1', [uid]);
     await db.execute(
-      `INSERT INTO relationships (id, user_id, name, relationship_type, age, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, tags, social_links, importance, trust_level, karma_score, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,100,$21)`,
-      [id, uid, name.trim(), relationship_type, age || null, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, JSON.stringify(tags), JSON.stringify(social_links), importance, trust_level, (maxOrder?.m || 0) + 1]
+      `INSERT INTO relationships (id, user_id, name, relationship_type, age, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, tags, social_links, importance, trust_level, karma_score, sort_order, birthday_reminder_days)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,100,$21,$22)`,
+      [id, uid, name.trim(), relationship_type, age || null, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, JSON.stringify(tags), JSON.stringify(social_links), importance, trust_level, (maxOrder?.m || 0) + 1, remind]
     );
     const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1', [id]);
     res.status(201).json({ contact: normalizeRelationship(contact) });
@@ -4733,13 +4750,14 @@ app.put('/api/relationships/:id', requireAuth, writeLimiter, async (req, res) =>
       return res.status(400).json({ error: `Invalid trust_level: ${req.body.trust_level}` });
     if (req.body.importance !== undefined && !VALID_IMPORTANCE_LEVELS.has(req.body.importance))
       return res.status(400).json({ error: `Invalid importance: ${req.body.importance}` });
-    const allowed = ['name','relationship_type','age','birthday','phone','email','address','avatar','occupation','industry','years_known','how_we_met','notes','how_they_helped','tags','social_links','importance','trust_level','is_archived','last_contact_at'];
+    const allowed = ['name','relationship_type','age','birthday','phone','email','address','avatar','occupation','industry','years_known','how_we_met','notes','how_they_helped','tags','social_links','importance','trust_level','is_archived','last_contact_at','birthday_reminder_days'];
     const sets = []; const params = []; let idx = 1;
     for (const key of allowed) {
       if (req.body[key] !== undefined) {
         sets.push(`${key} = $${idx++}`);
         let v = req.body[key];
         if (key === 'is_archived') v = v ? 1 : 0;
+        if (key === 'birthday_reminder_days') v = Math.max(0, Math.min(90, parseInt(String(v), 10) || 0));
         if (key === 'tags' || key === 'social_links') v = JSON.stringify(v);
         params.push(v);
       }

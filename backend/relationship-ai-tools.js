@@ -81,6 +81,10 @@ function getRelationshipTools() {
             how_they_helped: { type: 'string', description: 'How this person has helped you' },
             importance: { type: 'string', description: 'Importance level: critical, high, medium, low' },
             trust_level: { type: 'string', description: 'Trust level: high, medium, neutral, low, blocked' },
+            birthday_reminder_days: {
+              type: 'number',
+              description: 'Notify this many days before birthday (0 = off, max 90)',
+            },
           },
           required: ['name'],
         },
@@ -146,6 +150,7 @@ function getRelationshipTools() {
             importance: { type: 'string' },
             trust_level: { type: 'string' },
             is_archived: { type: 'boolean' },
+            birthday_reminder_days: { type: 'number', description: 'Days before birthday to remind (0 = off)' },
           },
           required: ['relationship_id'],
         },
@@ -251,15 +256,17 @@ async function addRelationship(args, userId) {
     email = '', occupation = '', industry = '', years_known = 0,
     how_we_met = '', notes = '', how_they_helped = '',
     importance = 'medium', trust_level = 'neutral',
+    birthday_reminder_days = 0,
   } = args;
+  const remind = Math.max(0, Math.min(90, parseInt(String(birthday_reminder_days), 10) || 0));
 
   await execute(
     `INSERT INTO relationships
       (id, user_id, name, relationship_type, age, birthday, phone, email, occupation, industry,
-       years_known, how_we_met, notes, how_they_helped, importance, trust_level, karma_score)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,100)`,
+       years_known, how_we_met, notes, how_they_helped, importance, trust_level, karma_score, birthday_reminder_days)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,100,$17)`,
     [id, userId, name, relationship_type, age, birthday, phone, email, occupation, industry,
-     years_known, how_we_met, notes, how_they_helped, importance, trust_level]
+     years_known, how_we_met, notes, how_they_helped, importance, trust_level, remind]
   );
 
   const contact = await queryOne('SELECT * FROM relationships WHERE id = $1', [id]);
@@ -347,14 +354,17 @@ async function updateRelationship(args, userId) {
 
   const allowed = ['name','relationship_type','age','birthday','phone','email','address',
     'occupation','industry','years_known','how_we_met','notes','how_they_helped',
-    'importance','trust_level','is_archived'];
+    'importance','trust_level','is_archived','birthday_reminder_days'];
   const sets = [];
   const params = [];
   let idx = 1;
   for (const key of allowed) {
     if (fields[key] !== undefined) {
       sets.push(`${key} = $${idx++}`);
-      params.push(key === 'is_archived' ? (fields[key] ? 1 : 0) : fields[key]);
+      let v = fields[key];
+      if (key === 'is_archived') v = v ? 1 : 0;
+      if (key === 'birthday_reminder_days') v = Math.max(0, Math.min(90, parseInt(String(v), 10) || 0));
+      params.push(v);
     }
   }
   if (sets.length === 0) return { error: 'No valid fields to update' };

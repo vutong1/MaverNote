@@ -221,7 +221,7 @@ function Modal({ title, onClose, children, size = 'md' }: { title: string; onClo
   );
 }
 
-function FF({ label, children }: { label: string; children: React.ReactNode }) {
+function FF({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
       <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</label>
@@ -483,7 +483,12 @@ export default function FinancePage() {
 
   // Income modal
   const [incomeInput, setIncomeInput] = useState('');
+  const [incomeDistributionDate, setIncomeDistributionDate] = useState('');
   const [showIncomeModal, setShowIncomeModal] = useState(false);
+
+  useEffect(() => {
+    if (showIncomeModal) setIncomeDistributionDate(new Date().toISOString().slice(0, 10));
+  }, [showIncomeModal]);
 
   const loadAll = async () => {
     setLoading(true);
@@ -524,9 +529,11 @@ export default function FinancePage() {
   const jarPctTotal = jars.reduce((s, j) => s + j.percentage, 0);
 
   // ── Distribute income across jars via API
-  const distributeIncome = async (amount: number) => {
+  const distributeIncome = async (amount: number, distributionDate?: string) => {
     try {
-      const updatedJars = await ffetch<Jar[]>('/finance/jars/distribute', { method: 'POST', body: JSON.stringify({ amount }) });
+      const body: { amount: number; date?: string } = { amount };
+      if (distributionDate && /^\d{4}-\d{2}-\d{2}$/.test(distributionDate)) body.date = distributionDate;
+      const updatedJars = await ffetch<Jar[]>('/finance/jars/distribute', { method: 'POST', body: JSON.stringify(body) });
       setJars(updatedJars);
       const fresh = await ffetch<Transaction[]>('/finance/transactions');
       setTransactions(fresh);
@@ -935,6 +942,17 @@ export default function FinancePage() {
           <FF label="Monthly Income ($)">
             <input type="number" style={inputStyle} value={incomeInput} onChange={e => setIncomeInput(e.target.value)} placeholder="e.g. 5000" min="0" autoFocus />
           </FF>
+          <FF label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Calendar size={12} /> Distribution date</span>}>
+            <input
+              type="date"
+              style={inputStyle}
+              value={incomeDistributionDate}
+              onChange={e => setIncomeDistributionDate(e.target.value)}
+            />
+          </FF>
+          <p style={{ fontSize: 12, color: 'var(--text-tertiary)', margin: '0 0 14px', lineHeight: 1.5 }}>
+            This date is recorded on the <strong style={{ color: 'var(--text-primary)' }}>Monthly income distribution</strong> transaction when you use <strong>Save &amp; Distribute</strong> (payday / statement date).
+          </p>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px', lineHeight: 1.6 }}>
             Setting your income allows automatic distribution across your 7 jars based on your configured percentages.
           </p>
@@ -944,7 +962,7 @@ export default function FinancePage() {
               if (amt > 0) {
                 await ffetch('/finance/settings', { method: 'PUT', body: JSON.stringify({ monthlyIncome: amt }) });
                 setMonthlyIncome(amt);
-                await distributeIncome(amt);
+                await distributeIncome(amt, incomeDistributionDate || undefined);
               }
               setShowIncomeModal(false); setIncomeInput('');
             }} style={{ flex: 1, padding: '10px', borderRadius: 10, border: 'none', background: '#34c759', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>

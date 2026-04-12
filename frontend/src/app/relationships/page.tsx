@@ -10,7 +10,7 @@ import {
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
   Heart, TrendingUp, TrendingDown, AlertCircle,
   Filter, BarChart2, Loader2, ChevronDown, ChevronUp,
-  UserCheck, Award, Flame, Handshake, Sparkles, MessageSquare,
+  UserCheck, Award, Flame, Handshake, Sparkles, MessageSquare, Cake,
 } from 'lucide-react';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -54,6 +54,7 @@ interface Relationship {
   created_at: string;
   updated_at: string;
   interaction_count?: number;
+  birthday_reminder_days: number;
 }
 
 interface Interaction {
@@ -115,6 +116,15 @@ const IMPORTANCE_LEVELS: { value: ImportanceLevel; label: string; color: string 
   { value: 'high', label: 'High', color: '#ff9500' },
   { value: 'medium', label: 'Medium', color: '#007aff' },
   { value: 'low', label: 'Low', color: '#86868b' },
+];
+
+const BIRTHDAY_REMINDER_OPTIONS: { value: string; label: string }[] = [
+  { value: '0', label: 'Off' },
+  { value: '1', label: '1 day before' },
+  { value: '3', label: '3 days before' },
+  { value: '7', label: '7 days before' },
+  { value: '14', label: '14 days before' },
+  { value: '30', label: '30 days before' },
 ];
 
 const INTERACTION_TYPES: { value: InteractionType; label: string; emoji: string; defaultDelta: number; color: string }[] = [
@@ -186,6 +196,64 @@ function timeAgo(iso: string) {
   return `${Math.floor(days / 365)}y ago`;
 }
 
+function parseBirthdayDayMonth(s: string): { d: number; m: number } | null {
+  const t = s.trim();
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  if (!m) return null;
+  const d = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return { d, m: mo };
+}
+
+function daysUntilNextBirthday(dm: { d: number; m: number }, now = new Date()): number {
+  const y = now.getFullYear();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let next = new Date(y, dm.m - 1, dm.d);
+  if (next.getTime() < today.getTime()) next = new Date(y + 1, dm.m - 1, dm.d);
+  return Math.round((next.getTime() - today.getTime()) / 86400000);
+}
+
+function formatBirthdayCountdown(days: number): string {
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  return `in ${days} days`;
+}
+
+function useBirthdayNotifications(contacts: Relationship[]) {
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
+    const eligible = contacts.filter(
+      c => !c.is_archived && (Number(c.birthday_reminder_days) || 0) > 0 && parseBirthdayDayMonth(c.birthday)
+    );
+    if (eligible.length === 0) return;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const run = () => {
+      for (const c of eligible) {
+        const remind = Number(c.birthday_reminder_days) || 0;
+        const dm = parseBirthdayDayMonth(c.birthday);
+        if (!dm) continue;
+        const days = daysUntilNextBirthday(dm);
+        if (days < 0 || days > remind) continue;
+        const storageKey = `birthday-notify-${c.id}-${todayKey}`;
+        if (localStorage.getItem(storageKey)) continue;
+        try {
+          new Notification(`Birthday: ${c.name}`, {
+            body: days === 0 ? 'Birthday is today!' : `Birthday ${formatBirthdayCountdown(days)} (${c.birthday})`,
+          });
+          localStorage.setItem(storageKey, '1');
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    if (Notification.permission === 'granted') run();
+    else if (Notification.permission === 'default') {
+      void Notification.requestPermission().then(p => { if (p === 'granted') run(); });
+    }
+  }, [contacts]);
+}
+
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function KarmaBar({ score }: { score: number }) {
@@ -239,13 +307,14 @@ interface ContactFormData {
   importance: ImportanceLevel;
   trust_level: TrustLevel;
   tags: string;
+  birthday_reminder_days: string;
 }
 
 const EMPTY_FORM: ContactFormData = {
   name: '', relationship_type: 'friend', age: '', birthday: '', phone: '',
   email: '', address: '', avatar: '', occupation: '', industry: '',
   years_known: '0', how_we_met: '', notes: '', how_they_helped: '',
-  importance: 'medium', trust_level: 'neutral', tags: '',
+  importance: 'medium', trust_level: 'neutral', tags: '', birthday_reminder_days: '0',
 };
 
 function ContactForm({ initial, onSave, onCancel, saving }: {
@@ -313,6 +382,14 @@ function ContactForm({ initial, onSave, onCancel, saving }: {
                 <input value={form.birthday} onChange={e => set('birthday', e.target.value)} placeholder="DD/MM/YYYY" />
               </Field>
             </div>
+            <Field label="Birthday reminder (browser)">
+              <select value={form.birthday_reminder_days} onChange={e => set('birthday_reminder_days', e.target.value)}>
+                {BIRTHDAY_REMINDER_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </Field>
+            <p style={{ fontSize: 11, color: 'var(--text-tertiary)', margin: '-4px 0 0', lineHeight: 1.4 }}>
+              While this tab is open, you may get one notification per contact per day when their birthday falls within the window (requires permission).
+            </p>
             <Field label="Tags (comma-separated)">
               <input value={form.tags} onChange={e => set('tags', e.target.value)} placeholder="investor, mentor, tech..." />
             </Field>
@@ -430,6 +507,44 @@ function LogInteractionForm({ onSave, onCancel, saving }: {
           {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : null}
           Log Interaction
         </button>
+      </div>
+    </div>
+  );
+}
+
+function UpcomingBirthdaysPanel({ contacts, onSelect }: { contacts: Relationship[]; onSelect: (c: Relationship) => void }) {
+  const rows = contacts
+    .filter(c => !c.is_archived && c.birthday?.trim())
+    .map(c => {
+      const dm = parseBirthdayDayMonth(c.birthday);
+      if (!dm) return null;
+      return { contact: c, days: daysUntilNextBirthday(dm) };
+    })
+    .filter((x): x is { contact: Relationship; days: number } => x !== null)
+    .sort((a, b) => a.days - b.days)
+    .slice(0, 14);
+
+  if (rows.length === 0) return null;
+
+  return (
+    <div style={{ marginBottom: 16, padding: '14px 16px', borderRadius: 12, border: '1px solid var(--border-color)', background: 'color-mix(in srgb, #ff6b35 6%, var(--sidebar-hover))' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+        <Cake size={16} style={{ color: '#ff6b35' }} />
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Upcoming birthdays</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {rows.map(({ contact, days }) => (
+          <button key={contact.id} type="button" onClick={() => onSelect(contact)}
+            style={{
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 8,
+              border: '1px solid var(--border-color)', background: 'var(--card-bg)', cursor: 'pointer', textAlign: 'left',
+            }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{contact.name}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-tertiary)', flexShrink: 0 }}>
+              {formatBirthdayCountdown(days)} · {contact.birthday}
+            </span>
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -596,6 +711,17 @@ function ContactDetail({ contact, interactions, onBack, onEdit, onLogInteraction
           {contact.address && <InfoItem icon={<MapPin size={13} />} label="Address" value={contact.address} />}
           {contact.age != null && <InfoItem icon={<Calendar size={13} />} label="Age" value={`${contact.age} years`} />}
           {contact.birthday && <InfoItem icon={<Calendar size={13} />} label="Birthday" value={contact.birthday} />}
+          {(() => {
+            const dm = contact.birthday ? parseBirthdayDayMonth(contact.birthday) : null;
+            if (!dm || !(Number(contact.birthday_reminder_days) || 0)) return null;
+            return (
+              <InfoItem
+                icon={<Cake size={13} />}
+                label="Birthday reminder"
+                value={`${contact.birthday_reminder_days} day(s) before — next: ${formatBirthdayCountdown(daysUntilNextBirthday(dm))}`}
+              />
+            );
+          })()}
           {contact.years_known > 0 && <InfoItem icon={<Clock size={13} />} label="Known for" value={`${contact.years_known} year${contact.years_known !== 1 ? 's' : ''}`} />}
         </div>
 
@@ -915,6 +1041,7 @@ function RelationshipsInner() {
         age: form.age !== '' && form.age != null ? Number(form.age) : null,
         years_known: Number(form.years_known),
         tags: form.tags ? form.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
+        birthday_reminder_days: Math.max(0, Math.min(90, Number(form.birthday_reminder_days) || 0)),
       };
       if (editingContact) {
         await api.relationships.update(editingContact.id, body);
@@ -958,6 +1085,7 @@ function RelationshipsInner() {
 
   // API already filters by search/type/importance — use contacts directly
   const filteredContacts = contacts;
+  useBirthdayNotifications(filteredContacts);
 
   return (
     <>
@@ -1083,26 +1211,32 @@ function RelationshipsInner() {
                       )
                       : viewMode === 'grid'
                         ? (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
-                            {filteredContacts.map(c => (
-                              <ContactCard key={c.id} contact={c} viewMode={viewMode}
-                                onClick={() => openDetail(c)}
-                                onEdit={() => { setEditingContact(c); setPanelMode('edit'); }}
-                                onDelete={() => deleteContact(c.id)}
-                              />
-                            ))}
-                          </div>
+                          <>
+                            <UpcomingBirthdaysPanel contacts={filteredContacts} onSelect={c => { void openDetail(c); }} />
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+                              {filteredContacts.map(c => (
+                                <ContactCard key={c.id} contact={c} viewMode={viewMode}
+                                  onClick={() => openDetail(c)}
+                                  onEdit={() => { setEditingContact(c); setPanelMode('edit'); }}
+                                  onDelete={() => deleteContact(c.id)}
+                                />
+                              ))}
+                            </div>
+                          </>
                         )
                         : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {filteredContacts.map(c => (
-                              <ContactCard key={c.id} contact={c} viewMode={viewMode}
-                                onClick={() => openDetail(c)}
-                                onEdit={() => { setEditingContact(c); setPanelMode('edit'); }}
-                                onDelete={() => deleteContact(c.id)}
-                              />
-                            ))}
-                          </div>
+                          <>
+                            <UpcomingBirthdaysPanel contacts={filteredContacts} onSelect={c => { void openDetail(c); }} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {filteredContacts.map(c => (
+                                <ContactCard key={c.id} contact={c} viewMode={viewMode}
+                                  onClick={() => openDetail(c)}
+                                  onEdit={() => { setEditingContact(c); setPanelMode('edit'); }}
+                                  onDelete={() => deleteContact(c.id)}
+                                />
+                              ))}
+                            </div>
+                          </>
                         )
                   }
                 </div>
@@ -1152,6 +1286,7 @@ function RelationshipsInner() {
                     notes: editingContact.notes, how_they_helped: editingContact.how_they_helped,
                     importance: editingContact.importance, trust_level: editingContact.trust_level,
                     tags: Array.isArray(editingContact.tags) ? editingContact.tags.join(', ') : '',
+                    birthday_reminder_days: String(Number(editingContact.birthday_reminder_days) || 0),
                   } : undefined}
                   onSave={saveContact}
                   onCancel={() => { setPanelMode(editingContact ? 'detail' : 'list'); setEditingContact(null); }}
