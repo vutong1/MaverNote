@@ -850,6 +850,7 @@ function HomeInner() {
                 assignableUsers={assignableUsers}
                 onAddSubtask={handleAddSubtask}
                 onReorderTasks={handleReorderTasks}
+                workspaceId={workspaceId}
               />
             )}
 

@@ -8,9 +8,8 @@ import {
   TrendingUp, TrendingDown,
   Zap, Banknote, ArrowUpRight, ArrowDownLeft,
   CreditCard, Building2, Home, Car, Coins, Diamond,
-  Users, FileText, DollarSign, BarChart2, Target, Rocket,
-  PiggyBank, Heart, BookOpen, PartyPopper, AlertTriangle,
-  CheckCircle2, TrendingDown as TrendDown,
+  Users, FileText, DollarSign, BarChart2, Target,
+  PiggyBank, AlertTriangle, CheckCircle2, Calendar,
 } from 'lucide-react';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -369,7 +368,7 @@ function GoalCard({ goal, onEdit, onDelete, onAddFunds }: { goal: FinancialGoal;
         <div style={{ height: 8, background: 'var(--border-color)', borderRadius: 999, overflow: 'hidden' }}>
           <div style={{ height: '100%', width: `${pct}%`, background: `linear-gradient(90deg, ${goal.color}, color-mix(in srgb, ${goal.color} 70%, #fff))`, borderRadius: 999, transition: 'width 0.5s ease' }} />
         </div>
-        {goal.targetDate && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>🗓 Target: {new Date(goal.targetDate).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</div>}
+        {goal.targetDate && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 3 }}><Calendar size={11} /> Target: {new Date(goal.targetDate).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</div>}
       </div>
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

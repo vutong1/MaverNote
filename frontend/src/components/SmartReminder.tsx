@@ -209,6 +209,14 @@ export default function SmartReminder() {
     }
   }, [workspaceId]);
 
+  // Reset refs and state when workspace changes
+  useEffect(() => {
+    initializedRef.current = false;
+    prevKeysRef.current = new Set();
+    setAlerts([]);
+    setToasts([]);
+  }, [workspaceId]);
+
   // Polling: check immediately + every 60 s
   useEffect(() => {
     void runCheck();

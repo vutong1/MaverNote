@@ -2498,7 +2498,7 @@ Rules:
     res.json(out);
   } catch (err) {
     console.error('POST /api/ai/parse-task error:', err);
-    res.status(500).json({ error: err.message || 'Internal server error' });
+    res.status(500).json({ error: 'Failed to parse task with AI' });
   }
 });
 
@@ -2533,7 +2533,7 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('AI chat error:', err);
-    res.status(500).json({ error: err.message || 'AI chat failed' });
+    res.status(500).json({ error: 'AI chat failed' });
   }
 });
 
@@ -2556,7 +2556,8 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
-    throw err;
+    console.error('AI stream auth error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
   }
   const normalized = messages
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -2800,9 +2801,7 @@ app.delete('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
 
 app.get('/api/docs/:id/comments', requireAuth, async (req, res) => {
   try {
-    const doc = await db.queryOne('SELECT id, workspace_id FROM docs WHERE id = $1', [req.params.id]);
-    if (!doc) return res.status(404).json({ error: 'Document not found' });
-    await assertWorkspaceAccess(req.user.id, doc.workspace_id);
+    await assertDocReadAccess(req.user.id, req.params.id);
     const rows = await db.queryAll(`
       SELECT dc.*, u.name as user_name, u.email as user_email
       FROM doc_comments dc
@@ -2819,9 +2818,9 @@ app.get('/api/docs/:id/comments', requireAuth, async (req, res) => {
 
 app.post('/api/docs/:id/comments', requireAuth, writeLimiter, async (req, res) => {
   try {
+    const docAccess = await assertDocReadAccess(req.user.id, req.params.id);
     const doc = await db.queryOne('SELECT id, title, workspace_id FROM docs WHERE id = $1', [req.params.id]);
     if (!doc) return res.status(404).json({ error: 'Document not found' });
-    await assertWorkspaceAccess(req.user.id, doc.workspace_id);
     const { content, content_html, parent_comment_id } = req.body || {};
     if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
     if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
@@ -3340,7 +3339,10 @@ app.delete('/api/time-entries/:id', requireAuth, writeLimiter, async (req, res) 
   try {
     const entry = await db.queryOne('SELECT * FROM time_entries WHERE id = $1', [req.params.id]);
     if (!entry) return res.status(404).json({ error: 'Time entry not found' });
-    await assertWorkspaceAccess(req.user.id, entry.workspace_id);
+    const role = await assertWorkspaceAccess(req.user.id, entry.workspace_id);
+    if (entry.user_id !== req.user.id && role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'You can only delete your own time entries' });
+    }
     await db.execute('DELETE FROM time_entries WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
@@ -3610,17 +3612,28 @@ app.get('/api/workspaces/:id/settings/:key', requireAuth, async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
+const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
+  'kanban_columns', 'default_view', 'notification_prefs', 'theme', 'logo_url',
+  'category_sort', 'task_defaults', 'sprint_defaults', 'time_tracking_enabled',
+]);
+const MAX_SETTINGS_VALUE_SIZE = 64 * 1024; // 64 KB
+
 app.put('/api/workspaces/:id/settings/:key', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { id: workspaceId, key } = req.params;
+    if (!ALLOWED_WORKSPACE_SETTINGS_KEYS.has(key)) {
+      return res.status(400).json({ error: `Unknown settings key: ${key}` });
+    }
     const member = await db.queryOne('SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [workspaceId, req.user.id]);
     if (!member && req.user.role !== 'admin') return res.status(403).json({ error: 'Not a member' });
     const { value } = req.body;
     if (value === undefined) return res.status(400).json({ error: 'value is required' });
+    const serialized = JSON.stringify(value);
+    if (serialized.length > MAX_SETTINGS_VALUE_SIZE) return res.status(400).json({ error: 'Value too large' });
     await db.execute(
       `INSERT INTO workspace_settings (id, workspace_id, key, value) VALUES ($1, $2, $3, $4)
        ON CONFLICT (workspace_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-      [uuidv4(), workspaceId, key, JSON.stringify(value)]
+      [uuidv4(), workspaceId, key, serialized]
     );
     res.json({ ok: true, value });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
@@ -4210,7 +4223,7 @@ app.get('/api/finance/overview', requireAuth, async (req, res) => {
 });
 
 app.use((req, res) => {
-  res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
+  res.status(404).json({ error: 'Not found' });
 });
 
 app.use((err, req, res, _next) => {

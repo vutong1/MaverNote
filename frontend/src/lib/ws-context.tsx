@@ -200,8 +200,15 @@ export function WsProvider({ children }: { children: ReactNode }) {
       wsRef.current = null;
       setStatus('disconnected');
       setUserId(null);
+      listenersRef.current = new Map();
       return;
     }
+
+    // Reset unmounted flag so reconnection works after re-login without full page reload
+    unmountedRef.current = false;
+    intentionalClose.current = false;
+    reconnectDelay.current = 1000;
+    reconnectAttempts.current = 0;
 
     connect();
 
@@ -210,7 +217,6 @@ export function WsProvider({ children }: { children: ReactNode }) {
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       reconnectDelay.current = 1000;
       wsRef.current?.close();
-      // onclose handler will reconnect automatically
     };
     window.addEventListener('mavernote:auth-refreshed', onAuthRefreshed);
 

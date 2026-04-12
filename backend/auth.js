@@ -224,7 +224,14 @@ router.get('/ws-ticket', requireAuth, async (req, res) => {
 });
 
 // POST /api/auth/logout
-router.post('/logout', (req, res) => {
+router.post('/logout', requireAuth, async (req, res) => {
+  try {
+    if (req.user.id !== '__api_token__') {
+      await execute('UPDATE users SET token_version = token_version + 1 WHERE id = $1', [req.user.id]);
+    }
+  } catch (err) {
+    console.error('Logout token_version bump failed:', err);
+  }
   res.clearCookie(COOKIE_NAME, { path: '/', sameSite: 'strict', secure: isSecureContext, httpOnly: true });
   res.json({ success: true });
 });

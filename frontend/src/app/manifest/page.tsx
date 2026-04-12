@@ -5,10 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import {
   Sparkles, Plus, X, Check, Pencil, Trash2, ChevronLeft,
-  CheckCircle2, Circle, Clock, Flag,
+  CheckCircle2, Circle, Clock, Flag, Calendar, Loader2,
   Mountain, Star, Briefcase, Users, Heart, BookOpen, Palette, Leaf,
   GraduationCap, Rocket, DollarSign, Handshake, Plane, Landmark,
-  Target, TrendingUp, BarChart2,
+  Target, BarChart2,
 } from 'lucide-react';
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -152,7 +152,7 @@ function BucketCard({ item, onToggle, onEdit, onDelete }: { item: BucketItem; on
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 11, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4 }}><span>{cat?.icon}</span> {cat?.label}</span>
           {item.targetDate && <span style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 3 }}><Clock size={10} /> {item.targetDate}</span>}
-          {item.completed && item.completedAt && <span style={{ fontSize: 11, color: '#34c759' }}>✓ Done {new Date(item.completedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</span>}
+          {item.completed && item.completedAt && <span style={{ fontSize: 11, color: '#34c759', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Check size={10} /> Done {new Date(item.completedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</span>}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
@@ -201,7 +201,7 @@ function GoalCard({ goal, onEdit, onDelete, onProgressChange }: { goal: Goal; on
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
         {goal.milestones.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Target size={11} /> {completedMilestones}/{goal.milestones.length} milestones</span>}
         <span style={{ fontSize: 12, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4 }}><span>{cat?.icon}</span> {cat?.label}</span>
-        {goal.targetDate && <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>🗓 {goal.targetDate}</span>}
+        {goal.targetDate && <span style={{ fontSize: 12, color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Calendar size={11} /> {goal.targetDate}</span>}
       </div>
     </div>
   );
@@ -603,7 +603,7 @@ export default function ManifestPage() {
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-            <div style={{ fontSize: 32, marginBottom: 12, opacity: 0.5 }}>⏳</div>
+            <div style={{ marginBottom: 12, opacity: 0.5, display: 'flex', justifyContent: 'center' }}><Loader2 size={32} /></div>
             <div style={{ fontSize: 14 }}>Loading your manifest...</div>
           </div>
         ) : (
