@@ -98,7 +98,7 @@ export type CategoryDropAction =
   | { kind: 'before'; siblingId: string }
   | { kind: 'after'; siblingId: string };
 
-export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt' | 'timeVisual';
+export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt';
 
 export type ColumnDataType = 'task' | 'text' | 'time_estimate' | 'date' | 'dropdown';
 
@@ -428,7 +428,7 @@ export interface WsAuthOk {
 export interface WsEntityChange {
   type: 'entity-change';
   workspace_id: string;
-  entity_type: 'task' | 'doc' | 'category' | 'comment' | 'sprint' | 'tag';
+  entity_type: 'task' | 'doc' | 'category' | 'comment' | 'sprint' | 'tag' | 'time_visual_schedule';
   action: 'create' | 'update' | 'delete' | 'reorder';
   entity_id: string;
   data?: Record<string, unknown>;

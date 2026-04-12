@@ -142,6 +142,19 @@ export const api = {
       fetchJSON<{ success: boolean }>('/tasks/reorder', { method: 'POST', body: JSON.stringify({ taskIds, workspace_id: workspaceId }) }),
   },
 
+  /** Per-user day schedule for Time Visual (8-8-8); tasks must belong to workspace. */
+  timeVisualSchedule: {
+    get: (workspaceId: string, date: string) => {
+      const qp = new URLSearchParams({ workspace_id: workspaceId, date });
+      return fetchJSON<{ items: unknown[]; updated_at: string | null }>(`/time-visual-schedule?${qp.toString()}`);
+    },
+    put: (workspaceId: string, date: string, items: unknown[]) =>
+      fetchJSON<{ items: unknown[]; updated_at: string }>('/time-visual-schedule', {
+        method: 'PUT',
+        body: JSON.stringify({ workspace_id: workspaceId, date, items }),
+      }),
+  },
+
   docs: {
     list: (workspaceId: string, params?: Record<string, string>) => {
       const qp = new URLSearchParams({ workspace_id: workspaceId, ...params });
@@ -283,6 +296,22 @@ export const api = {
     getConfig: () => fetchJSON<Record<string, unknown>>('/ai/config'),
     updateConfig: (data: Record<string, unknown>) =>
       fetchJSON<Record<string, unknown>>('/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
+    /** AI suggests time_to_do, start/end times, estimate_deadline, reminders for task ids (same logic as Tasks Assistant tool). */
+    suggestTaskSchedules: (workspaceId: string, task_ids: string[], hint?: string) =>
+      fetchJSON<{
+        ok: boolean;
+        updated: number;
+        tasks: import('@/types').Task[];
+        error?: string;
+        errors?: Array<{ task_id: string; error: string }>;
+      }>('/ai/suggest-task-schedules', {
+        method: 'POST',
+        body: JSON.stringify({
+          workspace_id: workspaceId,
+          task_ids,
+          hint: hint ?? '',
+        }),
+      }),
     chat: (body: {
       messages: Array<{ role: 'user' | 'assistant'; content: string }>;
       context: Record<string, unknown>;

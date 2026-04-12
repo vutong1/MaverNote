@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,6 +13,8 @@ import {
   Calendar,
 } from 'lucide-react';
 import { Task } from '@/types';
+import { api } from '@/lib/api';
+import { useEntityChangeListener } from '@/lib/use-entity-change';
 
 /* ───────────── helpers ───────────── */
 
@@ -122,26 +124,41 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y}`;
 }
 
-/* ───── storage key for scheduled tasks ───── */
+/** Legacy localStorage key (migrated once to API per day). */
+const LEGACY_SCHED_PREFIX = 'tv_sched_';
 
-function storageKey(dateStr: string): string {
-  return `tv_sched_${dateStr}`;
+function normalizeScheduleItems(raw: unknown): ScheduledTask[] {
+  if (!Array.isArray(raw)) return [];
+  const segs = new Set<Segment>(['work', 'sleep', 'personal']);
+  const out: ScheduledTask[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue;
+    const o = x as Record<string, unknown>;
+    const taskId = String(o.taskId ?? '').trim();
+    const segment = o.segment as Segment;
+    if (!taskId || !segs.has(segment)) continue;
+    const sm = Number(o.startMinute);
+    const dm = Number(o.durationMinutes);
+    out.push({
+      taskId,
+      segment,
+      startMinute: Number.isFinite(sm) ? Math.max(0, Math.min(479, Math.floor(sm))) : 0,
+      durationMinutes: Number.isFinite(dm) ? Math.max(1, Math.min(480, Math.floor(dm))) : 60,
+    });
+  }
+  return out;
 }
 
-function loadScheduled(dateStr: string): ScheduledTask[] {
+function tryReadLegacyLocal(dateStr: string): ScheduledTask[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(storageKey(dateStr));
-    return raw ? JSON.parse(raw) : [];
+    const raw = localStorage.getItem(`${LEGACY_SCHED_PREFIX}${dateStr}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return normalizeScheduleItems(parsed);
   } catch {
     return [];
   }
-}
-
-function saveScheduled(dateStr: string, items: ScheduledTask[]) {
-  try {
-    localStorage.setItem(storageKey(dateStr), JSON.stringify(items));
-  } catch { /* ignore */ }
 }
 
 /* ────────────────── priority colors ────────────────── */
@@ -154,7 +171,7 @@ function priorityColor(p: string): string {
 
 function statusColor(s: string): string {
   if (s === 'Completed') return 'var(--success, #22c55e)';
-  if (s === 'In Progress') return 'var(--warning, #f59e0b)';
+  if (s === 'In process' || s === 'In Progress') return 'var(--warning, #f59e0b)';
   return 'var(--text-tertiary, #94a3b8)';
 }
 
@@ -162,15 +179,20 @@ function statusColor(s: string): string {
 
 interface Props {
   tasks: Task[];
-  onUpdateTask: (id: string, updates: Partial<Task>) => void | Promise<void>;
+  workspaceId: string;
+  userId: string;
 }
 
-export default function TimeVisualView({ tasks, onUpdateTask }: Props) {
+export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [scheduled, setScheduled] = useState<ScheduledTask[]>([]);
+  const [scheduleLoading, setScheduleLoading] = useState(true);
   const [dragOverSegment, setDragOverSegment] = useState<Segment | null>(null);
   const [hoveredSlot, setHoveredSlot] = useState<{ segment: Segment; item: ScheduledTask; taskData: Task } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const saveGen = useRef(0);
+  /** Prevents stale HTTP responses from overwriting state when the user changes day quickly. */
+  const loadGen = useRef(0);
 
   const dateStr = fmtDMY(currentDate);
 
@@ -180,15 +202,79 @@ export default function TimeVisualView({ tasks, onUpdateTask }: Props) {
     return () => clearInterval(timer);
   }, []);
 
-  // Load scheduled tasks for current date
-  useEffect(() => {
-    setScheduled(loadScheduled(dateStr));
-  }, [dateStr]);
+  const loadSchedule = useCallback(async () => {
+    if (!workspaceId || !userId) {
+      setScheduled([]);
+      setScheduleLoading(false);
+      return;
+    }
+    const myGen = ++loadGen.current;
+    setScheduleLoading(true);
+    try {
+      const { items } = await api.timeVisualSchedule.get(workspaceId, dateStr);
+      if (myGen !== loadGen.current) return;
+      let list = normalizeScheduleItems(items);
+      if (list.length === 0) {
+        const legacy = tryReadLegacyLocal(dateStr);
+        if (legacy.length > 0) {
+          try {
+            await api.timeVisualSchedule.put(workspaceId, dateStr, legacy);
+            if (myGen !== loadGen.current) return;
+            try {
+              localStorage.removeItem(`${LEGACY_SCHED_PREFIX}${dateStr}`);
+            } catch {
+              /* ignore */
+            }
+            list = normalizeScheduleItems(legacy);
+          } catch (err) {
+            console.error('Time Visual legacy migrate failed:', err);
+            if (myGen !== loadGen.current) return;
+            list = legacy;
+          }
+        }
+      }
+      if (myGen !== loadGen.current) return;
+      setScheduled(list);
+    } catch (err) {
+      console.error('Time Visual load failed:', err);
+      if (myGen !== loadGen.current) return;
+      setScheduled([]);
+    } finally {
+      if (myGen === loadGen.current) setScheduleLoading(false);
+    }
+  }, [workspaceId, userId, dateStr]);
 
-  const persist = useCallback((items: ScheduledTask[]) => {
-    setScheduled(items);
-    saveScheduled(dateStr, items);
-  }, [dateStr]);
+  useEffect(() => {
+    loadSchedule();
+  }, [loadSchedule]);
+
+  useEntityChangeListener(
+    useCallback(
+      (msg) => {
+        if (msg.entity_type !== 'time_visual_schedule') return;
+        if (msg.workspace_id !== workspaceId) return;
+        if (msg.data?.user_id && msg.data.user_id !== userId) return;
+        if (msg.data?.date && msg.data.date !== dateStr) return;
+        loadSchedule();
+      },
+      [workspaceId, userId, dateStr, loadSchedule],
+    ),
+  );
+
+  const persist = useCallback(
+    (items: ScheduledTask[]) => {
+      setScheduled(items);
+      if (!workspaceId || !userId) return;
+      const gen = ++saveGen.current;
+      api.timeVisualSchedule
+        .put(workspaceId, dateStr, items)
+        .catch((err) => {
+          console.error('Time Visual save failed:', err);
+          if (gen === saveGen.current) loadSchedule();
+        });
+    },
+    [workspaceId, userId, dateStr, loadSchedule],
+  );
 
   const goDay = useCallback((delta: number) => {
     setCurrentDate(prev => {
@@ -276,7 +362,19 @@ export default function TimeVisualView({ tasks, onUpdateTask }: Props) {
   }, [scheduledWithData]);
 
   return (
-    <div className="flex-1 overflow-auto" style={{ background: 'var(--background)' }}>
+    <div className={`flex-1 overflow-auto relative transition-opacity duration-200 ${scheduleLoading ? 'opacity-70 pointer-events-none' : ''}`} style={{ background: 'var(--background)' }}>
+      {scheduleLoading && (
+        <div
+          className="absolute left-1/2 top-3 z-10 -translate-x-1/2 text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-sm"
+          style={{
+            background: 'var(--card-bg)',
+            color: 'var(--text-secondary)',
+            border: '1px solid var(--border-color)',
+          }}
+        >
+          Loading schedule…
+        </div>
+      )}
       {/* Day Navigation */}
       <div className="flex items-center justify-center gap-3 py-4 border-b border-[var(--border-color)]">
         <button

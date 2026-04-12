@@ -1306,6 +1306,7 @@ function ResizableHeader({
   onDragOver,
   onDrop,
   onDragEnd,
+  headerExtra,
 }: {
   column: ColumnConfig;
   onResize: (key: string, width: number) => void;
@@ -1317,6 +1318,8 @@ function ResizableHeader({
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
   onDragEnd?: () => void;
+  /** e.g. AI button on Time to do column */
+  headerExtra?: React.ReactNode;
 }) {
   const startX = useRef(0);
   const startWidth = useRef(0);
@@ -1358,7 +1361,10 @@ function ResizableHeader({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
     >
-      <ColumnHeaderContent column={column} />
+      <div className="flex items-center gap-1 min-w-0">
+        <ColumnHeaderContent column={column} />
+        {headerExtra}
+      </div>
       {column.resizable && (
         <div className="resize-handle" onMouseDown={handleMouseDown} />
       )}
@@ -1519,8 +1525,42 @@ export default function ProjectTaskTable({
   // ── Checkbox selection ──
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
+  const [aiTimeLoading, setAiTimeLoading] = useState(false);
+  const [aiTimeError, setAiTimeError] = useState<string | null>(null);
   const allSelected = tasks.length > 0 && selectedIds.size === tasks.length;
   const someSelected = selectedIds.size > 0 && selectedIds.size < tasks.length;
+
+  const handleAiSuggestTime = useCallback(async () => {
+    if (!workspaceId) return;
+    setAiTimeError(null);
+    const scopeTasks =
+      selectedIds.size > 0
+        ? tasks.filter((t) => selectedIds.has(t.id))
+        : tasks.filter((t) => t.status !== 'Completed');
+    const ids = scopeTasks.map((t) => t.id);
+    if (ids.length === 0) {
+      setAiTimeError('Không có task để gợi ý — chọn ít nhất một task hoặc để có task chưa Completed trong bảng.');
+      return;
+    }
+    setAiTimeLoading(true);
+    try {
+      const out = await api.ai.suggestTaskSchedules(workspaceId, ids);
+      if (!out.ok) {
+        setAiTimeError(out.error || 'AI gợi ý thất bại');
+        return;
+      }
+      for (const t of out.tasks || []) {
+        onUpdateTask(t.id, t);
+      }
+      if (out.errors?.length) {
+        setAiTimeError(`Một số task cập nhật lỗi (${out.errors.length}). Các task khác đã lưu.`);
+      }
+    } catch (e) {
+      setAiTimeError(e instanceof Error ? e.message : 'Lỗi mạng');
+    } finally {
+      setAiTimeLoading(false);
+    }
+  }, [workspaceId, tasks, selectedIds, onUpdateTask]);
 
   const toggleSelectAll = () => {
     if (allSelected) setSelectedIds(new Set());
@@ -2075,6 +2115,15 @@ export default function ProjectTaskTable({
         document.body
       )}
 
+      {aiTimeError && (
+        <div className="mb-2 px-1 flex items-start justify-between gap-2 text-[12px] text-[var(--error)]">
+          <span>{aiTimeError}</span>
+          <button type="button" className="shrink-0 underline underline-offset-2 hover:opacity-80" onClick={() => setAiTimeError(null)}>
+            Đóng
+          </button>
+        </div>
+      )}
+
       <table className="project-task w-full border-collapse">
         <thead className="project-task-thead sticky top-0 z-10">
           <tr>
@@ -2105,6 +2154,24 @@ export default function ProjectTaskTable({
                   onDragOver={(e) => handleColDragOver(e, col.key)}
                   onDrop={(e) => handleColDrop(e, col.key)}
                   onDragEnd={handleColDragEnd}
+                  headerExtra={
+                    col.key === 'time_to_do' && workspaceId ? (
+                      <button
+                        type="button"
+                        className="shrink-0 px-1 py-0.5 rounded text-[9px] font-bold leading-none bg-[var(--primary)] text-white hover:opacity-90 disabled:opacity-40"
+                        disabled={aiTimeLoading}
+                        title="AI gợi ý Time to do, giờ bắt đầu/kết thúc, deadline, reminders. Nếu có task được chọn → chỉ các task đó; không thì tất cả task chưa Completed trong bảng (cùng project khi xem theo nhóm)."
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          void handleAiSuggestTime();
+                        }}
+                      >
+                        {aiTimeLoading ? '…' : 'AI'}
+                      </button>
+                    ) : undefined
+                  }
                 />
               );
             })}

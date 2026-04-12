@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   CalendarDays,
+  Clock,
   LayoutDashboard,
   Settings,
   Bell,
@@ -29,6 +30,12 @@ const DOCK_ITEMS: DockItem[] = [
     label: 'Life Calendar',
     href: '/life-calendar',
     color: '#af52de',
+  },
+  {
+    icon: <Clock size={20} strokeWidth={1.8} />,
+    label: 'Time Visual',
+    href: '/time-visual',
+    color: '#5856d6',
   },
   {
     icon: <LayoutDashboard size={20} strokeWidth={1.8} />,
