@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
 import type { Reminder } from '@/types';
 
 function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -40,6 +41,7 @@ function showBrowserReminder(title: string, body: string, tag?: string) {
 /** SSE (time-based reminders) + light geofence polling (location reminders with lat/lng). */
 export default function NotificationBridge() {
   const { user } = useAuth();
+  const { workspaceId } = useWorkspace();
   const locInsideRef = useRef<Record<string, boolean>>({});
   const locDedupeRef = useRef<Record<string, string>>({});
 
@@ -137,7 +139,7 @@ export default function NotificationBridge() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (!user) return; // don't poll when logged out — interval would make unauthenticated API calls
+    if (!user || !workspaceId) return; // don't poll when logged out or no workspace selected
     if (!('geolocation' in navigator)) return;
 
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -164,7 +166,7 @@ export default function NotificationBridge() {
       const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       let feed: Array<{ id: string; title: string; reminders: Reminder[] }>;
       try {
-        feed = await api.reminders.locationFeed();
+        feed = await api.reminders.locationFeed(workspaceId);
       } catch {
         return;
       }
@@ -206,7 +208,7 @@ export default function NotificationBridge() {
       cancelled = true;
       if (interval) clearInterval(interval);
     };
-  }, [user]); // restart (and clean up) when auth state changes
+  }, [user, workspaceId]); // restart when auth or workspace changes
 
   return null;
 }

@@ -231,9 +231,9 @@ export const api = {
 
   /** Tasks with location reminders (compact payload for client geofence). */
   reminders: {
-    locationFeed: () =>
+    locationFeed: (workspaceId: string) =>
       fetchJSON<Array<{ id: string; title: string; reminders: import('@/types').Reminder[] }>>(
-        '/reminders/location-feed'
+        `/reminders/location-feed?workspace_id=${encodeURIComponent(workspaceId)}`
       ),
   },
 
