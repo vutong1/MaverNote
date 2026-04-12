@@ -569,22 +569,7 @@ export default function FinancePage() {
             <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #00c7be, #34c759)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <Wallet size={16} color="#fff" />
             </div>
-            <div className="hidden sm:block">
-              <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Finance</h1>
-            </div>
-            {/* Nav tabs inline */}
-            <div style={{ display: 'flex', gap: 2, marginLeft: 16, overflowX: 'auto' }} className="hidden md:flex">
-              {TABS.map(t => (
-                <button key={t.id} onClick={() => setActiveTab(t.id)}
-                  style={{ padding: '7px 13px', borderRadius: 9, cursor: 'pointer', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap', border: 'none',
-                    background: activeTab === t.id ? 'var(--primary)' : 'transparent',
-                    color: activeTab === t.id ? '#fff' : 'var(--text-secondary)',
-                    transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 5,
-                  }}>
-                  {t.icon} {t.label}
-                </button>
-              ))}
-            </div>
+            <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Finance</h1>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             <button onClick={() => router.push('/finance/money-flow')}
@@ -595,60 +580,11 @@ export default function FinancePage() {
               style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 10, border: 'none', background: '#34c759', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
               <Banknote size={14} /> <span className="hidden sm:inline">{monthlyIncome > 0 ? `${fmt(monthlyIncome)}/mo` : 'Set Income'}</span>
             </button>
-            {/* Quick Add TX Button */}
-            <button
-              onClick={() => setShowQuickAdd(!showQuickAdd)}
-              style={{ width: 36, height: 36, borderRadius: 11, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, position: 'relative', transition: 'transform 0.15s, box-shadow 0.15s', boxShadow: showQuickAdd ? '0 0 0 4px color-mix(in srgb, var(--primary) 25%, transparent)' : 'none' }}
-              title="Quick add transaction"
-            >
-              <Plus size={20} style={{ transform: showQuickAdd ? 'rotate(45deg)' : 'none', transition: 'transform 0.2s' }} />
-            </button>
-            {/* Quick add dropdown */}
-            {showQuickAdd && (
-              <div style={{ position: 'absolute', top: 56, right: 16, zIndex: 200, background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)', borderRadius: 16, boxShadow: '0 16px 48px rgba(0,0,0,0.18)', overflow: 'hidden', minWidth: 200 }}>
-                <div style={{ padding: '6px' }}>
-                  <button
-                    onClick={() => { setQuickAddType('income'); setModal('add_transaction'); setShowQuickAdd(false); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 14px', borderRadius: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: '#34c759', transition: 'background 0.12s' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#34c75912')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <div style={{ width: 32, height: 32, borderRadius: 9, background: '#34c75918', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <ArrowDownLeft size={16} style={{ color: '#34c759' }} />
-                    </div>
-                    Add Income
-                  </button>
-                  <button
-                    onClick={() => { setQuickAddType('expense'); setModal('add_transaction'); setShowQuickAdd(false); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 14px', borderRadius: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: '#ff3b30', transition: 'background 0.12s' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#ff3b3012')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <div style={{ width: 32, height: 32, borderRadius: 9, background: '#ff3b3018', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <ArrowUpRight size={16} style={{ color: '#ff3b30' }} />
-                    </div>
-                    Add Expense
-                  </button>
-                  <div style={{ height: 1, background: 'var(--border-color)', margin: '4px 0' }} />
-                  <button
-                    onClick={() => { setShowIncomeModal(true); setShowQuickAdd(false); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 14px', borderRadius: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)', transition: 'background 0.12s' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--sidebar-hover)')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <div style={{ width: 32, height: 32, borderRadius: 9, background: 'var(--sidebar-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Banknote size={16} style={{ color: '#34c759' }} />
-                    </div>
-                    Set Monthly Income
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
 
-      <div onClick={() => showQuickAdd && setShowQuickAdd(false)} style={{ maxWidth: 1600, margin: '0 auto', padding: '20px 20px 80px' }}>
+      <div onClick={() => showQuickAdd && setShowQuickAdd(false)} style={{ maxWidth: 1600, margin: '0 auto', padding: '20px 20px 100px' }}>
         {/* Top KPI Bar */}
         <div className="fin-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 20 }}>
           <style>{`@media(min-width:1024px){.fin-kpi-grid{grid-template-columns:repeat(6,1fr) !important}}`}</style>
@@ -669,8 +605,8 @@ export default function FinancePage() {
           ))}
         </div>
 
-        {/* Tabs — only shown on mobile (md hides inline nav) */}
-        <div className="md:hidden" style={{ display: 'flex', gap: 4, marginBottom: 20, overflowX: 'auto', paddingBottom: 4 }}>
+        {/* Tabs — always visible */}
+        <div style={{ display: 'flex', gap: 4, marginBottom: 20, overflowX: 'auto', paddingBottom: 4 }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setActiveTab(t.id)}
               style={{ padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap',
@@ -1004,6 +940,83 @@ export default function FinancePage() {
             )}
           </div>
         )}
+      </div>
+
+      {/* ── Fixed bottom-center FAB ── */}
+      {showQuickAdd && (
+        <div
+          style={{ position: 'fixed', inset: 0, zIndex: 98 }}
+          onClick={() => setShowQuickAdd(false)}
+        />
+      )}
+      <div style={{ position: 'fixed', bottom: 28, left: '50%', transform: 'translateX(-50%)', zIndex: 99, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        {/* Popup menu — pops upward */}
+        {showQuickAdd && (
+          <div style={{ background: 'var(--card-bg-solid, var(--card-bg))', border: '1px solid var(--border-color)', borderRadius: 18, boxShadow: '0 20px 60px rgba(0,0,0,0.22)', overflow: 'hidden', minWidth: 220, animation: 'fabMenuIn 0.18s cubic-bezier(0.34,1.56,0.64,1)' }}>
+            <style>{`@keyframes fabMenuIn { from { opacity:0; transform:translateY(12px) scale(0.96) } to { opacity:1; transform:translateY(0) scale(1) } }`}</style>
+            <div style={{ padding: '6px' }}>
+              <button
+                onClick={() => { setQuickAddType('income'); setModal('add_transaction'); setShowQuickAdd(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: '#34c759', transition: 'background 0.12s' }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#34c75912')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >
+                <div style={{ width: 36, height: 36, borderRadius: 10, background: '#34c75918', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <ArrowDownLeft size={18} style={{ color: '#34c759' }} />
+                </div>
+                <div>
+                  <div>Add Income</div>
+                  <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-tertiary)', marginTop: 1 }}>Record money received</div>
+                </div>
+              </button>
+              <button
+                onClick={() => { setQuickAddType('expense'); setModal('add_transaction'); setShowQuickAdd(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: '#ff3b30', transition: 'background 0.12s' }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#ff3b3012')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >
+                <div style={{ width: 36, height: 36, borderRadius: 10, background: '#ff3b3018', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <ArrowUpRight size={18} style={{ color: '#ff3b30' }} />
+                </div>
+                <div>
+                  <div>Add Expense</div>
+                  <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-tertiary)', marginTop: 1 }}>Record money spent</div>
+                </div>
+              </button>
+              <div style={{ height: 1, background: 'var(--border-color)', margin: '4px 8px' }} />
+              <button
+                onClick={() => { setShowIncomeModal(true); setShowQuickAdd(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', transition: 'background 0.12s' }}
+                onMouseEnter={e => (e.currentTarget.style.background = 'var(--sidebar-hover)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >
+                <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--sidebar-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Banknote size={18} style={{ color: '#34c759' }} />
+                </div>
+                <div>
+                  <div>Set Monthly Income</div>
+                  <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-tertiary)', marginTop: 1 }}>Configure & auto-distribute</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+        {/* FAB button */}
+        <button
+          onClick={(e) => { e.stopPropagation(); setShowQuickAdd(!showQuickAdd); }}
+          style={{
+            width: 56, height: 56, borderRadius: '50%', border: 'none',
+            background: showQuickAdd ? 'var(--text-primary)' : 'var(--primary)',
+            color: '#fff', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.22)',
+            transition: 'background 0.2s, transform 0.2s, box-shadow 0.2s',
+            transform: showQuickAdd ? 'rotate(45deg)' : 'none',
+          }}
+          title="Quick add transaction"
+        >
+          <Plus size={24} />
+        </button>
       </div>
 
       {/* ── MODALS ────────────────────────────────────────────────────────────── */}
