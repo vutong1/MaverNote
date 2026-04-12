@@ -671,6 +671,7 @@ function attachWebSocket(server) {
             if (ok) { clearTimeout(authTimer); authTimer = null; }
           } else {
             send(ws, { type: 'auth-error', message: 'Invalid token' });
+            ws.close(4001, 'auth-error');
           }
         }
       } catch { /* URL parse error — ignore, client can auth via message */ }

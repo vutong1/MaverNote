@@ -1128,7 +1128,8 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
       }
     }
 
-    query += ' ORDER BY sort_order, task_number';
+    // ORDER BY must match cursor keyset: sort_order, task_number, id for stable pagination
+    query += ' ORDER BY sort_order, task_number, id';
 
     const hasExplicitLimit = limit != null && String(limit).trim() !== '';
     const hasCursor = cursor != null && String(cursor).trim() !== '';
@@ -1141,19 +1142,32 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
 
       // Cursor-based (keyset) pagination — O(1) seek vs O(N) OFFSET
       if (hasCursor) {
+        let cursorValid = false;
         try {
           const decoded = Buffer.from(cursor, 'base64url').toString();
-          const [curSortOrder, curId] = decoded.split('|');
-          query += ` AND (sort_order, id) > ($${paramIdx++}, $${paramIdx++})`;
-          params.push(parseFloat(curSortOrder), curId);
-        } catch { /* invalid cursor — ignore, start from beginning */ }
+          const parts = decoded.split('|');
+          if (parts.length === 3) {
+            const curSortOrder = parseFloat(parts[0]);
+            const curTaskNumber = parseInt(parts[1], 10);
+            const curId = parts[2];
+            if (isFinite(curSortOrder) && isFinite(curTaskNumber) && curId) {
+              query += ` AND (sort_order, task_number, id) > ($${paramIdx++}, $${paramIdx++}, $${paramIdx++})`;
+              params.push(curSortOrder, curTaskNumber, curId);
+              cursorValid = true;
+            }
+          }
+        } catch { /* ignore parse error, treat as no cursor */ }
+        if (!cursorValid) {
+          return res.status(400).json({ error: 'Invalid cursor' });
+        }
         query += ` LIMIT $${paramIdx++}`;
         params.push(lim + 1); // fetch one extra to check hasMore
         const rows = (await db.queryAll(query, params)).map(parseTaskRow);
         const hasMore = rows.length > lim;
         const tasks = hasMore ? rows.slice(0, lim) : rows;
+        const last = tasks[tasks.length - 1];
         const nextCursor = hasMore
-          ? Buffer.from(`${tasks[tasks.length - 1].sort_order}|${tasks[tasks.length - 1].id}`).toString('base64url')
+          ? Buffer.from(`${last.sort_order}|${last.task_number}|${last.id}`).toString('base64url')
           : null;
         return res.json({ tasks, hasMore, nextCursor });
       }

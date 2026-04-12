@@ -1064,12 +1064,21 @@ export default function RelationshipsPage() {
 
   const openDetail = async (contact: Relationship) => {
     setSelectedContact(contact);
+    let cancelled = false;
     try {
       const data = await api.relationships.get(contact.id) as { contact: Relationship; interactions: Interaction[] };
-      setSelectedContact(data.contact);
-      setSelectedInteractions(data.interactions);
-    } catch (e) { console.error(e); }
-    setPanelMode('detail');
+      if (!cancelled) {
+        setSelectedContact(data.contact);
+        setSelectedInteractions(data.interactions);
+        setPanelMode('detail');
+      }
+    } catch (e) {
+      if (!cancelled) {
+        console.error(e);
+        setPanelMode('detail');
+      }
+    }
+    return () => { cancelled = true; };
   };
 
   const saveContact = async (form: ContactFormData) => {

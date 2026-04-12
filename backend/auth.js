@@ -67,7 +67,7 @@ function signToken(user) {
 }
 /** Strip secrets and session internals from DB rows — safe for JSON responses. */
 function sanitizeUser(u) {
-  const { password_hash, token_version: _tv, ...safe } = u;
+  const { password_hash, token_version: _tv, _tokenExp: _te, ...safe } = u;
   return safe;
 }
 
@@ -203,8 +203,8 @@ async function requireAuth(req, res, next) {
     if (!jwtTokenVersionMatches(decoded, user)) {
       return res.status(401).json({ error: 'Session invalidated — please sign in again' });
     }
-    // Keep token_version on req.user for ws-ticket (not sent to clients — stripped by sanitizeUser).
-    req.user = { ...sanitizeUser(user), token_version: Number(user.token_version ?? 0) };
+    // Keep token_version and token exp on req.user for ws-ticket and /me endpoint.
+    req.user = { ...sanitizeUser(user), token_version: Number(user.token_version ?? 0), _tokenExp: decoded.exp ?? null };
     next();
   } catch (err) {
     console.error('[requireAuth] DB error:', err.message);
@@ -218,10 +218,8 @@ function requireAdmin(req, res, next) {
 
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
-  const rawToken = parseCookieToken(req.headers.cookie) ||
-    (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
-  let tokenExpiresAt = null;
-  if (rawToken && rawToken !== process.env.AUTH_TOKEN) { try { tokenExpiresAt = jwt.decode(rawToken)?.exp ?? null; } catch {} }
+  // Use exp from already-verified token payload (stored by requireAuth) — no re-decode of raw cookie needed.
+  const tokenExpiresAt = req.user._tokenExp ?? null;
   res.json({ user: sanitizeUser(req.user), tokenExpiresAt });
 });
 
@@ -536,6 +534,7 @@ router.post('/2fa/verify', async (req, res) => {
     try { decoded = jwt.verify(temp_token, JWT_SECRET + ':2fa_pending'); } catch { return res.status(400).json({ error: 'Invalid or expired 2FA session. Please log in again.' }); }
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [decoded.sub]);
     if (!user) return res.status(401).json({ error: 'User not found' });
+    if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval' });
     const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
     if (!valid) {
       recordTotpVerifyFailure(ip);
