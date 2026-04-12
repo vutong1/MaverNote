@@ -262,7 +262,15 @@ export const api = {
           body: JSON.stringify(body),
           signal: controller.signal,
         });
-        if (!res.ok || !res.body) { onError(`API error: ${res.status}`); return; }
+        if (!res.ok) {
+          if (res.status === 401) {
+            if (typeof window !== 'undefined') window.location.href = '/login';
+            return;
+          }
+          onError(`API error: ${res.status}`);
+          return;
+        }
+        if (!res.body) { onError('No response body'); return; }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';

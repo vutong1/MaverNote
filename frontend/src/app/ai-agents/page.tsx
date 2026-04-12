@@ -28,6 +28,7 @@ import {
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
 
 // â”€â”€ Types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -76,6 +77,7 @@ export default function AiAgentsPage() {
 // â”€â”€ Main inner component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function AiAgentsInner() {
+  const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
   const [tab, setTab] = useState<Tab>('overview');
@@ -116,6 +118,11 @@ function AiAgentsInner() {
 
   const loadAll = useCallback(async () => {
     setErr(null);
+    if (!workspaceId) {
+      setLoading(false);
+      setExecDocs([]);
+      return;
+    }
     try {
       const [cfgData, allDocs] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
@@ -303,6 +310,7 @@ function AiAgentsInner() {
             }, 'Config saved')}
             onClearApiKey={() => save({ openai_api_key: '' }, 'API key cleared')}
             saving={saving}
+            isAdmin={user?.role === 'admin'}
           />
         )}
       </div>
@@ -573,9 +581,10 @@ interface ConfigTabProps {
   onSave: () => void;
   onClearApiKey: () => void;
   saving: boolean;
+  isAdmin: boolean;
 }
 
-function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, apiKey, onApiKeyChange, showApiKey, onToggleShowApiKey, apiKeySet, apiKeyHint, onSave, onClearApiKey, saving }: ConfigTabProps) {
+function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, apiKey, onApiKeyChange, showApiKey, onToggleShowApiKey, apiKeySet, apiKeyHint, onSave, onClearApiKey, saving, isAdmin }: ConfigTabProps) {
   return (
     <div className="space-y-8">
       <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
@@ -721,9 +730,16 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <SaveButton onClick={onSave} saving={saving} label="Save config" />
-      </div>
+      {isAdmin && (
+        <div className="flex justify-end">
+          <SaveButton onClick={onSave} saving={saving} label="Save config" />
+        </div>
+      )}
+      {!isAdmin && (
+        <div className="text-center text-sm text-mav-tertiary py-4">
+          Only admins can modify AI configuration
+        </div>
+      )}
     </div>
   );
 }

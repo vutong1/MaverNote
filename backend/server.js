@@ -1738,7 +1738,7 @@ app.get('/api/public/share/:id', async (req, res) => {
           assignees: t.assignees || '',
         }));
 
-    res.json({ share, categoryName, tasks: responseTasks, metrics, type: 'project' });
+    res.json({ share: { ...share, workspace_id: share.workspace_id }, categoryName, tasks: responseTasks, metrics, type: 'project' });
   } catch (err) {
     console.error('GET /api/public/share/:id error:', err);
     res.status(500).json({ error: 'Internal server error' });

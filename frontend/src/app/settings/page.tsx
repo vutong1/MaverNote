@@ -296,26 +296,30 @@ function SettingsInner() {
             <Bell size={16} />
             Notifications
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('integrations')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'integrations' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <Plug size={16} />
-            Integrations
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('advanced')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'advanced' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <Globe size={16} />
-            Advanced & Domain
-          </button>
+          {user?.role === 'admin' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('integrations')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  activeTab === 'integrations' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+                }`}
+              >
+                <Plug size={16} />
+                Integrations
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('advanced')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                  activeTab === 'advanced' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+                }`}
+              >
+                <Globe size={16} />
+                Advanced & Domain
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
@@ -545,7 +549,7 @@ function SettingsInner() {
             </div>
           )}
 
-          {activeTab === 'integrations' && (
+          {activeTab === 'integrations' && user?.role === 'admin' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
                 <h2 className="text-2xl font-bold text-mav-primary mb-1">Integrations & Hooks</h2>
@@ -930,7 +934,7 @@ function SettingsInner() {
             </div>
           )}
 
-          {activeTab === 'advanced' && (
+          {activeTab === 'advanced' && user?.role === 'admin' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
                 <h2 className="text-2xl font-bold text-mav-primary mb-1">Advanced Settings</h2>

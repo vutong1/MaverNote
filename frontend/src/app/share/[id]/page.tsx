@@ -26,7 +26,7 @@ const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
 
 const API = '/api';
 
-interface ShareInfo { id: string; mode: string; is_public: number; category_id: string | null; doc_id: string | null }
+interface ShareInfo { id: string; mode: string; is_public: number; category_id: string | null; doc_id: string | null; workspace_id: string }
 interface ShareMetrics { total: number; completed: number; inProgress: number; stalled: number; todo: number; completionRate: number; startDate: string | null; endDate: string | null; totalWorkloadDays: number }
 interface DocData { id: string; title: string; content: string; updated_at: string }
 interface SharePayload {
@@ -339,7 +339,7 @@ function ViewDashboard({ categoryName, tasks, metrics }: { categoryName: string;
   );
 }
 
-function EditableProjectView({ tasks: initialTasks, categoryName, shareId, metrics }: { tasks: Task[]; categoryName: string; shareId: string; metrics: ShareMetrics | undefined }) {
+function EditableProjectView({ tasks: initialTasks, categoryName, shareId, metrics, workspaceId }: { tasks: Task[]; categoryName: string; shareId: string; metrics: ShareMetrics | undefined; workspaceId: string }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [columns, setColumns] = useState<ColumnConfig[]>(() => NATIVE_TASK_FIELDS.map((c) => ({ ...c })));
   const projectNames: string[] = [];
@@ -396,13 +396,18 @@ function EditableProjectView({ tasks: initialTasks, categoryName, shareId, metri
       const resp = await fetch(`${API}/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'New task', priority: 'Normal', status: 'Todo' }),
+        body: JSON.stringify({ title: 'New task', priority: 'Normal', status: 'Todo', workspace_id: workspaceId }),
       });
       if (resp.ok) {
         const newTask = await resp.json();
         setTasks((prev) => [...prev, newTask]);
+      } else {
+        alert('Failed to add task');
       }
-    } catch (err) { console.error('Add failed:', err); }
+    } catch (err) {
+      console.error('Add failed:', err);
+      alert('Failed to add task');
+    }
   };
 
   return (
@@ -642,7 +647,7 @@ export default function SharePage() {
       {isDoc && data.doc ? (
         <SharedDocView doc={data.doc} mode={share.mode} />
       ) : isEditProjectShare ? (
-        <EditableProjectView tasks={data.tasks as Task[]} categoryName={data.categoryName ?? 'Tasks'} shareId={shareId} metrics={data.metrics} />
+        <EditableProjectView tasks={data.tasks as Task[]} categoryName={data.categoryName ?? 'Tasks'} shareId={shareId} metrics={data.metrics} workspaceId={share.workspace_id} />
       ) : data.tasks && data.metrics ? (
         <ViewDashboard categoryName={data.categoryName ?? 'Tasks'} tasks={data.tasks as DashboardTask[]} metrics={data.metrics} />
       ) : null}
