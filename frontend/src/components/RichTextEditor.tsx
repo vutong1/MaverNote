@@ -220,7 +220,13 @@ export default function RichTextEditor({ content, onUpdate, editable = true, ydo
     if (!editor) return;
     const url = prompt('Enter URL:');
     if (url) {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+      const trimmed = url.trim();
+      // Only allow HTTP/HTTPS URLs to prevent XSS via javascript: protocol
+      if (!trimmed.match(/^https?:\/\//i)) {
+        alert('Only HTTP/HTTPS URLs are allowed');
+        return;
+      }
+      editor.chain().focus().extendMarkRange('link').setLink({ href: trimmed }).run();
     }
   }, [editor]);
 
@@ -228,7 +234,13 @@ export default function RichTextEditor({ content, onUpdate, editable = true, ydo
     if (!editor) return;
     const url = prompt('Enter image URL:');
     if (url) {
-      editor.chain().focus().setImage({ src: url }).run();
+      const trimmed = url.trim();
+      // Only allow HTTP/HTTPS URLs
+      if (!trimmed.match(/^https?:\/\//i)) {
+        alert('Only HTTP/HTTPS image URLs are allowed');
+        return;
+      }
+      editor.chain().focus().setImage({ src: trimmed }).run();
     }
   }, [editor]);
 
