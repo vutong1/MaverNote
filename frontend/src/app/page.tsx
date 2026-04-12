@@ -242,6 +242,12 @@ function HomeInner() {
     if (viewMode === 'today' && groupBy) setGroupBy(null);
   }, [viewMode, groupBy]);
 
+  // Store loadData in ref to avoid stale closure in undo handler
+  const loadDataRef = useRef(loadData);
+  useEffect(() => {
+    loadDataRef.current = loadData;
+  }, [loadData]);
+
   useEffect(() => {
     const handler = async (e: KeyboardEvent) => {
       if (!((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey)) return;
@@ -255,7 +261,7 @@ function HomeInner() {
       setUndoInFlight(true);
       try {
         await entry.undo();
-        await loadData();
+        await loadDataRef.current(); // Use ref to get latest loadData
       } catch (err) {
         console.error('Undo failed:', err);
       } finally {
@@ -264,7 +270,7 @@ function HomeInner() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [undoInFlight, loadData]);
+  }, [undoInFlight]); // Remove loadData from dependencies
 
   const handleUpdateTask = async (id: string, data: Partial<Task>) => {
     const prev = tasks.find((t) => t.id === id);

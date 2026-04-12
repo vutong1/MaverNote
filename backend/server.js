@@ -1027,17 +1027,41 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
       });
     }
 
-    // Use transaction to reduce race conditions on task_number/sort_order
-    // Unique index idx_tasks_workspace_number will catch any remaining collisions
-    await db.transaction(async (client) => {
-      const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
-      const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
-      await client.execute(`
-        INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
-      `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
-    });
-    await addStorage(req.user.id, estimatedBytes);
+    // Use transaction with retry logic to handle race conditions on task_number
+    // Unique index idx_tasks_workspace_number will catch collisions, then we retry
+    let retries = 0;
+    const maxRetries = 3;
+    let taskInserted = false;
+    
+    while (!taskInserted && retries < maxRetries) {
+      try {
+        await db.transaction(async (client) => {
+          // Use SELECT FOR UPDATE to lock the max row and prevent concurrent reads
+          const maxNum = await client.queryOne(
+            'SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1 FOR UPDATE',
+            [workspace_id || '']
+          );
+          const maxOrder = await client.queryOne(
+            'SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1',
+            [workspace_id || '']
+          );
+          await client.execute(`
+            INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
+        });
+        taskInserted = true;
+        await addStorage(req.user.id, estimatedBytes);
+      } catch (err) {
+        // If unique constraint violation on task_number, retry
+        if (err.code === '23505' && err.constraint === 'idx_tasks_workspace_number' && retries < maxRetries - 1) {
+          retries++;
+          await new Promise(resolve => setTimeout(resolve, 50 * retries)); // Exponential backoff
+          continue;
+        }
+        throw err; // Re-throw if not a retryable error
+      }
+    }
 
     const task = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [id]);
     const user = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
@@ -1046,9 +1070,10 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     broadcastEntityChange(workspace_id, 'task', 'create', id, parsed);
     res.json(parsed);
   } catch (err) {
-    // Handle unique constraint violation on task_number (rare race condition)
+    // Retry logic above should handle most race conditions
+    // If we still get here with 23505, all retries failed
     if (err.code === '23505' && err.constraint === 'idx_tasks_workspace_number') {
-      return res.status(409).json({ error: 'Task number conflict, please retry' });
+      return res.status(409).json({ error: 'Task number conflict after retries, please try again' });
     }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/tasks error:', err);
