@@ -179,14 +179,19 @@ body {
 }
 
 /* ── Task hierarchy tree lines ── */
+/*
+ * Geometry: each guide cell is 20px wide. The vertical spine sits at
+ * left: 9px (center of 20px). The rounded corner has radius 6px.
+ * The horizontal arm extends from (9 + 6 = 15px) to 20px where the
+ * dot sits. All pieces share the same 1.5px stroke and color-mix.
+ */
 .tree-guide {
   position: relative;
-  width: 24px;
+  width: 20px;
   min-height: 100%;
   flex-shrink: 0;
 }
 
-/* Shared line color */
 .tree-guide::before,
 .tree-guide::after {
   pointer-events: none;
@@ -195,7 +200,7 @@ body {
 /* │ Continuous vertical pass-through (ancestor still has siblings below) */
 .tree-vline {
   position: absolute;
-  left: 11px;
+  left: 9px;
   top: 0;
   bottom: 0;
   width: 1.5px;
@@ -203,33 +208,30 @@ body {
   pointer-events: none;
 }
 
-/* ├ Branch: vertical pass-through + horizontal arm with rounded corner */
-/*   top half of vertical line */
+/* ├ Branch (tee): vertical spine top-to-bottom + rounded corner arm at center */
 .tree-tee-top {
   position: absolute;
-  left: 11px;
+  left: 9px;
   top: 0;
-  height: 50%;
+  height: calc(50% - 6px);
   width: 1.5px;
   background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   pointer-events: none;
 }
-/*   rounded corner elbow turning right at midpoint */
 .tree-tee-bend {
   position: absolute;
-  left: 11px;
-  top: calc(50% - 8px);
-  width: 13px;
-  height: 9.5px;
+  left: 9px;
+  top: calc(50% - 6px);
+  width: 7px;
+  height: 6px;
   border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom-left-radius: 8px;
+  border-bottom-left-radius: 6px;
   pointer-events: none;
 }
-/*   bottom half of vertical line continues down */
 .tree-tee-bottom {
   position: absolute;
-  left: 11px;
+  left: 9px;
   top: 50%;
   bottom: 0;
   width: 1.5px;
@@ -237,36 +239,36 @@ body {
   pointer-events: none;
 }
 
-/* └ Last child: vertical from top + rounded corner turning right, no line below */
+/* └ Last child (elbow): vertical spine from top to center + corner arm, no line below */
 .tree-elbow-top {
   position: absolute;
-  left: 11px;
+  left: 9px;
   top: 0;
-  height: calc(50% - 8px);
+  height: calc(50% - 6px);
   width: 1.5px;
   background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   pointer-events: none;
 }
 .tree-elbow-bend {
   position: absolute;
-  left: 11px;
-  top: calc(50% - 8px);
-  width: 13px;
-  height: 9.5px;
+  left: 9px;
+  top: calc(50% - 6px);
+  width: 7px;
+  height: 6px;
   border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
   border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom-left-radius: 8px;
+  border-bottom-left-radius: 6px;
   pointer-events: none;
 }
 
-/* ● Small dot at the end of horizontal connector */
+/* ● Small dot at the end of horizontal connector (left: 9 + 7 = 16, centered at 16 + 1.5 = ~17) */
 .tree-dot {
   position: absolute;
-  left: 23px;
+  left: 16px;
   top: 50%;
-  width: 4px;
-  height: 4px;
-  margin-top: -2px;
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
   pointer-events: none;

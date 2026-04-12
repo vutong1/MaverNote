@@ -79,6 +79,10 @@ export default function NotificationBridge() {
 
     const connect = () => {
       if (cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        scheduleReconnect();
+        return;
+      }
       es?.close();
       try {
         es = new EventSource(streamUrl);
@@ -94,10 +98,18 @@ export default function NotificationBridge() {
     const scheduleReconnect = () => {
       if (cancelled) return;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      // Max backoff 15s (was 60s) — CDN/proxy may cut SSE connections frequently
-      const delay = Math.min(15000, 800 * 2 ** Math.min(attempt++, 4));
+      const delay = Math.min(30000, 1000 * 2 ** Math.min(attempt++, 5));
       reconnectTimer = setTimeout(connect, delay);
     };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !es) {
+        attempt = 0;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        connect();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     connect();
 
@@ -113,6 +125,7 @@ export default function NotificationBridge() {
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('mavernote:auth-refreshed', onAuthRefreshed);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.removeEventListener('message', onMessage);
