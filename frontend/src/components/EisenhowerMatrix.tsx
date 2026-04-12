@@ -427,8 +427,8 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
                           {guides.map((g, i) => (
                             <div key={i} className="tree-guide">
                               {g === 'line' && <div className="tree-vline" />}
-                              {g === 'branch' && <><div className="tree-tee" /><div className="tree-dot" /></>}
-                              {g === 'last' && <><div className="tree-elbow" /><div className="tree-dot" /></>}
+                              {g === 'branch' && <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /><div className="tree-dot" /></>}
+                              {g === 'last' && <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /><div className="tree-dot" /></>}
                             </div>
                           ))}
                           <div className="flex-1 min-w-0">
