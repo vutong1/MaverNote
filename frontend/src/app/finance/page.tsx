@@ -15,6 +15,7 @@ import {
   Sparkles, Gem, Sprout, Shield, Globe,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import MoneyAssistantChat from '@/components/MoneyAssistantChat';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1048,6 +1049,8 @@ export default function FinancePage() {
           }}
           onClose={() => setModal(null)} />
       )}
+
+      <MoneyAssistantChat financeTab={activeTab} onTabChange={setActiveTab} onAfterAgentAction={loadAll} />
     </div>
   );
 }

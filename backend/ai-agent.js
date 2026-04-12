@@ -6,6 +6,7 @@ const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { normalizeShareScope } = require('./share-scope');
+const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
@@ -695,6 +696,11 @@ async function executeTool(name, rawArgs, context) {
     } catch (e) {
       return { error: 'Invalid tool arguments JSON', detail: String(e.message) };
     }
+  }
+  if (context?.assistant_mode === 'finance') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Money Assistant' };
+    return executeFinanceTool(name, args, uid);
   }
   const workspaceId = context?.workspace_id || '';
   try {
@@ -1439,6 +1445,36 @@ ${hintLines}
 ${cfg?.system_prompt_extra ? ('\nCustom workspace instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
 }
 
+function buildFinanceSystemPrompt(context, cfg) {
+  const ctx = typeof context === 'object' && context ? context : {};
+  const tab = ctx.finance_tab || 'overview';
+  const now = new Date();
+  const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
+  return `You are **Money Assistant**, an autonomous assistant dedicated ONLY to the user's personal Finance page in MaverNote (money jars, transactions, debts, assets, goals, overview). You are completely separate from the Tasks / workspace assistant — never use task or document tools; use only the finance_* tools.
+
+Rules:
+- Execute the user's intent with finance_* tools; prefer tools over guessing.
+- All monetary amounts are in the user's main currency (UI uses USD formatting unless changed).
+- ALWAYS reply in the exact language the user used (Vietnamese or English).
+- The user_id is fixed server-side; you only act on this user's data.
+- Tool finance_switch_tab returns { ui_action, tab } — tell the user you switched the tab when you use it.
+- After mutations, confirm briefly what changed (names, amounts, ids if helpful). Use Markdown when useful.
+
+Current Finance tab (UI hint): **${tab}**
+${cfg?.system_prompt_extra ? ('\nExtra instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
+}
+
+function resolveToolsForContext(context, cfg) {
+  const disabled = cfg.tools_disabled || [];
+  if (context?.assistant_mode === 'finance') return getFinanceTools(disabled);
+  return getTools(disabled);
+}
+
+function resolveSystemPrompt(context, cfg) {
+  if (context?.assistant_mode === 'finance') return buildFinanceSystemPrompt(context, cfg);
+  return buildSystemPrompt(context, cfg);
+}
+
 async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt, apiKey: apiKeyOpt } = {}) {
   const apiKey = apiKeyOpt || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
@@ -1501,8 +1537,8 @@ async function _runAiChatInner(history, context) {
   const cfg = await getAiConfig();
   const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
-  const tools = getTools(cfg.tools_disabled);
-  const systemContent = buildSystemPrompt(context, cfg);
+  const tools = resolveToolsForContext(context, cfg);
+  const systemContent = resolveSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
 
   for (const m of history) {
@@ -1596,7 +1632,7 @@ async function parseOpenAiStream(streamResponse, onToken) {
   return { mode, toolCallsMap, fullContent };
 }
 
-async function runAiChatStream(history, context, onToken) {
+async function runAiChatStream(history, context, onToken, onStreamEvent) {
   // Hard timeout for streaming variant (max_rounds_stream=8 × ~30s each ≈ 240s)
   const HARD_TIMEOUT = 300_000; // 5 minutes
   let timeoutHandle;
@@ -1604,19 +1640,28 @@ async function runAiChatStream(history, context, onToken) {
     timeoutHandle = setTimeout(() => reject(new Error('AI streaming chat timed out after 5 minutes')), HARD_TIMEOUT);
   });
   try {
-    return await Promise.race([_runAiChatStreamInner(history, context, onToken), timeoutPromise]);
+    return await Promise.race([_runAiChatStreamInner(history, context, onToken, onStreamEvent), timeoutPromise]);
   } finally {
     clearTimeout(timeoutHandle);
   }
 }
 
-async function _runAiChatStreamInner(history, context, onToken) {
+function emitFinanceUiIfNeeded(result, onStreamEvent) {
+  if (typeof onStreamEvent !== 'function' || !result || typeof result !== 'object') return;
+  if (result.ui_action === 'switch_tab' && result.tab) {
+    try {
+      onStreamEvent({ finance_tab: String(result.tab) });
+    } catch (_) {}
+  }
+}
+
+async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
   const cfg = await getAiConfig();
   const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
   const model = cfg.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
-  const tools = getTools(cfg.tools_disabled);
-  const systemContent = buildSystemPrompt(context, cfg);
+  const tools = resolveToolsForContext(context, cfg);
+  const systemContent = resolveSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
   for (const m of history) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
@@ -1650,6 +1695,7 @@ async function _runAiChatStreamInner(history, context, onToken) {
       apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
       for (const tc of calls) {
         const result = await executeTool(tc.function.name, tc.function.arguments, context);
+        emitFinanceUiIfNeeded(result, onStreamEvent);
         let resultStr = JSON.stringify(result);
         if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
         apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: resultStr });
@@ -1662,4 +1708,15 @@ async function _runAiChatStreamInner(history, context, onToken) {
   onToken('Stopped after maximum tool rounds; please try a simpler request.');
 }
 
-module.exports = { runAiChat, runAiChatStream, executeTool, getTools, getAiConfig, setAiConfig, buildSystemPrompt };
+module.exports = {
+  runAiChat,
+  runAiChatStream,
+  executeTool,
+  getTools,
+  getAiConfig,
+  setAiConfig,
+  buildSystemPrompt,
+  buildFinanceSystemPrompt,
+  resolveToolsForContext,
+  resolveSystemPrompt,
+};
