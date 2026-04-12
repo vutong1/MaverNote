@@ -76,8 +76,10 @@ function safeJsonParse(str, fallback) {
 // SQL Injection Protection: Whitelist allowed fields for dynamic UPDATE queries
 const ALLOWED_UPDATE_FIELDS = {
   workspaces: new Set(['name', 'description', 'color', 'icon', 'updated_at']),
-  categories: new Set(['name', 'description', 'type', 'color', 'icon', 'sort_order', 'parent_id']),
-  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'tags', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
+  // categories schema: id, name, type, parent_id, sort_order, workspace_id, created_at
+  categories: new Set(['name', 'type', 'sort_order', 'parent_id']),
+  // tasks schema: all updatable columns (workspace_id and task_number are intentionally excluded)
+  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
   docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
   sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
   users: new Set(['timezone', 'email_notify'])
@@ -3405,8 +3407,10 @@ app.delete('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
     const sprint = await db.queryOne('SELECT * FROM sprints WHERE id = $1', [req.params.id]);
     if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
     await assertWorkspaceAccess(req.user.id, sprint.workspace_id);
-    await db.execute('UPDATE tasks SET sprint_id = NULL WHERE sprint_id = $1', [req.params.id]);
-    await db.execute('DELETE FROM sprints WHERE id = $1', [req.params.id]);
+    await db.transaction(async (client) => {
+      await client.execute('UPDATE tasks SET sprint_id = NULL WHERE sprint_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM sprints WHERE id = $1', [req.params.id]);
+    });
     broadcastEntityChange(sprint.workspace_id, 'sprint', 'delete', req.params.id, { id: req.params.id });
     res.json({ success: true });
   } catch (err) {
@@ -3757,6 +3761,7 @@ app.put('/api/auth/profile/settings', requireAuth, writeLimiter, async (req, res
     await db.execute(`UPDATE users SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
     res.json(await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]));
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -4561,6 +4566,11 @@ app.get('/api/relationships/:id', requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
+const VALID_RELATIONSHIP_TYPES = new Set(['family','spouse','parent','child','sibling','relative','colleague','friend','close_friend','partner','mentor','mentee','client','acquaintance','other']);
+const VALID_TRUST_LEVELS = new Set(['high','medium','neutral','low','blocked']);
+const VALID_IMPORTANCE_LEVELS = new Set(['critical','high','medium','low']);
+const VALID_INTERACTION_TYPES = new Set(['positive','negative','neutral','note','milestone','gift','favor_given','favor_received','conflict','resolved']);
+
 app.post('/api/relationships', requireAuth, writeLimiter, async (req, res) => {
   try {
     const uid = req.user.id;
@@ -4571,6 +4581,9 @@ app.post('/api/relationships', requireAuth, writeLimiter, async (req, res) => {
       tags = [], social_links = {}, importance = 'medium', trust_level = 'neutral',
     } = req.body;
     if (!name || typeof name !== 'string') return res.status(400).json({ error: 'name is required' });
+    if (!VALID_RELATIONSHIP_TYPES.has(relationship_type)) return res.status(400).json({ error: `Invalid relationship_type: ${relationship_type}` });
+    if (!VALID_TRUST_LEVELS.has(trust_level)) return res.status(400).json({ error: `Invalid trust_level: ${trust_level}` });
+    if (!VALID_IMPORTANCE_LEVELS.has(importance)) return res.status(400).json({ error: `Invalid importance: ${importance}` });
     const id = uuidv4();
     const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM relationships WHERE user_id = $1', [uid]);
     await db.execute(
@@ -4587,6 +4600,12 @@ app.put('/api/relationships/:id', requireAuth, writeLimiter, async (req, res) =>
   try {
     const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     if (!contact) return res.status(404).json({ error: 'Not found' });
+    if (req.body.relationship_type !== undefined && !VALID_RELATIONSHIP_TYPES.has(req.body.relationship_type))
+      return res.status(400).json({ error: `Invalid relationship_type: ${req.body.relationship_type}` });
+    if (req.body.trust_level !== undefined && !VALID_TRUST_LEVELS.has(req.body.trust_level))
+      return res.status(400).json({ error: `Invalid trust_level: ${req.body.trust_level}` });
+    if (req.body.importance !== undefined && !VALID_IMPORTANCE_LEVELS.has(req.body.importance))
+      return res.status(400).json({ error: `Invalid importance: ${req.body.importance}` });
     const allowed = ['name','relationship_type','age','birthday','phone','email','address','avatar','occupation','industry','years_known','how_we_met','notes','how_they_helped','tags','social_links','importance','trust_level','is_archived','last_contact_at'];
     const sets = []; const params = []; let idx = 1;
     for (const key of allowed) {
@@ -4637,22 +4656,25 @@ app.post('/api/relationships/:id/interactions', requireAuth, writeLimiter, async
       interaction_type = 'note', title, description = '', karma_delta = 0, interaction_date,
     } = req.body;
     if (!title || typeof title !== 'string') return res.status(400).json({ error: 'title is required' });
+    if (!VALID_INTERACTION_TYPES.has(interaction_type)) return res.status(400).json({ error: `Invalid interaction_type: ${interaction_type}` });
     const id = uuidv4();
-    await db.execute(
-      `INSERT INTO relationship_interactions (id, relationship_id, user_id, interaction_type, title, description, karma_delta, interaction_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [id, req.params.id, uid, interaction_type, title.trim(), description, Number(karma_delta),
-       interaction_date ? new Date(interaction_date).toISOString() : new Date().toISOString()]
-    );
     const delta = Number(karma_delta);
-    if (delta !== 0) {
-      await db.execute(
-        'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score + $1)), last_contact_at = NOW(), updated_at = NOW() WHERE id = $2',
-        [delta, req.params.id]
+    await db.transaction(async (client) => {
+      await client.execute(
+        `INSERT INTO relationship_interactions (id, relationship_id, user_id, interaction_type, title, description, karma_delta, interaction_date)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [id, req.params.id, uid, interaction_type, title.trim(), description, delta,
+         interaction_date ? new Date(interaction_date).toISOString() : new Date().toISOString()]
       );
-    } else {
-      await db.execute('UPDATE relationships SET last_contact_at = NOW(), updated_at = NOW() WHERE id = $1', [req.params.id]);
-    }
+      if (delta !== 0) {
+        await client.execute(
+          'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score + $1)), last_contact_at = NOW(), updated_at = NOW() WHERE id = $2',
+          [delta, req.params.id]
+        );
+      } else {
+        await client.execute('UPDATE relationships SET last_contact_at = NOW(), updated_at = NOW() WHERE id = $1', [req.params.id]);
+      }
+    });
     const interaction = await db.queryOne('SELECT * FROM relationship_interactions WHERE id = $1', [id]);
     const updatedContact = await db.queryOne('SELECT karma_score FROM relationships WHERE id = $1', [req.params.id]);
     res.status(201).json({
@@ -4669,14 +4691,16 @@ app.delete('/api/relationships/:id/interactions/:iid', requireAuth, writeLimiter
     if (!contact) return res.status(404).json({ error: 'Not found' });
     const interaction = await db.queryOne('SELECT * FROM relationship_interactions WHERE id = $1 AND relationship_id = $2', [req.params.iid, req.params.id]);
     if (!interaction) return res.status(404).json({ error: 'Interaction not found' });
-    // Reverse the karma delta
-    if (Number(interaction.karma_delta) !== 0) {
-      await db.execute(
-        'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score - $1)), updated_at = NOW() WHERE id = $2',
-        [Number(interaction.karma_delta), req.params.id]
-      );
-    }
-    await db.execute('DELETE FROM relationship_interactions WHERE id = $1', [req.params.iid]);
+    const delta = Number(interaction.karma_delta);
+    await db.transaction(async (client) => {
+      if (delta !== 0) {
+        await client.execute(
+          'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score - $1)), updated_at = NOW() WHERE id = $2',
+          [delta, req.params.id]
+        );
+      }
+      await client.execute('DELETE FROM relationship_interactions WHERE id = $1', [req.params.iid]);
+    });
     res.json({ success: true });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
