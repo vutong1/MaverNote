@@ -82,38 +82,63 @@ function WorkspaceInner() {
   const params = useParams<{ username: string; wsSlug: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const { workspaces, currentWorkspace, switchWorkspace, loading: wsLoading, refreshWorkspaces } = useWorkspace();
+  const { workspaces, currentWorkspace, switchWorkspace, refreshWorkspaces } = useWorkspace();
 
-  // Resolve workspace from URL: first segment is workspace *owner* slug (matches backend by-slug API)
+  /** Stale-response guard: ignore getBySlug result if user navigated to another workspace URL */
+  const resolveUrlKeyRef = useRef('');
+  /** Dedupe in-flight fetch for the same owner/workspace slug pair */
+  const inFlightKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (wsLoading || !params.username || !params.wsSlug) return;
+    inFlightKeyRef.current = null;
+  }, [params.username, params.wsSlug]);
 
-    const ownerSeg = params.username;
-    const wsSeg = params.wsSlug;
+  // Resolve workspace from URL (owner slug + workspace slug). AuthGuard allows this route before currentWorkspace exists.
+  useEffect(() => {
+    if (!params.username || !params.wsSlug) return;
+
+    const ownerSeg = String(params.username);
+    const wsSeg = String(params.wsSlug);
+    const key = `${ownerSeg}/${wsSeg}`;
+    resolveUrlKeyRef.current = key;
 
     const match = workspaces.find(
       (w) => w.slug === wsSeg && w.owner_slug === ownerSeg
     );
     if (match) {
+      inFlightKeyRef.current = null;
       if (!currentWorkspace || currentWorkspace.id !== match.id) {
         switchWorkspace(match);
       }
       return;
     }
 
-    let cancelled = false;
+    if (
+      currentWorkspace &&
+      currentWorkspace.slug === wsSeg &&
+      currentWorkspace.owner_slug === ownerSeg
+    ) {
+      return;
+    }
+
+    if (inFlightKeyRef.current === key) {
+      return;
+    }
+
+    inFlightKeyRef.current = key;
+
     api.workspaces.getBySlug(ownerSeg, wsSeg)
       .then((ws) => {
-        if (cancelled) return;
+        if (resolveUrlKeyRef.current !== key) return;
         switchWorkspace(ws);
         refreshWorkspaces();
       })
       .catch(() => {
-        if (cancelled) return;
+        if (resolveUrlKeyRef.current !== key) return;
+        inFlightKeyRef.current = null;
         router.replace('/workspaces');
       });
-    return () => { cancelled = true; };
-  }, [params.username, params.wsSlug, workspaces, currentWorkspace, switchWorkspace, wsLoading, router, refreshWorkspaces]);
+  }, [params.username, params.wsSlug, workspaces, currentWorkspace, router, refreshWorkspaces, switchWorkspace]);
 
   const workspaceId = currentWorkspace?.id ?? '';
   const userId = user?.id ?? '';
