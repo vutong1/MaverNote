@@ -2436,20 +2436,22 @@ async function processMentions(content, workspaceId, actorId, taskId, taskTitle,
     // Batch insert notifications
     if (users.length > 0) {
       const values = users.map((u, i) => {
-        const offset = i * 5;
-        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
+        const offset = i * 7;
+        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7})`;
       }).join(', ');
       
       const params = users.flatMap(u => [
         uuidv4(),
         u.id,
         workspaceId,
+        'mention',
+        'You were mentioned',
         `You were mentioned in a comment on "${taskTitle}"`,
         taskId
       ]);
 
       await db.execute(
-        `INSERT INTO notifications (id, user_id, workspace_id, body, entity_id)
+        `INSERT INTO notifications (id, user_id, workspace_id, type, title, body, entity_id)
          VALUES ${values}
          ON CONFLICT DO NOTHING`,
         params
