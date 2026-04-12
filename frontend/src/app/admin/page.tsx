@@ -14,12 +14,15 @@ import {
 
 type BackupFile = { name: string; size: number; created_at: string };
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
+/** pg BIGINT often arrives as string in JSON; guard so we never show "NaN undefined". */
+function formatBytes(bytes: number | string | null | undefined): string {
+  const n = typeof bytes === 'string' ? parseInt(bytes, 10) : Number(bytes);
+  const b = Number.isFinite(n) && n >= 0 ? n : 0;
+  if (b === 0) return '0 B';
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  const i = Math.min(Math.floor(Math.log(b) / Math.log(k)), sizes.length - 1);
+  return `${parseFloat((b / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
 function timeAgo(dateStr: string | null): string {
@@ -47,9 +50,10 @@ function storageBarWidthPct(used: number, limit: number): number {
 
 function maxStorageBytesForUser(stats: AdminStats | null, u: User): number {
   if (stats?.poolCapBytes == null) return Number.MAX_SAFE_INTEGER;
-  const allocated = stats.poolAllocatedBytes ?? 0;
-  const others = allocated - u.storage_limit_bytes;
-  return Math.max(0, stats.poolCapBytes - others);
+  const allocated = Number(stats.poolAllocatedBytes) || 0;
+  const userLimit = Number(u.storage_limit_bytes) || 0;
+  const others = allocated - userLimit;
+  return Math.max(0, (Number(stats.poolCapBytes) || 0) - others);
 }
 
 type Tab = 'overview' | 'users' | 'pending' | 'backups';
@@ -263,7 +267,7 @@ export default function AdminPage() {
     setEditName(u.name);
     setEditRole(u.role);
     setEditPassword('');
-    setEditStorageLimit((u.storage_limit_bytes / 1024 / 1024 / 1024).toFixed(1));
+    setEditStorageLimit(((Number(u.storage_limit_bytes) || 0) / (1024 ** 3)).toFixed(1));
     setShowEditPw(false);
   };
 
@@ -501,8 +505,10 @@ export default function AdminPage() {
                   </thead>
                   <tbody className="divide-y divide-[var(--border-color)]">
                     {(tab === 'pending' ? pendingUsers : filteredUsers).map((u) => {
-                      const storageRatio = u.storage_limit_bytes > 0 ? u.storage_used_bytes / u.storage_limit_bytes : 0;
-                      const barW = storageBarWidthPct(u.storage_used_bytes, u.storage_limit_bytes);
+                      const usedB = Number(u.storage_used_bytes) || 0;
+                      const limitB = Number(u.storage_limit_bytes) || 0;
+                      const storageRatio = limitB > 0 ? usedB / limitB : 0;
+                      const barW = storageBarWidthPct(usedB, limitB);
                       const isDisabled = actionLoading === u.id;
                       return (
                         <tr key={u.id} className="bg-[var(--card-bg-solid)] hover:bg-[var(--sidebar-hover)] transition-colors">
@@ -568,7 +574,7 @@ export default function AdminPage() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="text-[12px]">
-                              {formatBytes(u.storage_used_bytes)} / {formatBytes(u.storage_limit_bytes)}
+                              {formatBytes(usedB)} / {formatBytes(limitB)}
                             </div>
                             <div className="w-20 h-1.5 rounded-full bg-[var(--border-color)] mt-1 overflow-hidden">
                               <div

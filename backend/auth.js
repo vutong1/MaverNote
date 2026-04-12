@@ -71,6 +71,17 @@ function sanitizeUser(u) {
   return safe;
 }
 
+/** node-pg returns BIGINT as string; JSON clients need numbers for math/formatting. */
+function coerceAdminUserRow(u) {
+  if (!u) return u;
+  return {
+    ...u,
+    storage_used_bytes: Number(u.storage_used_bytes) || 0,
+    storage_limit_bytes: Number(u.storage_limit_bytes) || 0,
+    approved: u.approved != null ? Number(u.approved) : 0,
+  };
+}
+
 function jwtTokenVersionMatches(decoded, userRow) {
   const jwtTv = decoded.tv !== undefined && decoded.tv !== null ? Number(decoded.tv) : 0;
   const dbTv = Number(userRow.token_version ?? 0);
@@ -293,7 +304,7 @@ router.put('/profile', requireAuth, async (req, res) => {
 router.get('/admin/users', requireAuth, requireAdmin, async (req, res) => {
   try {
     const users = await queryAll('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users ORDER BY created_at DESC');
-    res.json(users);
+    res.json(users.map(coerceAdminUserRow));
   } catch (err) { console.error('GET /api/admin/users error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -302,7 +313,7 @@ router.get('/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const user = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json(user);
+    res.json(coerceAdminUserRow(user));
   } catch (err) { console.error('GET /api/admin/users/:id error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -334,7 +345,7 @@ router.put('/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
     vals.push(req.params.id);
     await execute(`UPDATE users SET ${sets.join(', ')} WHERE id = $${idx}`, vals);
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
-    res.json(updated);
+    res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('PUT /api/admin/users/:id error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -356,7 +367,7 @@ router.post('/admin/users/:id/approve', requireAuth, requireAdmin, async (req, r
     if (!target) return res.status(404).json({ error: 'User not found' });
     await execute('UPDATE users SET approved = 1, updated_at = NOW() WHERE id = $1', [req.params.id]);
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
-    res.json(updated);
+    res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('POST /api/admin/users/:id/approve error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -368,7 +379,7 @@ router.post('/admin/users/:id/revoke', requireAuth, requireAdmin, async (req, re
     if (target.role === 'admin') return res.status(400).json({ error: 'Cannot revoke admin access' });
     await execute('UPDATE users SET approved = 0, updated_at = NOW() WHERE id = $1', [req.params.id]);
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
-    res.json(updated);
+    res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('POST /api/admin/users/:id/revoke error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
