@@ -145,7 +145,14 @@ function getFinanceTools(toolsDisabled = []) {
       function: {
         name: 'finance_distribute_income',
         description: 'Distribute an income amount across jars by their percentage weights (same as Distribute button).',
-        parameters: { type: 'object', properties: { amount: { type: 'number' } }, required: ['amount'] },
+        parameters: {
+          type: 'object',
+          properties: {
+            amount: { type: 'number' },
+            date: { type: 'string', description: 'Optional YYYY-MM-DD for the distribution transaction date (defaults to today)' },
+          },
+          required: ['amount'],
+        },
       },
     },
     {
@@ -592,6 +599,18 @@ async function executeFinanceTool(name, args, userId) {
       case 'finance_distribute_income': {
         const income = Math.max(0, Number(a.amount) || 0);
         if (!income) return { error: 'Amount must be > 0' };
+        const raw = a.date ?? a.distribution_date;
+        let txDate = new Date();
+        if (raw != null && raw !== '') {
+          const s = String(raw).trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+            const [y, mo, d] = s.split('-').map(Number);
+            txDate = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0, 0));
+          } else {
+            const t = new Date(s);
+            if (!Number.isNaN(t.getTime())) txDate = t;
+          }
+        }
         const jars = await queryAll('SELECT * FROM finance_jars WHERE user_id = $1', [userId]);
         await transaction(async (client) => {
           for (const jar of jars) {
@@ -599,8 +618,8 @@ async function executeFinanceTool(name, args, userId) {
             await client.execute('UPDATE finance_jars SET balance = balance + $1, updated_at = NOW() WHERE id = $2', [add, jar.id]);
           }
           await client.execute(
-            'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7)',
-            [uuidv4(), userId, null, 'income', income, 'Monthly income distribution', 'income']
+            'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+            [uuidv4(), userId, null, 'income', income, 'Monthly income distribution', txDate, 'income']
           );
         });
         const updated = await queryAll('SELECT * FROM finance_jars WHERE user_id = $1 ORDER BY sort_order', [userId]);

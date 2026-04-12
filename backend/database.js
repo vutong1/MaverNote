@@ -617,6 +617,7 @@ CREATE TABLE IF NOT EXISTS relationships (
   last_contact_at TIMESTAMPTZ,
   is_archived INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
+  birthday_reminder_days INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -704,6 +705,7 @@ async function initSchema() {
       ALTER TABLE relationships ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
       ALTER TABLE relationships ADD COLUMN IF NOT EXISTS social_links JSONB NOT NULL DEFAULT '{}'::jsonb;
       ALTER TABLE relationships ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS birthday_reminder_days INTEGER NOT NULL DEFAULT 0;
     `);
   } catch (err) {
     console.error('[db] relationships migration (non-fatal):', err.message);
