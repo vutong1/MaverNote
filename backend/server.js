@@ -4477,6 +4477,87 @@ app.get('/api/finance/overview', requireAuth, async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── Finance: Money Flow Events ────────────────────────────────────────────────
+
+function normalizeMF(r) {
+  if (!r) return r;
+  return {
+    id: r.id,
+    type: r.type,
+    name: r.name,
+    amount: Number(r.amount),
+    expectedDate: r.expected_date,
+    recurrence: r.recurrence,
+    source: r.source,
+    category: r.category,
+    jarId: r.jar_id,
+    note: r.note,
+    isConfirmed: Number(r.is_confirmed) === 1,
+    isCompleted: Number(r.is_completed) === 1,
+    emoji: r.emoji,
+    color: r.color,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+app.get('/api/finance/money-flow', requireAuth, async (req, res) => {
+  try {
+    const { from, to } = req.query;
+    let sql = 'SELECT * FROM finance_money_flow WHERE user_id = $1';
+    const params = [req.user.id];
+    let idx = 2;
+    if (from) { sql += ` AND expected_date >= $${idx++}`; params.push(from); }
+    if (to) { sql += ` AND expected_date <= $${idx++}`; params.push(to); }
+    sql += ' ORDER BY expected_date ASC';
+    const rows = await db.queryAll(sql, params);
+    res.json(rows.map(normalizeMF));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/money-flow', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { type, name, amount, expectedDate, recurrence, source, category, jarId, note, isConfirmed, emoji, color } = req.body;
+    if (!name || !amount || !expectedDate) return res.status(400).json({ error: 'name, amount, expectedDate required' });
+    const id = uuidv4();
+    const row = await db.queryOne(
+      `INSERT INTO finance_money_flow (id, user_id, type, name, amount, expected_date, recurrence, source, category, jar_id, note, is_confirmed, emoji, color)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [id, req.user.id, type || 'expense', name, Number(amount), expectedDate, recurrence || 'once',
+       source || '', category || '', jarId || null, note || '', isConfirmed ? 1 : 0, emoji || '', color || '#007aff']
+    );
+    res.json(normalizeMF(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/money-flow/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT * FROM finance_money_flow WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { type, name, amount, expectedDate, recurrence, source, category, jarId, note, isConfirmed, isCompleted, emoji, color } = req.body;
+    const row = await db.queryOne(
+      `UPDATE finance_money_flow SET type=$1, name=$2, amount=$3, expected_date=$4, recurrence=$5, source=$6,
+       category=$7, jar_id=$8, note=$9, is_confirmed=$10, is_completed=$11, emoji=$12, color=$13, updated_at=NOW()
+       WHERE id=$14 AND user_id=$15 RETURNING *`,
+      [type ?? existing.type, name ?? existing.name, amount !== undefined ? Number(amount) : Number(existing.amount),
+       expectedDate ?? existing.expected_date, recurrence ?? existing.recurrence, source ?? existing.source,
+       category ?? existing.category, jarId !== undefined ? (jarId || null) : existing.jar_id,
+       note ?? existing.note, isConfirmed !== undefined ? (isConfirmed ? 1 : 0) : existing.is_confirmed,
+       isCompleted !== undefined ? (isCompleted ? 1 : 0) : existing.is_completed,
+       emoji ?? existing.emoji, color ?? existing.color, req.params.id, req.user.id]
+    );
+    res.json(normalizeMF(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/money-flow/:id', requireAuth, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM finance_money_flow WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
 // ── Relationships: Smart Contact Book ────────────────────────────────────────
 
 function normalizeRelationship(r) {
@@ -4495,26 +4576,34 @@ function normalizeRelationship(r) {
 app.get('/api/relationships', requireAuth, async (req, res) => {
   try {
     const uid = req.user.id;
-    const { type, trust_level, importance, search, archived } = req.query;
-    const conditions = ['user_id = $1'];
+    const { type, trust_level, importance, search, archived, limit: limitQ, offset: offsetQ } = req.query;
+    const conditions = ['r.user_id = $1'];
     const params = [uid];
     let idx = 2;
-    if (!archived || archived === 'false') { conditions.push('is_archived = 0'); }
-    if (type) { conditions.push(`relationship_type = $${idx++}`); params.push(type); }
-    if (trust_level) { conditions.push(`trust_level = $${idx++}`); params.push(trust_level); }
-    if (importance) { conditions.push(`importance = $${idx++}`); params.push(importance); }
+    if (!archived || archived === 'false') { conditions.push('r.is_archived = 0'); }
+    if (type) { conditions.push(`r.relationship_type = $${idx++}`); params.push(type); }
+    if (trust_level) { conditions.push(`r.trust_level = $${idx++}`); params.push(trust_level); }
+    if (importance) { conditions.push(`r.importance = $${idx++}`); params.push(importance); }
     if (search) {
-      conditions.push(`(name ILIKE $${idx} OR occupation ILIKE $${idx} OR industry ILIKE $${idx} OR notes ILIKE $${idx} OR phone ILIKE $${idx})`);
-      params.push(`%${search}%`); idx++;
+      const escaped = String(search).replace(/[%_\\]/g, ch => `\\${ch}`);
+      conditions.push(`(r.name ILIKE $${idx} OR r.occupation ILIKE $${idx} OR r.industry ILIKE $${idx} OR r.notes ILIKE $${idx} OR r.phone ILIKE $${idx})`);
+      params.push(`%${escaped}%`); idx++;
     }
+    const pageLimit = Math.min(Number(limitQ) || 200, 500);
+    const pageOffset = Math.max(Number(offsetQ) || 0, 0);
     const rows = await db.queryAll(
-      `SELECT r.*, (SELECT COUNT(*) FROM relationship_interactions ri WHERE ri.relationship_id = r.id) AS interaction_count
-       FROM relationships r WHERE ${conditions.join(' AND ')} ORDER BY
-         CASE importance WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
-         karma_score DESC, name ASC`,
-      params
+      `SELECT r.*, COUNT(ri.id) AS interaction_count
+       FROM relationships r
+       LEFT JOIN relationship_interactions ri ON ri.relationship_id = r.id
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY r.id
+       ORDER BY
+         CASE r.importance WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+         r.karma_score DESC, r.name ASC
+       LIMIT $${idx++} OFFSET $${idx++}`,
+      [...params, pageLimit, pageOffset]
     );
-    res.json({ relationships: rows.map(normalizeRelationship) });
+    res.json({ relationships: rows.map(normalizeRelationship), limit: pageLimit, offset: pageOffset });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
@@ -4617,7 +4706,7 @@ app.put('/api/relationships/:id', requireAuth, writeLimiter, async (req, res) =>
         params.push(v);
       }
     }
-    if (!sets.length) return res.json({ contact });
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
     sets.push(`updated_at = NOW()`);
     params.push(req.params.id);
     await db.execute(`UPDATE relationships SET ${sets.join(', ')} WHERE id = $${idx}`, params);
