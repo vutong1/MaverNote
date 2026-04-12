@@ -1054,7 +1054,17 @@ export default function FinancePage() {
           onClose={() => setModal(null)} />
       )}
 
-      <MoneyAssistantChat financeTab={activeTab} onTabChange={setActiveTab} onAfterAgentAction={loadAll} />
+      <MoneyAssistantChat
+        financeTab={activeTab}
+        onTabChange={(tab) => {
+          if (tab === 'money_flow') {
+            router.push('/finance/money-flow');
+            return;
+          }
+          setActiveTab(tab);
+        }}
+        onAfterAgentAction={loadAll}
+      />
     </div>
   );
 }

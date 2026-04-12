@@ -10,7 +10,7 @@ import {
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
   Heart, TrendingUp, TrendingDown, AlertCircle,
   Filter, BarChart2, Loader2, ChevronDown, ChevronUp,
-  UserCheck, Award, Flame, Handshake,
+  UserCheck, Award, Flame, Handshake, Sparkles, MessageSquare,
 } from 'lucide-react';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -1145,7 +1145,7 @@ function RelationshipsInner() {
                   key={editingContact?.id ?? 'new'}
                   initial={editingContact ? {
                     name: editingContact.name, relationship_type: editingContact.relationship_type,
-                    age: editingContact.age ? String(editingContact.age) : '', birthday: editingContact.birthday,
+                    age: editingContact.age != null ? String(editingContact.age) : '', birthday: editingContact.birthday,
                     phone: editingContact.phone, email: editingContact.email, address: editingContact.address,
                     avatar: editingContact.avatar, occupation: editingContact.occupation, industry: editingContact.industry,
                     years_known: String(editingContact.years_known), how_we_met: editingContact.how_we_met,

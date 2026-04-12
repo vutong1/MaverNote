@@ -914,8 +914,14 @@ async function executeFinanceTool(name, args, userId) {
         const days = Math.min(365, Math.max(1, Number(a.days) || 30));
         const now = new Date(); now.setHours(0, 0, 0, 0);
         const horizon = new Date(now); horizon.setDate(now.getDate() + days);
-        const horStr = horizon.toISOString().slice(0, 10);
-        const todStr = now.toISOString().slice(0, 10);
+        const ymd = (d) => {
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        };
+        const todStr = ymd(now);
+        const horStr = ymd(horizon);
 
         const [allEvents, settings, jars] = await Promise.all([
           queryAll('SELECT * FROM finance_money_flow WHERE user_id = $1 AND is_completed = 0 ORDER BY expected_date ASC', [userId]),

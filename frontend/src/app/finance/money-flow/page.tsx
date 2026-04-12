@@ -781,14 +781,16 @@ export default function MoneyFlowPage() {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { if (user) loadAll(); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (user) loadAll(); }, [user]);
 
-  if (authLoading) return null;
-  if (!user) { router.push('/login'); return null; }
+  useEffect(() => {
+    if (!authLoading && !user) router.push('/login');
+  }, [authLoading, user, router]);
 
   // ── Virtual recurring expansion (next 12 months) ─────────────────────────────
   // Generates virtual "ghost" instances of recurring events so the calendar
   // and forecast can show them without duplicating DB rows.
+  // (All hooks must run before any early return — Rules of Hooks.)
 
   const allVirtual = useMemo(() => {
     const out: (MoneyFlowEvent & { isVirtual?: boolean })[] = [...events];
@@ -797,7 +799,7 @@ export default function MoneyFlowPage() {
     events.forEach(e => {
       if (e.recurrence === 'once' || e.isCompleted) return;
       const base = new Date(e.expectedDate);
-      let next = new Date(base);
+      const next = new Date(base);
       let safety = 0;
       while (safety++ < 366) {
         if (e.recurrence === 'daily') next.setDate(next.getDate() + 1);
@@ -845,9 +847,8 @@ export default function MoneyFlowPage() {
 
   // ── Filtered events ──────────────────────────────────────────────────────────
 
-  const now = new Date();
   const filteredByTime = useMemo(() => {
-    // Use virtual events for chart/calendar; real events for list by default
+    const now = new Date();
     return allVirtual.filter(e => {
       if (calDayFilter) return e.expectedDate.slice(0, 10) === calDayFilter;
       const d = new Date(e.expectedDate);
@@ -859,7 +860,7 @@ export default function MoneyFlowPage() {
         return d.getFullYear() === now.getFullYear();
       }
     });
-  }, [allVirtual, viewMode, calDayFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [allVirtual, viewMode, calDayFilter]);
 
   const filtered = useMemo(() => {
     return filteredByTime
@@ -922,7 +923,7 @@ export default function MoneyFlowPage() {
     }
 
     return list;
-  }, [events, jars, summary, debts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [events, jars, summary, debts]);
 
   // ── Group by date ────────────────────────────────────────────────────────────
 
@@ -998,6 +999,9 @@ export default function MoneyFlowPage() {
   const net = totalIn - totalOut;
 
   const viewLabels: Record<ViewMode, string> = { day: 'Today', month: 'This Month', year: 'This Year' };
+
+  if (authLoading) return null;
+  if (!user) return null;
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--text-primary)' }}>
