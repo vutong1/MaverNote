@@ -36,45 +36,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const cancelRefreshTimer = useRef<() => void>(() => {});
+  const refreshPromiseRef = useRef<Promise<void> | null>(null);
 
   const silentRefresh = useCallback(async () => {
-    try {
-      // /auth/refresh sets a fresh httpOnly cookie and returns the new expiry
-      const { user: u, tokenExpiresAt } = await api.auth.refresh();
-      setUser(u);
-      cancelRefreshTimer.current();
-      cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
-      // Notify WS/SSE to reconnect with the fresh cookie
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('mavernote:auth-refreshed'));
+    // Prevent concurrent refresh calls
+    if (refreshPromiseRef.current) return refreshPromiseRef.current;
+    
+    refreshPromiseRef.current = (async () => {
+      try {
+        // /auth/refresh sets a fresh httpOnly cookie and returns the new expiry
+        const { user: u, tokenExpiresAt } = await api.auth.refresh();
+        setUser(u);
+        cancelRefreshTimer.current();
+        cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
+        // Notify WS/SSE to reconnect with the fresh cookie
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('mavernote:auth-refreshed'));
+        }
+      } catch {
+        // Silent refresh failed — don't log out; the next protected API call will
+        // get a 401 and trigger the standard redirect in fetchJSON.
+      } finally {
+        refreshPromiseRef.current = null;
       }
-    } catch {
-      // Silent refresh failed — don't log out; the next protected API call will
-      // get a 401 and trigger the standard redirect in fetchJSON.
-    }
+    })();
+    
+    return refreshPromiseRef.current;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = useCallback(async () => {
-    try {
-      // /auth/me verifies the httpOnly cookie and returns user + token expiry
-      const { user: u, tokenExpiresAt } = await api.auth.me();
-      setUser(u);
-      if (tokenExpiresAt) {
-        cancelRefreshTimer.current();
-        cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
+    // Prevent concurrent refresh calls
+    if (refreshPromiseRef.current) return refreshPromiseRef.current;
+    
+    refreshPromiseRef.current = (async () => {
+      try {
+        // /auth/me verifies the httpOnly cookie and returns user + token expiry
+        const { user: u, tokenExpiresAt } = await api.auth.me();
+        setUser(u);
+        if (tokenExpiresAt) {
+          cancelRefreshTimer.current();
+          cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
+        }
+      } catch (err) {
+        // Only clear user state on confirmed auth failures — not on network/timeout
+        // errors, which would log the user out when the backend is temporarily down.
+        const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
+        if (httpStatus !== 401 && httpStatus !== 403 && httpStatus !== undefined) {
+          // Non-auth error (e.g. 500, network): keep state, let retry handle it
+          return;
+        }
+        setUser(null);
+      } finally {
+        setLoading(false);
+        refreshPromiseRef.current = null;
       }
-    } catch (err) {
-      // Only clear user state on confirmed auth failures — not on network/timeout
-      // errors, which would log the user out when the backend is temporarily down.
-      const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
-      if (httpStatus !== 401 && httpStatus !== 403 && httpStatus !== undefined) {
-        // Non-auth error (e.g. 500, network): keep state, let retry handle it
-        return;
-      }
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+    })();
+    
+    return refreshPromiseRef.current;
   }, [silentRefresh]);
 
   useEffect(() => {
