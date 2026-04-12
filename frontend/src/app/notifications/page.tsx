@@ -110,7 +110,7 @@ function NotificationsInner() {
         <div className="text-center max-w-md">
           <h1 className="text-lg font-semibold text-mav-primary mb-2">Admin only</h1>
           <p className="text-sm text-mav-secondary">Notification delivery diagnostics and server-side settings are restricted to administrators.</p>
-          <Link href={getWorkspaceUrl(currentWorkspace, user)} className="inline-block mt-4 text-sm text-[var(--primary)] font-medium">Back to tasks</Link>
+          <Link href={getWorkspaceUrl(currentWorkspace)} className="inline-block mt-4 text-sm text-[var(--primary)] font-medium">Back to tasks</Link>
         </div>
       </div>
     );
@@ -122,7 +122,7 @@ function NotificationsInner() {
         <div className="flex items-center justify-between gap-4 mb-8 flex-wrap">
           <div className="flex items-center gap-3">
             <Link
-              href={getWorkspaceUrl(currentWorkspace, user)}
+              href={getWorkspaceUrl(currentWorkspace)}
               className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] text-sm font-medium"
             >
               <ArrowLeft size={16} />

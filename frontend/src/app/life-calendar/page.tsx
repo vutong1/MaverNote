@@ -808,7 +808,7 @@ export default function LifeCalendarPage() {
                 type="button"
                 className="text-[11px] font-medium hover:underline"
                 style={{ color: 'var(--primary)' }}
-                onClick={() => { setPopup(null); router.push(getWorkspaceUrl(currentWorkspace, user)); }}
+                onClick={() => { setPopup(null); router.push(getWorkspaceUrl(currentWorkspace)); }}
               >
                 View all tasks →
               </button>

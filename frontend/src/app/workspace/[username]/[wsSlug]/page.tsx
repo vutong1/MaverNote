@@ -82,14 +82,18 @@ function WorkspaceInner() {
   const params = useParams<{ username: string; wsSlug: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const { workspaces, currentWorkspace, switchWorkspace, loading: wsLoading } = useWorkspace();
+  const { workspaces, currentWorkspace, switchWorkspace, loading: wsLoading, refreshWorkspaces } = useWorkspace();
 
-  // Resolve workspace from URL slugs
+  // Resolve workspace from URL: first segment is workspace *owner* slug (matches backend by-slug API)
   useEffect(() => {
     if (wsLoading || !params.username || !params.wsSlug) return;
 
-    // First, try to find the workspace in the already-loaded list by slug
-    const match = workspaces.find((w) => w.slug === params.wsSlug);
+    const ownerSeg = params.username;
+    const wsSeg = params.wsSlug;
+
+    const match = workspaces.find(
+      (w) => w.slug === wsSeg && w.owner_slug === ownerSeg
+    );
     if (match) {
       if (!currentWorkspace || currentWorkspace.id !== match.id) {
         switchWorkspace(match);
@@ -97,11 +101,19 @@ function WorkspaceInner() {
       return;
     }
 
-    // If not found in list, redirect to workspaces page (user may not have access)
-    if (!wsLoading && workspaces.length > 0) {
-      router.replace('/workspaces');
-    }
-  }, [params.username, params.wsSlug, workspaces, currentWorkspace, switchWorkspace, wsLoading, router]);
+    let cancelled = false;
+    api.workspaces.getBySlug(ownerSeg, wsSeg)
+      .then((ws) => {
+        if (cancelled) return;
+        switchWorkspace(ws);
+        refreshWorkspaces();
+      })
+      .catch(() => {
+        if (cancelled) return;
+        router.replace('/workspaces');
+      });
+    return () => { cancelled = true; };
+  }, [params.username, params.wsSlug, workspaces, currentWorkspace, switchWorkspace, wsLoading, router, refreshWorkspaces]);
 
   const workspaceId = currentWorkspace?.id ?? '';
   const userId = user?.id ?? '';

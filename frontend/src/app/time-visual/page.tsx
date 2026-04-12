@@ -77,7 +77,7 @@ function TimeVisualInner() {
         }}
       >
         <Link
-          href={getWorkspaceUrl(currentWorkspace, user)}
+          href={getWorkspaceUrl(currentWorkspace)}
           className="flex items-center justify-center rounded-xl p-2 hover:bg-[var(--sidebar-hover)] transition-colors"
           style={{ color: 'var(--text-secondary)' }}
           title="Back to tasks"

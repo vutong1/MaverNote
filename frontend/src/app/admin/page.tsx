@@ -294,7 +294,7 @@ export default function AdminPage() {
       <header className="sticky top-0 z-10 border-b border-[var(--border-color)]" style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}>
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1400px] mx-auto w-full">
           <div className="flex items-center gap-3">
-            <Link href={getWorkspaceUrl(currentWorkspace, user)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
+            <Link href={getWorkspaceUrl(currentWorkspace)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
               <ArrowLeft size={18} />
             </Link>
             <div className="flex items-center gap-2">
