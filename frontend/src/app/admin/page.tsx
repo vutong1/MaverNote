@@ -9,8 +9,10 @@ import type { User, AdminStats } from '@/types';
 import {
   ArrowLeft, Users, Shield, ShieldCheck, ShieldX, Trash2, CheckCircle,
   XCircle, Clock, HardDrive, Activity, RefreshCw, Search, ChevronDown,
-  UserPlus, Eye, EyeOff, Settings, BarChart3, Database,
+  UserPlus, Eye, EyeOff, Settings, BarChart3, Database, Download, Plus, AlertCircle,
 } from 'lucide-react';
+
+type BackupFile = { name: string; size: number; created_at: string };
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -35,7 +37,7 @@ function timeAgo(dateStr: string | null): string {
   return d.toLocaleDateString();
 }
 
-type Tab = 'overview' | 'users' | 'pending';
+type Tab = 'overview' | 'users' | 'pending' | 'backups';
 
 export default function AdminPage() {
   const { user, loading: authLoading } = useAuth();
@@ -47,6 +49,13 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+
+  // Backup state
+  const [backups, setBackups] = useState<BackupFile[]>([]);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupCreating, setBackupCreating] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ text: string; isError: boolean } | null>(null);
+  const [deletingBackup, setDeletingBackup] = useState<string | null>(null);
 
   // Edit user modal state
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -84,6 +93,63 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => { if (user?.role === 'admin') loadData(); }, [user, loadData]);
+
+  const loadBackups = useCallback(async () => {
+    setBackupsLoading(true);
+    try {
+      const res = await api.system.listBackups();
+      setBackups(res.backups);
+    } catch {
+      setBackupMsg({ text: 'Failed to load backups', isError: true });
+    } finally {
+      setBackupsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (tab === 'backups' && user?.role === 'admin') loadBackups(); }, [tab, user, loadBackups]);
+
+  const handleCreateBackup = async () => {
+    setBackupCreating(true);
+    setBackupMsg(null);
+    try {
+      const res = await api.system.createBackup();
+      setBackups(prev => [res.backup, ...prev]);
+      setBackupMsg({ text: `Backup created: ${res.backup.name}`, isError: false });
+    } catch (err) {
+      setBackupMsg({ text: err instanceof Error ? err.message : 'Backup failed', isError: true });
+    } finally {
+      setBackupCreating(false);
+    }
+  };
+
+  const handleDeleteBackup = async (filename: string) => {
+    if (!confirm(`Delete backup ${filename}? This cannot be undone.`)) return;
+    setDeletingBackup(filename);
+    try {
+      await api.system.deleteBackup(filename);
+      setBackups(prev => prev.filter(b => b.name !== filename));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeletingBackup(null);
+    }
+  };
+
+  const handleDownloadBackup = async (filename: string) => {
+    try {
+      const url = api.system.backupDownloadUrl(filename);
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Download failed');
+    }
+  };
 
   const handleApprove = async (id: string) => {
     setActionLoading(id);
@@ -215,7 +281,7 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="border-b border-[var(--border-color)]">
         <div className="flex gap-0 max-w-[1400px] mx-auto px-4 sm:px-6">
-          {([['overview', 'Overview', BarChart3], ['users', 'All Users', Users], ['pending', `Pending (${pendingUsers.length})`, Clock]] as [Tab, string, typeof Users][]).map(([key, label, Icon]) => (
+          {([['overview', 'Overview', BarChart3], ['users', 'All Users', Users], ['pending', `Pending (${pendingUsers.length})`, Clock], ['backups', 'Backups', Database]] as [Tab, string, typeof Users][]).map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"
@@ -433,6 +499,119 @@ export default function AdminPage() {
               </div>
             </div>
           </>
+        )}
+
+        {/* ═══ BACKUPS TAB ═══ */}
+        {tab === 'backups' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 className="text-[16px] font-semibold">Database Backups</h2>
+                <p className="text-[12px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+                  Automated daily backups (max 7). Click &ldquo;New Backup&rdquo; to create one immediately.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadBackups}
+                  disabled={backupsLoading}
+                  className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors"
+                  style={{ color: 'var(--text-tertiary)' }}
+                  title="Refresh"
+                >
+                  <RefreshCw size={16} className={backupsLoading ? 'animate-spin' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateBackup}
+                  disabled={backupCreating}
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] text-white px-3 py-2 text-[13px] font-medium hover:opacity-90 transition-opacity disabled:opacity-60"
+                >
+                  {backupCreating ? (
+                    <><div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" /> Creating...</>
+                  ) : (
+                    <><Plus size={14} /> New Backup</>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {backupMsg && (
+              <div className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] ${backupMsg.isError ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300' : 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300'}`}>
+                {backupMsg.isError ? <AlertCircle size={14} /> : <CheckCircle size={14} />}
+                {backupMsg.text}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-[var(--border-color)] overflow-hidden">
+              {backupsLoading && backups.length === 0 ? (
+                <div className="flex items-center justify-center py-12 text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
+                  <div className="w-4 h-4 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin mr-2" /> Loading...
+                </div>
+              ) : backups.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-14 text-center">
+                  <Database size={32} className="mb-3" style={{ color: 'var(--text-tertiary)' }} />
+                  <p className="text-[13px] font-medium">No backups yet</p>
+                  <p className="text-[12px] mt-1" style={{ color: 'var(--text-tertiary)' }}>Create your first backup using the button above.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13px]">
+                    <thead>
+                      <tr className="bg-[var(--sidebar-hover)]">
+                        <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>File Name</th>
+                        <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Size</th>
+                        <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Created</th>
+                        <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-color)]">
+                      {backups.map((b, idx) => (
+                        <tr key={b.name} className="bg-[var(--card-bg-solid)] hover:bg-[var(--sidebar-hover)] transition-colors">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <Database size={14} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+                              <span className="font-mono text-[12px] truncate max-w-[320px]">{b.name}</span>
+                              {idx === 0 && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--primary-light)] text-[var(--primary)] font-semibold shrink-0">Latest</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{formatBytes(b.size)}</td>
+                          <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
+                            <div>{new Date(b.created_at).toLocaleDateString()}</div>
+                            <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{new Date(b.created_at).toLocaleTimeString()}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadBackup(b.name)}
+                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--primary-light)] text-[var(--primary)] transition-colors text-[12px] font-medium"
+                                title="Download"
+                              >
+                                <Download size={13} /> Download
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBackup(b.name)}
+                                disabled={deletingBackup === b.name}
+                                className="p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/20 transition-colors text-red-500 disabled:opacity-40"
+                                title="Delete"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </main>
 

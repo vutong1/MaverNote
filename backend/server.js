@@ -1,4 +1,6 @@
 ﻿require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
@@ -9,7 +11,7 @@ const { runAiChat, runAiChatStream, getAiConfig, setAiConfig, getTools, buildSys
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const { normalizeShareScope } = require('./share-scope');
-const { startAutoBackup, runBackup } = require('./backup-scheduler');
+const { startAutoBackup, runBackup, BACKUP_DIR } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
 const { attachWebSocket, broadcastEntityChange: _rawBroadcastEntityChange } = require('./websocket');
 const cache = require('./cache');
@@ -1723,6 +1725,66 @@ app.get('/api/public/share/:id', async (req, res) => {
 });
 
 // ── System Backup ──
+
+// List all backup files
+app.get('/api/system/backups', requireAdmin, (req, res) => {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return res.json({ backups: [] });
+    const files = fs.readdirSync(BACKUP_DIR)
+      .filter(f => /^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(f))
+      .map(f => {
+        const stat = fs.statSync(path.join(BACKUP_DIR, f));
+        return { name: f, size: stat.size, created_at: stat.mtime.toISOString() };
+      })
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    res.json({ backups: files });
+  } catch (err) {
+    console.error('GET /api/system/backups error:', err);
+    res.status(500).json({ error: 'Failed to list backups' });
+  }
+});
+
+// Create a new backup (without sending file)
+app.post('/api/system/backup', requireAdmin, async (req, res) => {
+  try {
+    const backupPath = await runBackup();
+    const stat = fs.statSync(backupPath);
+    res.json({ success: true, backup: { name: path.basename(backupPath), size: stat.size, created_at: stat.mtime.toISOString() } });
+  } catch (err) {
+    console.error('POST /api/system/backup error:', err);
+    res.status(500).json({ error: 'Backup generation failed' });
+  }
+});
+
+// Download a specific backup file
+app.get('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
+  const { filename } = req.params;
+  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(filename)) {
+    return res.status(400).json({ error: 'Invalid filename' });
+  }
+  const filePath = path.join(BACKUP_DIR, filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Backup not found' });
+  res.download(filePath, filename, err => {
+    if (err && !res.headersSent) res.status(500).json({ error: 'Download failed' });
+  });
+});
+
+// Delete a specific backup file
+app.delete('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
+  const { filename } = req.params;
+  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(filename)) {
+    return res.status(400).json({ error: 'Invalid filename' });
+  }
+  const filePath = path.join(BACKUP_DIR, filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Backup not found' });
+  try {
+    fs.unlinkSync(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/system/backup/file error:', err);
+    res.status(500).json({ error: 'Failed to delete backup' });
+  }
+});
 
 app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
   try {
