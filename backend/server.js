@@ -257,7 +257,7 @@ async function assertDocReadAccess(userId, docId) {
 
 // ── Workspaces ──
 
-app.get('/api/workspaces', async (req, res) => {
+app.get('/api/workspaces', requireAuth, async (req, res) => {
   try {
     const rows = await db.queryAll(`
       SELECT w.*, wm.role, wm.joined_at,
@@ -273,7 +273,7 @@ app.get('/api/workspaces', async (req, res) => {
   }
 });
 
-app.post('/api/workspaces', writeLimiter, async (req, res) => {
+app.post('/api/workspaces', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { name, description, color, icon } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
@@ -297,7 +297,7 @@ app.post('/api/workspaces', writeLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/workspaces/:id', async (req, res) => {
+app.get('/api/workspaces/:id', requireAuth, async (req, res) => {
   try {
     await assertWorkspaceAccess(req.user.id, req.params.id);
     const ws = await db.queryOne('SELECT * FROM workspaces WHERE id = $1', [req.params.id]);
@@ -310,7 +310,7 @@ app.get('/api/workspaces/:id', async (req, res) => {
   }
 });
 
-app.put('/api/workspaces/:id', async (req, res) => {
+app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
   try {
     const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner' && role !== 'admin') {
@@ -339,7 +339,7 @@ app.put('/api/workspaces/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/workspaces/:id', async (req, res) => {
+app.delete('/api/workspaces/:id', requireAuth, async (req, res) => {
   try {
     const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner') return res.status(403).json({ error: 'Only the workspace owner can delete it' });
@@ -367,7 +367,7 @@ app.delete('/api/workspaces/:id', async (req, res) => {
   }
 });
 
-app.get('/api/workspaces/:id/members', async (req, res) => {
+app.get('/api/workspaces/:id/members', requireAuth, async (req, res) => {
   try {
     await assertWorkspaceAccess(req.user.id, req.params.id);
     const members = await db.queryAll(`
@@ -386,7 +386,7 @@ app.get('/api/workspaces/:id/members', async (req, res) => {
   }
 });
 
-app.post('/api/workspaces/:id/members', async (req, res) => {
+app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
   try {
     const role = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (role !== 'owner' && role !== 'admin') {
@@ -410,7 +410,7 @@ app.post('/api/workspaces/:id/members', async (req, res) => {
   }
 });
 
-app.put('/api/workspaces/:id/members/:userId', async (req, res) => {
+app.put('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) => {
   try {
     const callerRole = await assertWorkspaceAccess(req.user.id, req.params.id);
     if (callerRole !== 'owner' && callerRole !== 'admin') {
@@ -434,7 +434,7 @@ app.put('/api/workspaces/:id/members/:userId', async (req, res) => {
   }
 });
 
-app.delete('/api/workspaces/:id/members/:userId', async (req, res) => {
+app.delete('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) => {
   try {
     const callerRole = await assertWorkspaceAccess(req.user.id, req.params.id);
     const isSelf = req.params.userId === req.user.id;
@@ -457,7 +457,7 @@ app.delete('/api/workspaces/:id/members/:userId', async (req, res) => {
 
 // ── Category Members (project-level sharing) ──
 
-app.get('/api/categories/:id/members', async (req, res) => {
+app.get('/api/categories/:id/members', requireAuth, async (req, res) => {
   try {
     await assertCategoryAccess(req.user.id, req.params.id);
     const members = await db.queryAll(`
@@ -476,7 +476,7 @@ app.get('/api/categories/:id/members', async (req, res) => {
   }
 });
 
-app.post('/api/categories/:id/members', writeLimiter, async (req, res) => {
+app.post('/api/categories/:id/members', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertCategoryAccess(req.user.id, req.params.id);
     // Only workspace owner/admin or category admin can invite
@@ -504,7 +504,7 @@ app.post('/api/categories/:id/members', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/categories/:id/members/:userId', writeLimiter, async (req, res) => {
+app.put('/api/categories/:id/members/:userId', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertCategoryAccess(req.user.id, req.params.id);
     if (access.scope === 'category' && access.role !== 'admin') {
@@ -528,7 +528,7 @@ app.put('/api/categories/:id/members/:userId', writeLimiter, async (req, res) =>
   }
 });
 
-app.delete('/api/categories/:id/members/:userId', writeLimiter, async (req, res) => {
+app.delete('/api/categories/:id/members/:userId', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertCategoryAccess(req.user.id, req.params.id);
     const isSelf = req.params.userId === req.user.id;
@@ -553,7 +553,7 @@ app.delete('/api/categories/:id/members/:userId', writeLimiter, async (req, res)
 
 // ── Assignable Users (for task assignment) ──
 
-app.get('/api/categories/:id/assignable-users', async (req, res) => {
+app.get('/api/categories/:id/assignable-users', requireAuth, async (req, res) => {
   try {
     const access = await assertCategoryAccess(req.user.id, req.params.id);
     const cat = await db.queryOne('SELECT workspace_id FROM categories WHERE id = $1', [req.params.id]);
@@ -580,7 +580,7 @@ app.get('/api/categories/:id/assignable-users', async (req, res) => {
 });
 
 // Also provide workspace-level assignable users (all workspace members)
-app.get('/api/workspaces/:id/assignable-users', async (req, res) => {
+app.get('/api/workspaces/:id/assignable-users', requireAuth, async (req, res) => {
   try {
     await assertWorkspaceAccess(req.user.id, req.params.id);
     const users = await db.queryAll(`
@@ -602,7 +602,7 @@ app.get('/api/workspaces/:id/assignable-users', async (req, res) => {
 
 const VALID_CAT_TYPES = new Set(['section', 'folder', 'project', 'document']);
 
-app.get('/api/categories', async (req, res) => {
+app.get('/api/categories', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -641,7 +641,7 @@ app.get('/api/categories', async (req, res) => {
   }
 });
 
-app.post('/api/categories', writeLimiter, async (req, res) => {
+app.post('/api/categories', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { name, type, parent_id, workspace_id } = req.body;
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
@@ -668,7 +668,7 @@ app.post('/api/categories', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/categories/:id', writeLimiter, async (req, res) => {
+app.put('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT * FROM categories WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
@@ -720,7 +720,7 @@ app.put('/api/categories/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/categories/:id', writeLimiter, async (req, res) => {
+app.delete('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT * FROM categories WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
@@ -787,7 +787,7 @@ function parseSearchOperators(rawSearch) {
   return { operators, keyword };
 }
 
-app.get('/api/tasks', async (req, res) => {
+app.get('/api/tasks', requireAuth, async (req, res) => {
   try {
     const { category_id, status, priority, search, work_for, workspace_id, page, limit, sprint_id, status_ne, deadline_within_days, cursor } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -912,7 +912,7 @@ app.get('/api/tasks', async (req, res) => {
   }
 });
 
-app.get('/api/tasks/:id', async (req, res) => {
+app.get('/api/tasks/:id', requireAuth, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -946,7 +946,7 @@ function vietnamTimeStr() {
   return `${g('hour')}:${g('minute')}`;
 }
 
-app.post('/api/tasks', writeLimiter, async (req, res) => {
+app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
@@ -1016,7 +1016,7 @@ app.post('/api/tasks', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/tasks/:id', writeLimiter, async (req, res) => {
+app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
@@ -1091,7 +1091,7 @@ app.put('/api/tasks/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/tasks/:id', writeLimiter, async (req, res) => {
+app.delete('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
@@ -1113,7 +1113,7 @@ app.delete('/api/tasks/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/tasks/reorder', writeLimiter, async (req, res) => {
+app.post('/api/tasks/reorder', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { taskIds, workspace_id } = req.body;
     if (!Array.isArray(taskIds)) return res.status(400).json({ error: 'taskIds array required' });
@@ -1154,7 +1154,7 @@ app.post('/api/tasks/reorder', writeLimiter, async (req, res) => {
 
 // ── Documents ──
 
-app.get('/api/docs', async (req, res) => {
+app.get('/api/docs', requireAuth, async (req, res) => {
   try {
     const { category_id, parent_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -1203,7 +1203,7 @@ app.get('/api/docs', async (req, res) => {
   }
 });
 
-app.get('/api/docs/tree', async (req, res) => {
+app.get('/api/docs/tree', requireAuth, async (req, res) => {
   try {
     const { category_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -1244,7 +1244,7 @@ app.get('/api/docs/tree', async (req, res) => {
   }
 });
 
-app.get('/api/docs/:id', async (req, res) => {
+app.get('/api/docs/:id', requireAuth, async (req, res) => {
   try {
     await assertDocReadAccess(req.user.id, req.params.id);
     const doc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [req.params.id]);
@@ -1257,7 +1257,7 @@ app.get('/api/docs/:id', async (req, res) => {
   }
 });
 
-app.get('/api/docs/:id/children', async (req, res) => {
+app.get('/api/docs/:id/children', requireAuth, async (req, res) => {
   try {
     await assertDocReadAccess(req.user.id, req.params.id);
     res.json(await db.queryAll('SELECT * FROM docs WHERE parent_id = $1 ORDER BY sort_order, created_at', [req.params.id]));
@@ -1268,7 +1268,7 @@ app.get('/api/docs/:id/children', async (req, res) => {
   }
 });
 
-app.get('/api/docs/:id/breadcrumbs', async (req, res) => {
+app.get('/api/docs/:id/breadcrumbs', requireAuth, async (req, res) => {
   try {
     await assertDocReadAccess(req.user.id, req.params.id);
     const breadcrumbs = await db.queryAll(`
@@ -1290,7 +1290,7 @@ app.get('/api/docs/:id/breadcrumbs', async (req, res) => {
   }
 });
 
-app.get('/api/docs/:id/members', async (req, res) => {
+app.get('/api/docs/:id/members', requireAuth, async (req, res) => {
   try {
     await assertDocReadAccess(req.user.id, req.params.id);
     const members = await db.queryAll(`
@@ -1306,7 +1306,7 @@ app.get('/api/docs/:id/members', async (req, res) => {
   }
 });
 
-app.post('/api/docs/:id/members', writeLimiter, async (req, res) => {
+app.post('/api/docs/:id/members', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertDocReadAccess(req.user.id, req.params.id);
     // Only workspace/category members or doc editors can invite
@@ -1341,7 +1341,7 @@ app.post('/api/docs/:id/members', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
+app.put('/api/docs/:id/members/:userId', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertDocReadAccess(req.user.id, req.params.id);
     if (access.scope === 'doc' && access.role !== 'editor') {
@@ -1366,7 +1366,7 @@ app.put('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
+app.delete('/api/docs/:id/members/:userId', requireAuth, writeLimiter, async (req, res) => {
   try {
     const access = await assertDocReadAccess(req.user.id, req.params.id);
     // Allow self-removal or editors/workspace members to remove others
@@ -1384,7 +1384,7 @@ app.delete('/api/docs/:id/members/:userId', writeLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/docs/:id/assignable-users', async (req, res) => {
+app.get('/api/docs/:id/assignable-users', requireAuth, async (req, res) => {
   try {
     const access = await assertDocReadAccess(req.user.id, req.params.id);
     const doc = await db.queryOne('SELECT workspace_id, category_id FROM docs WHERE id = $1', [req.params.id]);
@@ -1413,7 +1413,7 @@ app.get('/api/docs/:id/assignable-users', async (req, res) => {
   }
 });
 
-app.post('/api/docs', writeLimiter, async (req, res) => {
+app.post('/api/docs', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { title, content, parent_id, category_id, workspace_id } = req.body;
     if (title !== undefined && String(title).length > 500) {
@@ -1452,7 +1452,7 @@ app.post('/api/docs', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/docs/:id', writeLimiter, async (req, res) => {
+app.put('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT id, content, workspace_id FROM docs WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Document not found' });
@@ -1520,7 +1520,7 @@ app.put('/api/docs/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/docs/:id', writeLimiter, async (req, res) => {
+app.delete('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT id, workspace_id FROM docs WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Document not found' });
@@ -1629,7 +1629,7 @@ async function loadTasksForCategory(categoryId, workspaceId, limit = 10000) {
   return { tasks, categoryName };
 }
 
-app.post('/api/shares', writeLimiter, async (req, res) => {
+app.post('/api/shares', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { category_id, doc_id, scope, mode, is_public, workspace_id } = req.body;
     await assertWorkspaceAccess(req.user.id, workspace_id);
@@ -1657,7 +1657,7 @@ app.post('/api/shares', writeLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/shares', async (req, res) => {
+app.get('/api/shares', requireAuth, async (req, res) => {
   try {
     const { category_id, doc_id, workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -1679,7 +1679,7 @@ app.get('/api/shares', async (req, res) => {
   }
 });
 
-app.delete('/api/shares/:id', writeLimiter, async (req, res) => {
+app.delete('/api/shares/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const existing = await db.queryOne('SELECT id, workspace_id FROM shares WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Share not found' });
@@ -1816,7 +1816,7 @@ app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
 
 // ── Stats ──
 
-app.get('/api/stats', async (req, res) => {
+app.get('/api/stats', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -1846,7 +1846,7 @@ app.get('/api/stats', async (req, res) => {
 
 // ── Dashboard Metrics (server-side aggregation for 10M+ scale) ──
 
-app.get('/api/dashboard-metrics', async (req, res) => {
+app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -2132,7 +2132,7 @@ app.get('/api/dashboard-metrics', async (req, res) => {
 
 // ── AI quick parse task from natural language ──
 
-app.post('/api/ai/parse-task', async (req, res) => {
+app.post('/api/ai/parse-task', requireAuth, async (req, res) => {
   try {
     if (!process.env.OPENAI_API_KEY) {
       return res.status(503).json({ error: 'AI is not configured.' });
@@ -2234,7 +2234,7 @@ Rules:
 
 // ── AI agent chat (OpenAI + tools; key from env only) ──
 
-app.post('/api/ai/chat', async (req, res) => {
+app.post('/api/ai/chat', requireAuth, async (req, res) => {
   try {
     const chatCfg = await getAiConfig();
     if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
@@ -2269,7 +2269,7 @@ app.post('/api/ai/chat', async (req, res) => {
 
 // ── AI agent chat – streaming (SSE) ──
 
-app.post('/api/ai/chat/stream', async (req, res) => {
+app.post('/api/ai/chat/stream', requireAuth, async (req, res) => {
   const streamCfg = await getAiConfig();
   if (!streamCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
     return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.' });
@@ -2320,7 +2320,7 @@ app.post('/api/ai/chat/stream', async (req, res) => {
 
 // ── AI config management ──────────────────────────────────────────────────
 
-app.get('/api/ai/config', async (req, res) => {
+app.get('/api/ai/config', requireAuth, async (req, res) => {
   try {
     const cfg = await getAiConfig();
     const { openai_api_key, ...safeCfg } = cfg;
@@ -2377,7 +2377,7 @@ async function logActivity(workspaceId, userId, userName, action, entityType, en
 
 // ── Task Comments ─────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/comments', async (req, res) => {
+app.get('/api/tasks/:id/comments', requireAuth, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -2419,7 +2419,7 @@ async function processMentions(content, workspaceId, actorId, taskId, taskTitle,
   } catch (_) { /* notification failures must not break the request */ }
 }
 
-app.post('/api/tasks/:id/comments', writeLimiter, async (req, res) => {
+app.post('/api/tasks/:id/comments', requireAuth, writeLimiter, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, title, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -2454,7 +2454,7 @@ app.post('/api/tasks/:id/comments', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/comments/:id', writeLimiter, async (req, res) => {
+app.put('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const comment = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
@@ -2480,7 +2480,7 @@ app.put('/api/comments/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/comments/:id', writeLimiter, async (req, res) => {
+app.delete('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const comment = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
@@ -2869,7 +2869,7 @@ app.delete('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
 
 // ── Tags ──────────────────────────────────────────────────────────────────
 
-app.get('/api/tags', async (req, res) => {
+app.get('/api/tags', requireAuth, async (req, res) => {
   try {
     const { workspace_id } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -2887,7 +2887,7 @@ app.get('/api/tags', async (req, res) => {
   }
 });
 
-app.post('/api/tags', writeLimiter, async (req, res) => {
+app.post('/api/tags', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { name, color, workspace_id } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
@@ -2909,7 +2909,7 @@ app.post('/api/tags', writeLimiter, async (req, res) => {
   }
 });
 
-app.put('/api/tags/:id', writeLimiter, async (req, res) => {
+app.put('/api/tags/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const tag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [req.params.id]);
     if (!tag) return res.status(404).json({ error: 'Tag not found' });
@@ -2942,7 +2942,7 @@ app.put('/api/tags/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/tags/:id', writeLimiter, async (req, res) => {
+app.delete('/api/tags/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const tag = await db.queryOne('SELECT * FROM tags WHERE id = $1', [req.params.id]);
     if (!tag) return res.status(404).json({ error: 'Tag not found' });
@@ -2956,7 +2956,7 @@ app.delete('/api/tags/:id', writeLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/tasks/:id/tags', async (req, res) => {
+app.get('/api/tasks/:id/tags', requireAuth, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -2968,7 +2968,7 @@ app.get('/api/tasks/:id/tags', async (req, res) => {
   }
 });
 
-app.put('/api/tasks/:id/tags', writeLimiter, async (req, res) => {
+app.put('/api/tasks/:id/tags', requireAuth, writeLimiter, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -2993,7 +2993,7 @@ app.put('/api/tasks/:id/tags', writeLimiter, async (req, res) => {
 
 // ── Time Entries ──────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/time-entries', async (req, res) => {
+app.get('/api/tasks/:id/time-entries', requireAuth, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -3010,7 +3010,7 @@ app.get('/api/tasks/:id/time-entries', async (req, res) => {
   }
 });
 
-app.post('/api/tasks/:id/time-entries', writeLimiter, async (req, res) => {
+app.post('/api/tasks/:id/time-entries', requireAuth, writeLimiter, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -3036,7 +3036,7 @@ app.post('/api/tasks/:id/time-entries', writeLimiter, async (req, res) => {
   }
 });
 
-app.delete('/api/time-entries/:id', writeLimiter, async (req, res) => {
+app.delete('/api/time-entries/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const entry = await db.queryOne('SELECT * FROM time_entries WHERE id = $1', [req.params.id]);
     if (!entry) return res.status(404).json({ error: 'Time entry not found' });
@@ -3051,7 +3051,7 @@ app.delete('/api/time-entries/:id', writeLimiter, async (req, res) => {
 
 // ── Subtasks ──────────────────────────────────────────────────────────────
 
-app.get('/api/tasks/:id/subtasks', async (req, res) => {
+app.get('/api/tasks/:id/subtasks', requireAuth, async (req, res) => {
   try {
     const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
     if (!task) return res.status(404).json({ error: 'Task not found' });
@@ -3065,7 +3065,7 @@ app.get('/api/tasks/:id/subtasks', async (req, res) => {
 
 // ── Activity Log ──────────────────────────────────────────────────────────
 
-app.get('/api/activity', async (req, res) => {
+app.get('/api/activity', requireAuth, async (req, res) => {
   try {
     const { workspace_id, entity_id, limit = '50', offset = '0' } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -3088,7 +3088,7 @@ app.get('/api/activity', async (req, res) => {
 
 // ── Import / Export ───────────────────────────────────────────────────────
 
-app.get('/api/export/tasks', async (req, res) => {
+app.get('/api/export/tasks', requireAuth, async (req, res) => {
   try {
     const { workspace_id, format = 'json' } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -3116,7 +3116,7 @@ app.get('/api/export/tasks', async (req, res) => {
   }
 });
 
-app.post('/api/import/tasks', writeLimiter, async (req, res) => {
+app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
   try {
     const { workspace_id, tasks: importTasks } = req.body || {};
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
@@ -3168,9 +3168,8 @@ app.post('/api/import/tasks', writeLimiter, async (req, res) => {
 
 // ── User Timezone & Email Settings ────────────────────────────────────────
 
-app.get('/api/auth/profile/settings', async (req, res) => {
+app.get('/api/auth/profile/settings', requireAuth, async (req, res) => {
   try {
-    if (!req.user?.id) return res.status(401).json({ error: 'Authentication required' });
     if (req.user.id === '__api_token__') return res.json({ timezone: 'Asia/Ho_Chi_Minh', email_notify: '' });
     const user = await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -3181,7 +3180,7 @@ app.get('/api/auth/profile/settings', async (req, res) => {
   }
 });
 
-app.put('/api/auth/profile/settings', writeLimiter, async (req, res) => {
+app.put('/api/auth/profile/settings', requireAuth, writeLimiter, async (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(403).json({ error: 'Not available for API token users' });
     const { timezone, email_notify } = req.body || {};
@@ -3207,7 +3206,7 @@ app.put('/api/auth/profile/settings', writeLimiter, async (req, res) => {
 
 // ── Send email notification via SMTP ─────────────────────────────────────
 
-app.post('/api/notifications/test-email', writeLimiter, async (req, res) => {
+app.post('/api/notifications/test-email', requireAuth, writeLimiter, async (req, res) => {
   try {
     const smtpHost = process.env.SMTP_HOST;
     const smtpUser = process.env.SMTP_USER;
