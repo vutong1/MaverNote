@@ -2598,14 +2598,14 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     }
     const mergedContext = context && typeof context === 'object' ? { ...context } : {};
     mergedContext.user_id = req.user.id;
-    if (mergedContext.assistant_mode === 'finance') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
       if (req.user.id === '__api_token__') {
-        return res.status(403).json({ error: 'Money Assistant requires a logged-in user' });
+        return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
     } else if (mergedContext.workspace_id) {
       await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance)' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship)' });
     }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -2637,14 +2637,14 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   const mergedContext = context && typeof context === 'object' ? { ...context } : {};
   mergedContext.user_id = req.user.id;
   try {
-    if (mergedContext.assistant_mode === 'finance') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
       if (req.user.id === '__api_token__') {
-        return res.status(403).json({ error: 'Money Assistant requires a logged-in user' });
+        return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
     } else if (mergedContext.workspace_id) {
       await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance)' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship)' });
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -3214,16 +3214,17 @@ function validateTimeVisualItemsPayload(rawItems) {
   return out;
 }
 
-async function assertTaskIdsInWorkspace(taskIds, workspaceId) {
-  if (!taskIds.length) return;
-  const row = await db.queryOne(
-    'SELECT COUNT(*)::int AS c FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[])',
+/**
+ * Returns the subset of taskIds that actually belong to workspaceId.
+ * Silently drops stale/deleted IDs instead of rejecting the whole PUT.
+ */
+async function filterTaskIdsInWorkspace(taskIds, workspaceId) {
+  if (!taskIds.length) return new Set();
+  const rows = await db.queryAll(
+    'SELECT id FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[])',
     [workspaceId, taskIds]
   );
-  const c = row ? row.c : 0;
-  if (c !== taskIds.length) {
-    throw Object.assign(new Error('One or more tasks are missing or not in this workspace'), { httpStatus: 400 });
-  }
+  return new Set(rows.map((r) => r.id));
 }
 
 app.get('/api/time-visual-schedule', requireAuth, async (req, res) => {
@@ -3276,8 +3277,10 @@ app.put('/api/time-visual-schedule', requireAuth, writeLimiter, async (req, res)
     await assertWorkspaceAccess(req.user.id, workspace_id);
     const sanitized = validateTimeVisualItemsPayload(rawItems == null ? [] : rawItems);
     const taskIds = sanitized.map((i) => i.taskId);
-    await assertTaskIdsInWorkspace(taskIds, workspace_id);
-    const json = JSON.stringify(sanitized);
+    const validIds = await filterTaskIdsInWorkspace(taskIds, workspace_id);
+    // Silently drop stale/deleted task references — don't 400 the whole PUT
+    const filtered = sanitized.filter((i) => validIds.has(i.taskId));
+    const json = JSON.stringify(filtered);
     await db.execute(
       `INSERT INTO time_visual_schedules (workspace_id, user_id, schedule_date, items, updated_at)
        VALUES ($1, $2, $3, $4::jsonb, NOW())
@@ -4467,6 +4470,215 @@ app.get('/api/finance/overview', requireAuth, async (req, res) => {
       jarBalance: jars.reduce((s, j) => s + Number(j.balance), 0),
     });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Relationships: Smart Contact Book ────────────────────────────────────────
+
+function normalizeRelationship(r) {
+  if (!r) return r;
+  return {
+    ...r,
+    tags: safeJsonParse(r.tags, []),
+    social_links: safeJsonParse(r.social_links, {}),
+    karma_score: Number(r.karma_score),
+    years_known: Number(r.years_known),
+    is_archived: Number(r.is_archived),
+    interaction_count: r.interaction_count !== undefined ? Number(r.interaction_count) : undefined,
+  };
+}
+
+app.get('/api/relationships', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { type, trust_level, importance, search, archived } = req.query;
+    const conditions = ['user_id = $1'];
+    const params = [uid];
+    let idx = 2;
+    if (!archived || archived === 'false') { conditions.push('is_archived = 0'); }
+    if (type) { conditions.push(`relationship_type = $${idx++}`); params.push(type); }
+    if (trust_level) { conditions.push(`trust_level = $${idx++}`); params.push(trust_level); }
+    if (importance) { conditions.push(`importance = $${idx++}`); params.push(importance); }
+    if (search) {
+      conditions.push(`(name ILIKE $${idx} OR occupation ILIKE $${idx} OR industry ILIKE $${idx} OR notes ILIKE $${idx} OR phone ILIKE $${idx})`);
+      params.push(`%${search}%`); idx++;
+    }
+    const rows = await db.queryAll(
+      `SELECT r.*, (SELECT COUNT(*) FROM relationship_interactions ri WHERE ri.relationship_id = r.id) AS interaction_count
+       FROM relationships r WHERE ${conditions.join(' AND ')} ORDER BY
+         CASE importance WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+         karma_score DESC, name ASC`,
+      params
+    );
+    res.json({ relationships: rows.map(normalizeRelationship) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/relationships/analytics', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const [total, byType, byTrust, byImportance, karma, topKarma, lowKarma, recentInteractions, neglected] = await Promise.all([
+      db.queryOne('SELECT COUNT(*) AS count FROM relationships WHERE user_id = $1 AND is_archived = 0', [uid]),
+      db.queryAll(`SELECT relationship_type, COUNT(*) AS count FROM relationships WHERE user_id = $1 AND is_archived = 0 GROUP BY relationship_type ORDER BY count DESC`, [uid]),
+      db.queryAll(`SELECT trust_level, COUNT(*) AS count FROM relationships WHERE user_id = $1 AND is_archived = 0 GROUP BY trust_level`, [uid]),
+      db.queryAll(`SELECT importance, COUNT(*) AS count FROM relationships WHERE user_id = $1 AND is_archived = 0 GROUP BY importance`, [uid]),
+      db.queryOne('SELECT AVG(karma_score)::int AS avg_karma, MIN(karma_score) AS min_karma, MAX(karma_score) AS max_karma FROM relationships WHERE user_id = $1 AND is_archived = 0', [uid]),
+      db.queryAll(`SELECT id, name, karma_score, relationship_type, trust_level FROM relationships WHERE user_id = $1 AND is_archived = 0 ORDER BY karma_score DESC LIMIT 5`, [uid]),
+      db.queryAll(`SELECT id, name, karma_score, relationship_type, trust_level FROM relationships WHERE user_id = $1 AND is_archived = 0 ORDER BY karma_score ASC LIMIT 5`, [uid]),
+      db.queryAll(`SELECT r.name, ri.title, ri.interaction_type, ri.karma_delta, ri.interaction_date FROM relationship_interactions ri JOIN relationships r ON r.id = ri.relationship_id WHERE ri.user_id = $1 ORDER BY ri.interaction_date DESC LIMIT 10`, [uid]),
+      db.queryAll(`SELECT id, name, last_contact_at, relationship_type, importance FROM relationships WHERE user_id = $1 AND is_archived = 0 AND importance IN ('critical','high') AND (last_contact_at IS NULL OR last_contact_at < NOW() - INTERVAL '30 days') ORDER BY last_contact_at ASC NULLS FIRST LIMIT 8`, [uid]),
+    ]);
+    res.json({
+      total: Number(total?.count || 0),
+      by_type: byType.map(r => ({ ...r, count: Number(r.count) })),
+      by_trust: byTrust.map(r => ({ ...r, count: Number(r.count) })),
+      by_importance: byImportance.map(r => ({ ...r, count: Number(r.count) })),
+      karma: {
+        avg: Number(karma?.avg_karma || 100),
+        min: Number(karma?.min_karma || 100),
+        max: Number(karma?.max_karma || 100),
+      },
+      top_karma: topKarma.map(r => ({ ...r, karma_score: Number(r.karma_score) })),
+      low_karma: lowKarma.map(r => ({ ...r, karma_score: Number(r.karma_score) })),
+      recent_interactions: recentInteractions.map(r => ({ ...r, karma_delta: Number(r.karma_delta) })),
+      needs_attention: neglected,
+    });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/relationships/:id', requireAuth, async (req, res) => {
+  try {
+    const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    const interactions = await db.queryAll(
+      'SELECT * FROM relationship_interactions WHERE relationship_id = $1 ORDER BY interaction_date DESC',
+      [req.params.id]
+    );
+    const normalizedInteractions = interactions.map(i => ({
+      ...i,
+      karma_delta: Number(i.karma_delta),
+    }));
+    res.json({ contact: normalizeRelationship(contact), interactions: normalizedInteractions });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/relationships', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const {
+      name, relationship_type = 'friend', age = null, birthday = '', phone = '',
+      email = '', address = '', avatar = '', occupation = '', industry = '',
+      years_known = 0, how_we_met = '', notes = '', how_they_helped = '',
+      tags = [], social_links = {}, importance = 'medium', trust_level = 'neutral',
+    } = req.body;
+    if (!name || typeof name !== 'string') return res.status(400).json({ error: 'name is required' });
+    const id = uuidv4();
+    const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM relationships WHERE user_id = $1', [uid]);
+    await db.execute(
+      `INSERT INTO relationships (id, user_id, name, relationship_type, age, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, tags, social_links, importance, trust_level, karma_score, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,100,$21)`,
+      [id, uid, name.trim(), relationship_type, age || null, birthday, phone, email, address, avatar, occupation, industry, years_known, how_we_met, notes, how_they_helped, JSON.stringify(tags), JSON.stringify(social_links), importance, trust_level, (maxOrder?.m || 0) + 1]
+    );
+    const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1', [id]);
+    res.status(201).json({ contact: normalizeRelationship(contact) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/relationships/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    const allowed = ['name','relationship_type','age','birthday','phone','email','address','avatar','occupation','industry','years_known','how_we_met','notes','how_they_helped','tags','social_links','importance','trust_level','is_archived','last_contact_at'];
+    const sets = []; const params = []; let idx = 1;
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) {
+        sets.push(`${key} = $${idx++}`);
+        let v = req.body[key];
+        if (key === 'is_archived') v = v ? 1 : 0;
+        if (key === 'tags' || key === 'social_links') v = JSON.stringify(v);
+        params.push(v);
+      }
+    }
+    if (!sets.length) return res.json({ contact });
+    sets.push(`updated_at = NOW()`);
+    params.push(req.params.id);
+    await db.execute(`UPDATE relationships SET ${sets.join(', ')} WHERE id = $${idx}`, params);
+    const updated = await db.queryOne('SELECT * FROM relationships WHERE id = $1', [req.params.id]);
+    res.json({ contact: normalizeRelationship(updated) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/relationships/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const contact = await db.queryOne('SELECT id FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    await db.execute('DELETE FROM relationships WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/relationships/:id/interactions', requireAuth, async (req, res) => {
+  try {
+    const contact = await db.queryOne('SELECT id FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    const interactions = await db.queryAll(
+      'SELECT * FROM relationship_interactions WHERE relationship_id = $1 ORDER BY interaction_date DESC',
+      [req.params.id]
+    );
+    res.json({ interactions: interactions.map(i => ({ ...i, karma_delta: Number(i.karma_delta) })) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/relationships/:id/interactions', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const contact = await db.queryOne('SELECT * FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    const {
+      interaction_type = 'note', title, description = '', karma_delta = 0, interaction_date,
+    } = req.body;
+    if (!title || typeof title !== 'string') return res.status(400).json({ error: 'title is required' });
+    const id = uuidv4();
+    await db.execute(
+      `INSERT INTO relationship_interactions (id, relationship_id, user_id, interaction_type, title, description, karma_delta, interaction_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, req.params.id, uid, interaction_type, title.trim(), description, Number(karma_delta),
+       interaction_date ? new Date(interaction_date).toISOString() : new Date().toISOString()]
+    );
+    const delta = Number(karma_delta);
+    if (delta !== 0) {
+      await db.execute(
+        'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score + $1)), last_contact_at = NOW(), updated_at = NOW() WHERE id = $2',
+        [delta, req.params.id]
+      );
+    } else {
+      await db.execute('UPDATE relationships SET last_contact_at = NOW(), updated_at = NOW() WHERE id = $1', [req.params.id]);
+    }
+    const interaction = await db.queryOne('SELECT * FROM relationship_interactions WHERE id = $1', [id]);
+    const updatedContact = await db.queryOne('SELECT karma_score FROM relationships WHERE id = $1', [req.params.id]);
+    res.status(201).json({
+      interaction: interaction ? { ...interaction, karma_delta: Number(interaction.karma_delta) } : interaction,
+      new_karma_score: Number(updatedContact?.karma_score),
+    });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/relationships/:id/interactions/:iid', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const contact = await db.queryOne('SELECT id FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!contact) return res.status(404).json({ error: 'Not found' });
+    const interaction = await db.queryOne('SELECT * FROM relationship_interactions WHERE id = $1 AND relationship_id = $2', [req.params.iid, req.params.id]);
+    if (!interaction) return res.status(404).json({ error: 'Interaction not found' });
+    // Reverse the karma delta
+    if (Number(interaction.karma_delta) !== 0) {
+      await db.execute(
+        'UPDATE relationships SET karma_score = GREATEST(0, LEAST(1000, karma_score - $1)), updated_at = NOW() WHERE id = $2',
+        [Number(interaction.karma_delta), req.params.id]
+      );
+    }
+    await db.execute('DELETE FROM relationship_interactions WHERE id = $1', [req.params.iid]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
 app.use((req, res) => {

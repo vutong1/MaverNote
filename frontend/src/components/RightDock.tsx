@@ -15,6 +15,7 @@ import {
   Bot,
   Sparkles,
   Wallet,
+  Users,
 } from 'lucide-react';
 
 interface DockItem {
@@ -60,6 +61,12 @@ const DOCK_ITEMS: DockItem[] = [
     label: 'Finance',
     href: '/finance',
     color: '#00c7be',
+  },
+  {
+    icon: <Users size={20} strokeWidth={1.8} />,
+    label: 'Relationships',
+    href: '/relationships',
+    color: '#ff6b35',
   },
   {
     icon: <Bell size={20} strokeWidth={1.8} />,

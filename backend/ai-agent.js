@@ -7,6 +7,7 @@ const { v4: uuidv4 } = require('uuid');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { normalizeShareScope } = require('./share-scope');
 const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
+const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
@@ -1001,6 +1002,11 @@ async function executeTool(name, rawArgs, context) {
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Money Assistant' };
     return executeFinanceTool(name, args, uid);
   }
+  if (context?.assistant_mode === 'relationship') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Relationship Assistant' };
+    return executeRelationshipTool(name, args, uid);
+  }
   const workspaceId = context?.workspace_id || '';
   try {
     switch (name) {
@@ -1771,10 +1777,44 @@ Current Finance tab (UI hint): **${tab}**
 ${extraMoney ? (`\nExtra instructions:\n${extraMoney}\n`) : ''}`;
 }
 
+function buildRelationshipSystemPrompt(context, cfg) {
+  const extraRelationship = String(cfg?.system_prompt_extra_relationship ?? cfg?.system_prompt_extra ?? '').trim();
+  return `You are **Relationship Assistant**, an intelligent personal CRM coach embedded in MaverNote. Your job is to help the user manage and nurture their relationships — family, friends, colleagues, partners, and more.
+
+You have access to the user's private relationship database. You can:
+- Add, update, and view contacts with rich details (occupation, industry, age, birthday, notes, etc.)
+- Log interaction events that affect a person's karma score (good deeds, conflicts, favors, milestones)
+- Analyze relationship health (who to reconnect with, who has high/low karma, distribution by type)
+- Search for contacts who can help with specific needs, skills, or industries
+
+Rules:
+- ALWAYS reply in the exact language the user used (Vietnamese or English).
+- The karma score system: starts at 100, ranges 0–1000. Positive interactions add points; negative interactions subtract. Reflect this philosophy: every action has a consequence.
+- Be empathetic, wise, and practical — like a trusted advisor who helps the user build meaningful relationships.
+- Never judge the user; just help them organize and reflect on their social world.
+- When listing contacts, always show karma score and trust level for context.
+- The user_id is fixed server-side; you only act on this user's data.
+- After any mutation, briefly confirm what changed.
+- Use Markdown (bold, lists) to make responses easy to read.
+
+Karma score guide:
+- 0–30: Severely damaged — major betrayal, repeated harm
+- 31–70: Low — tension, unreliability, past conflicts
+- 71–100: Starting point (default for new contacts)
+- 101–200: Neutral to good — reliable, pleasant
+- 201–400: Good — consistently helpful, trustworthy
+- 401–700: Excellent — close ally, very trustworthy
+- 701–1000: Exceptional — life-changing positive impact
+${extraRelationship ? `\nExtra instructions:\n${extraRelationship}\n` : ''}`;
+}
+
 function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'finance') {
     const disabled = Array.isArray(cfg.tools_disabled_money) ? cfg.tools_disabled_money : [];
     return getFinanceTools(disabled);
+  }
+  if (context?.assistant_mode === 'relationship') {
+    return getRelationshipTools();
   }
   const disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   return getTools(disabled);
@@ -1782,6 +1822,7 @@ function resolveToolsForContext(context, cfg) {
 
 function resolveSystemPrompt(context, cfg) {
   if (context?.assistant_mode === 'finance') return buildFinanceSystemPrompt(context, cfg);
+  if (context?.assistant_mode === 'relationship') return buildRelationshipSystemPrompt(context, cfg);
   return buildSystemPrompt(context, cfg);
 }
 
@@ -2026,10 +2067,12 @@ module.exports = {
   executeTool,
   getTools,
   getFinanceTools,
+  getRelationshipTools,
   getAiConfig,
   setAiConfig,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
+  buildRelationshipSystemPrompt,
   resolveToolsForContext,
   resolveSystemPrompt,
   pickRuntimeConfig,

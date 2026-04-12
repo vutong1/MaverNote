@@ -26,7 +26,7 @@ function TimeVisualInner() {
       return;
     }
     try {
-      const list = await api.tasks.list(workspaceId, { limit: '500' });
+      const list = await api.tasks.list(workspaceId, { limit: '500', status_ne: 'Completed' });
       setTasks(list);
     } catch (err) {
       console.error('Failed to load tasks:', err);

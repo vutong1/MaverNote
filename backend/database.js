@@ -565,6 +565,58 @@ CREATE INDEX IF NOT EXISTS idx_finance_tx_jar ON finance_transactions(jar_id);
 CREATE INDEX IF NOT EXISTS idx_finance_debts_user ON finance_debts(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_finance_assets_user ON finance_assets(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_finance_goals_user ON finance_goals(user_id, created_at DESC);
+
+-- ── Relationships: Smart Contact Book ──────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS relationships (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT '',
+  relationship_type TEXT NOT NULL DEFAULT 'friend'
+    CHECK(relationship_type IN ('family','spouse','parent','child','sibling','relative','colleague','friend','close_friend','partner','mentor','mentee','client','acquaintance','other')),
+  age INTEGER,
+  birthday TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  occupation TEXT NOT NULL DEFAULT '',
+  industry TEXT NOT NULL DEFAULT '',
+  years_known INTEGER NOT NULL DEFAULT 0,
+  how_we_met TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  how_they_helped TEXT NOT NULL DEFAULT '',
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  social_links JSONB NOT NULL DEFAULT '{}'::jsonb,
+  karma_score INTEGER NOT NULL DEFAULT 100,
+  trust_level TEXT NOT NULL DEFAULT 'neutral'
+    CHECK(trust_level IN ('high','medium','neutral','low','blocked')),
+  importance TEXT NOT NULL DEFAULT 'medium'
+    CHECK(importance IN ('critical','high','medium','low')),
+  last_contact_at TIMESTAMPTZ,
+  is_archived INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS relationship_interactions (
+  id TEXT PRIMARY KEY,
+  relationship_id TEXT NOT NULL REFERENCES relationships(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  interaction_type TEXT NOT NULL DEFAULT 'note'
+    CHECK(interaction_type IN ('positive','negative','neutral','note','milestone','gift','favor_given','favor_received','conflict','resolved')),
+  title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  karma_delta INTEGER NOT NULL DEFAULT 0,
+  interaction_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_relationships_user ON relationships(user_id, is_archived, sort_order);
+CREATE INDEX IF NOT EXISTS idx_relationships_user_type ON relationships(user_id, relationship_type);
+CREATE INDEX IF NOT EXISTS idx_relationships_karma ON relationships(user_id, karma_score DESC);
+CREATE INDEX IF NOT EXISTS idx_rel_interactions_rel ON relationship_interactions(relationship_id, interaction_date DESC);
+CREATE INDEX IF NOT EXISTS idx_rel_interactions_user ON relationship_interactions(user_id, interaction_date DESC);
 `;
 
 async function initSchema() {
@@ -620,6 +672,19 @@ async function initSchema() {
     `);
   } catch (err) {
     console.error('[db] manifest/finance migration (non-fatal):', err.message);
+  }
+  // Relationships migration for existing deployments
+  try {
+    await pool.query(`
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT '';
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS birthday TEXT NOT NULL DEFAULT '';
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS social_links JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE relationships ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+    `);
+  } catch (err) {
+    console.error('[db] relationships migration (non-fatal):', err.message);
   }
   try {
     await pool.query(`
