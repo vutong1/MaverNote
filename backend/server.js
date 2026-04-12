@@ -7,7 +7,17 @@ const rateLimit = require('express-rate-limit');
 const nodemailer = require('nodemailer');
 const db = require('./database');
 const { v4: uuidv4 } = require('uuid');
-const { runAiChat, runAiChatStream, getAiConfig, setAiConfig, getTools, buildSystemPrompt } = require('./ai-agent');
+const {
+  runAiChat,
+  runAiChatStream,
+  getAiConfig,
+  setAiConfig,
+  getTools,
+  getFinanceTools,
+  buildSystemPrompt,
+  buildFinanceSystemPrompt,
+  pickRuntimeConfig,
+} = require('./ai-agent');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const { normalizeShareScope } = require('./share-scope');
@@ -2652,7 +2662,8 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
         if (evt && evt.finance_tab) safeWrite(`data: ${JSON.stringify({ finance_tab: evt.finance_tab })}\n\n`);
       },
     );
-    safeWrite(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
+    const rt = pickRuntimeConfig(streamCfg, mergedContext);
+    safeWrite(`data: ${JSON.stringify({ model: rt.model })}\n\n`);
   } catch (err) {
     console.error('AI chat stream error:', err);
     safeWrite(`data: ${JSON.stringify({ error: 'AI chat failed' })}\n\n`);
@@ -2663,22 +2674,34 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
 
 // ── AI config management ──────────────────────────────────────────────────
 
+function buildAiConfigResponse(cfg) {
+  const { openai_api_key, ...safeCfg } = cfg;
+  const allTaskTools = getTools([]);
+  const allFinanceTools = getFinanceTools([]);
+  const previewTasks = buildSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_tasks: '' });
+  const previewMoney = buildFinanceSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_money: '' });
+  return {
+    ...safeCfg,
+    openai_api_key_set: !!openai_api_key,
+    openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
+    all_tools: allTaskTools.map((t) => ({
+      name: t.function.name,
+      description: t.function.description,
+    })),
+    all_tools_finance: allFinanceTools.map((t) => ({
+      name: t.function.name,
+      description: t.function.description,
+    })),
+    base_prompt_preview: previewTasks,
+    base_prompt_preview_tasks: previewTasks,
+    base_prompt_preview_money: previewMoney,
+  };
+}
+
 app.get('/api/ai/config', requireAuth, async (req, res) => {
   try {
     const cfg = await getAiConfig();
-    const { openai_api_key, ...safeCfg } = cfg;
-    const allTools = getTools([]);
-    const preview = buildSystemPrompt({}, cfg);
-    res.json({
-      ...safeCfg,
-      openai_api_key_set: !!openai_api_key,
-      openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
-      all_tools: allTools.map(t => ({
-        name: t.function.name,
-        description: t.function.description,
-      })),
-      base_prompt_preview: preview,
-    });
+    res.json(buildAiConfigResponse(cfg));
   } catch (err) {
     console.error('GET /api/ai/config error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -2689,19 +2712,7 @@ app.put('/api/ai/config', requireAdmin, async (req, res) => {
   try {
     const patch = req.body || {};
     const updated = await setAiConfig(patch);
-    const { openai_api_key, ...safeUpdated } = updated;
-    const allTools = getTools([]);
-    const preview = buildSystemPrompt({}, updated);
-    res.json({
-      ...safeUpdated,
-      openai_api_key_set: !!openai_api_key,
-      openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
-      all_tools: allTools.map(t => ({
-        name: t.function.name,
-        description: t.function.description,
-      })),
-      base_prompt_preview: preview,
-    });
+    res.json(buildAiConfigResponse(updated));
   } catch (err) {
     console.error('PUT /api/ai/config error:', err);
     res.status(500).json({ error: 'Internal server error' });

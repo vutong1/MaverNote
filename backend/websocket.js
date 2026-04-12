@@ -525,7 +525,7 @@ function initEntityChangeRedisBridge() {
   if (!process.env.REDIS_URL && process.env.REDIS_ENABLED !== 'true') return;
   const url = process.env.REDIS_URL || 'redis://redis:6379';
   try {
-    redisEntityPub = new Redis(url, { maxRetriesPerRequest: 3, enableOfflineQueue: false });
+    redisEntityPub = new Redis(url, { maxRetriesPerRequest: 3, enableOfflineQueue: true });
     redisEntitySub = redisEntityPub.duplicate();
     redisEntitySub.on('message', (channel, message) => {
       if (channel !== ENTITY_REDIS_CHANNEL) return;

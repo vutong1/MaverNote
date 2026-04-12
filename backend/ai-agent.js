@@ -123,18 +123,105 @@ const AI_CONFIG_DEFAULTS = {
   max_rounds: 14,
   max_rounds_stream: 8,
   system_prompt_extra: '',
+  system_prompt_extra_tasks: '',
+  system_prompt_extra_money: '',
   tools_disabled: [],
+  tools_disabled_tasks: [],
+  tools_disabled_money: [],
+  model_tasks: '',
+  model_money: '',
   openai_api_key: '',
 };
 
+/**
+ * Merge legacy single-agent fields into per-agent keys so old DB rows keep working.
+ * Uses hasOwnProperty so newly saved empty strings are not overwritten by migration.
+ */
+function normalizeAiConfig(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const c = { ...AI_CONFIG_DEFAULTS, ...r };
+  const legacyExtra = typeof c.system_prompt_extra === 'string' ? c.system_prompt_extra : '';
+  if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_tasks')) {
+    c.system_prompt_extra_tasks = legacyExtra;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_money')) {
+    c.system_prompt_extra_money = legacyExtra;
+  }
+  const legacyTd = Array.isArray(c.tools_disabled) ? c.tools_disabled.filter((s) => typeof s === 'string') : [];
+  if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_tasks')) {
+    c.tools_disabled_tasks = legacyTd.filter((n) => !n.startsWith('finance_'));
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_money')) {
+    c.tools_disabled_money = legacyTd.filter((n) => n.startsWith('finance_'));
+  }
+  const m = c.model || AI_CONFIG_DEFAULTS.model;
+  const t = c.temperature ?? AI_CONFIG_DEFAULTS.temperature;
+  const mr = c.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds;
+  const mrs = c.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream;
+  if (!Object.prototype.hasOwnProperty.call(r, 'model_tasks') || !String(c.model_tasks || '').trim()) {
+    c.model_tasks = m;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'model_money') || !String(c.model_money || '').trim()) {
+    c.model_money = m;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'temperature_tasks') || Number.isNaN(Number(c.temperature_tasks))) {
+    c.temperature_tasks = t;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'temperature_money') || Number.isNaN(Number(c.temperature_money))) {
+    c.temperature_money = t;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_tasks') || Number.isNaN(Number(c.max_rounds_tasks))) {
+    c.max_rounds_tasks = mr;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_money') || Number.isNaN(Number(c.max_rounds_money))) {
+    c.max_rounds_money = mr;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_tasks') || Number.isNaN(Number(c.max_rounds_stream_tasks))) {
+    c.max_rounds_stream_tasks = mrs;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_money') || Number.isNaN(Number(c.max_rounds_stream_money))) {
+    c.max_rounds_stream_money = mrs;
+  }
+  return c;
+}
+
+function pickRuntimeConfig(cfg, context) {
+  const fin = context && context.assistant_mode === 'finance';
+  const model = fin
+    ? (cfg.model_money || cfg.model || AI_CONFIG_DEFAULTS.model)
+    : (cfg.model_tasks || cfg.model || AI_CONFIG_DEFAULTS.model);
+  const temperature = fin
+    ? (cfg.temperature_money ?? cfg.temperature ?? AI_CONFIG_DEFAULTS.temperature)
+    : (cfg.temperature_tasks ?? cfg.temperature ?? AI_CONFIG_DEFAULTS.temperature);
+  const maxRounds = fin
+    ? (cfg.max_rounds_money ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds)
+    : (cfg.max_rounds_tasks ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds);
+  const maxRoundsStream = fin
+    ? (cfg.max_rounds_stream_money ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream)
+    : (cfg.max_rounds_stream_tasks ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream);
+  return {
+    model: String(model).trim() || AI_CONFIG_DEFAULTS.model,
+    temperature: Math.max(0, Math.min(2, Number(temperature))),
+    maxRounds: Math.max(1, Math.min(30, Math.floor(Number(maxRounds)))),
+    maxRoundsStream: Math.max(1, Math.min(20, Math.floor(Number(maxRoundsStream)))),
+  };
+}
+
 async function getAiConfig() {
   const row = await queryOne('SELECT value FROM app_settings WHERE key = $1', ['ai_config']);
-  if (!row) return { ...AI_CONFIG_DEFAULTS };
+  if (!row) return normalizeAiConfig({});
   try {
-    return { ...AI_CONFIG_DEFAULTS, ...JSON.parse(row.value) };
+    return normalizeAiConfig(JSON.parse(row.value));
   } catch {
-    return { ...AI_CONFIG_DEFAULTS };
+    return normalizeAiConfig({});
   }
+}
+
+function numOr(patchVal, fallback, min, max, isInt) {
+  const n = Number(patchVal);
+  if (Number.isNaN(n)) return fallback;
+  if (isInt) return Math.max(min, Math.min(max, Math.floor(n)));
+  return Math.max(min, Math.min(max, n));
 }
 
 async function setAiConfig(patch) {
@@ -144,24 +231,73 @@ async function setAiConfig(patch) {
     next.model = String(patch.model).trim() || AI_CONFIG_DEFAULTS.model;
   }
   if (patch.temperature !== undefined) {
-    const t = Number(patch.temperature);
-    next.temperature = isNaN(t) ? AI_CONFIG_DEFAULTS.temperature : Math.max(0, Math.min(2, t));
+    next.temperature = numOr(patch.temperature, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
   }
   if (patch.max_rounds !== undefined) {
-    const r = Math.floor(Number(patch.max_rounds));
-    next.max_rounds = isNaN(r) ? AI_CONFIG_DEFAULTS.max_rounds : Math.max(1, Math.min(30, r));
+    next.max_rounds = numOr(patch.max_rounds, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
   }
   if (patch.max_rounds_stream !== undefined) {
-    const r = Math.floor(Number(patch.max_rounds_stream));
-    next.max_rounds_stream = isNaN(r) ? AI_CONFIG_DEFAULTS.max_rounds_stream : Math.max(1, Math.min(20, r));
+    next.max_rounds_stream = numOr(patch.max_rounds_stream, AI_CONFIG_DEFAULTS.max_rounds_stream, 1, 20, true);
   }
   if (patch.system_prompt_extra !== undefined) {
     next.system_prompt_extra = String(patch.system_prompt_extra);
   }
+  if (patch.system_prompt_extra_tasks !== undefined) {
+    next.system_prompt_extra_tasks = String(patch.system_prompt_extra_tasks);
+  }
+  if (patch.system_prompt_extra_money !== undefined) {
+    next.system_prompt_extra_money = String(patch.system_prompt_extra_money);
+  }
   if (patch.tools_disabled !== undefined) {
     next.tools_disabled = Array.isArray(patch.tools_disabled)
-      ? patch.tools_disabled.filter(s => typeof s === 'string')
+      ? patch.tools_disabled.filter((s) => typeof s === 'string')
       : [];
+  }
+  if (patch.tools_disabled_tasks !== undefined) {
+    next.tools_disabled_tasks = Array.isArray(patch.tools_disabled_tasks)
+      ? patch.tools_disabled_tasks.filter((s) => typeof s === 'string')
+      : [];
+  }
+  if (patch.tools_disabled_money !== undefined) {
+    next.tools_disabled_money = Array.isArray(patch.tools_disabled_money)
+      ? patch.tools_disabled_money.filter((s) => typeof s === 'string')
+      : [];
+  }
+  if (patch.model_tasks !== undefined) {
+    next.model_tasks = String(patch.model_tasks).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.model_money !== undefined) {
+    next.model_money = String(patch.model_money).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.temperature_tasks !== undefined) {
+    next.temperature_tasks = numOr(patch.temperature_tasks, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
+  }
+  if (patch.temperature_money !== undefined) {
+    next.temperature_money = numOr(patch.temperature_money, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
+  }
+  if (patch.max_rounds_tasks !== undefined) {
+    next.max_rounds_tasks = numOr(patch.max_rounds_tasks, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
+  }
+  if (patch.max_rounds_money !== undefined) {
+    next.max_rounds_money = numOr(patch.max_rounds_money, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
+  }
+  if (patch.max_rounds_stream_tasks !== undefined) {
+    next.max_rounds_stream_tasks = numOr(
+      patch.max_rounds_stream_tasks,
+      AI_CONFIG_DEFAULTS.max_rounds_stream,
+      1,
+      20,
+      true
+    );
+  }
+  if (patch.max_rounds_stream_money !== undefined) {
+    next.max_rounds_stream_money = numOr(
+      patch.max_rounds_stream_money,
+      AI_CONFIG_DEFAULTS.max_rounds_stream,
+      1,
+      20,
+      true
+    );
   }
   if (patch.openai_api_key !== undefined) {
     next.openai_api_key = String(patch.openai_api_key).trim();
@@ -170,7 +306,7 @@ async function setAiConfig(patch) {
     'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value',
     ['ai_config', JSON.stringify(next)]
   );
-  return next;
+  return getAiConfig();
 }
 
 function getTools(toolsDisabled = []) {
@@ -1406,6 +1542,7 @@ function buildSystemPrompt(context, cfg) {
 
   const now = new Date();
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
+  const extraTasks = String(cfg?.system_prompt_extra_tasks ?? cfg?.system_prompt_extra ?? '').trim();
 
   return `You are an autonomous assistant for the MaverNote task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. The current year is ${vnYear}.
 
@@ -1442,7 +1579,7 @@ ${JSON.stringify(
 
 Custom columns → custom_fields UUID keys:
 ${hintLines}
-${cfg?.system_prompt_extra ? ('\nCustom workspace instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
+${extraTasks ? (`\nCustom workspace instructions:\n${extraTasks}\n`) : ''}`;
 }
 
 function buildFinanceSystemPrompt(context, cfg) {
@@ -1450,6 +1587,7 @@ function buildFinanceSystemPrompt(context, cfg) {
   const tab = ctx.finance_tab || 'overview';
   const now = new Date();
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
+  const extraMoney = String(cfg?.system_prompt_extra_money ?? cfg?.system_prompt_extra ?? '').trim();
   return `You are **Money Assistant**, an autonomous assistant dedicated ONLY to the user's personal Finance page in MaverNote (money jars, transactions, debts, assets, goals, overview). You are completely separate from the Tasks / workspace assistant — never use task or document tools; use only the finance_* tools.
 
 Rules:
@@ -1461,12 +1599,15 @@ Rules:
 - After mutations, confirm briefly what changed (names, amounts, ids if helpful). Use Markdown when useful.
 
 Current Finance tab (UI hint): **${tab}**
-${cfg?.system_prompt_extra ? ('\nExtra instructions:\n' + cfg.system_prompt_extra + '\n') : ''}`;
+${extraMoney ? (`\nExtra instructions:\n${extraMoney}\n`) : ''}`;
 }
 
 function resolveToolsForContext(context, cfg) {
-  const disabled = cfg.tools_disabled || [];
-  if (context?.assistant_mode === 'finance') return getFinanceTools(disabled);
+  if (context?.assistant_mode === 'finance') {
+    const disabled = Array.isArray(cfg.tools_disabled_money) ? cfg.tools_disabled_money : [];
+    return getFinanceTools(disabled);
+  }
+  const disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   return getTools(disabled);
 }
 
@@ -1540,6 +1681,7 @@ async function _runAiChatInner(history, context) {
   const tools = resolveToolsForContext(context, cfg);
   const systemContent = resolveSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
+  const rt = pickRuntimeConfig(cfg, context);
 
   for (const m of history) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
@@ -1547,9 +1689,9 @@ async function _runAiChatInner(history, context) {
     apiMessages.push({ role: m.role, content: m.content });
   }
 
-  const maxRounds = cfg.max_rounds;
+  const maxRounds = rt.maxRounds;
   for (let round = 0; round < maxRounds; round++) {
-    const completion = await openaiChat(apiMessages, tools, { model: cfg.model, temperature: cfg.temperature, apiKey: resolvedApiKey });
+    const completion = await openaiChat(apiMessages, tools, { model: rt.model, temperature: rt.temperature, apiKey: resolvedApiKey });
     const choice = completion.choices && completion.choices[0];
     if (!choice || !choice.message) {
       throw new Error('Invalid OpenAI response');
@@ -1659,7 +1801,8 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
   const cfg = await getAiConfig();
   const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
-  const model = cfg.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const rt = pickRuntimeConfig(cfg, context);
+  const model = rt.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
   const tools = resolveToolsForContext(context, cfg);
   const systemContent = resolveSystemPrompt(context, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
@@ -1668,9 +1811,9 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
     if (typeof m.content !== 'string') continue;
     apiMessages.push({ role: m.role, content: m.content });
   }
-  const maxRounds = cfg.max_rounds_stream;
+  const maxRounds = rt.maxRoundsStream;
   for (let round = 0; round < maxRounds; round++) {
-    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: cfg.temperature, stream: true };
+    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: rt.temperature, stream: true };
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), 60000);
     let streamRes;
@@ -1713,10 +1856,12 @@ module.exports = {
   runAiChatStream,
   executeTool,
   getTools,
+  getFinanceTools,
   getAiConfig,
   setAiConfig,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
   resolveToolsForContext,
   resolveSystemPrompt,
+  pickRuntimeConfig,
 };
