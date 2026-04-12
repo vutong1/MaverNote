@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Task } from '@/types';
 import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, ZoomIn, ZoomOut } from 'lucide-react';
@@ -808,7 +808,7 @@ export default function LifeCalendarPage() {
                 type="button"
                 className="text-[11px] font-medium hover:underline"
                 style={{ color: 'var(--primary)' }}
-                onClick={() => { setPopup(null); router.push('/'); }}
+                onClick={() => { setPopup(null); router.push(getWorkspaceUrl(currentWorkspace, user)); }}
               >
                 View all tasks →
               </button>

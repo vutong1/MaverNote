@@ -6,7 +6,7 @@ const nodemailer = require('nodemailer');
 const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
-const { queryOne, queryAll, execute, transaction } = require('./database');
+const { queryOne, queryAll, execute, transaction, generateSlug, findUniqueUserSlug } = require('./database');
 const { claimWorkspaceInvitesForUser } = require('./workspace-invites');
 const { validateUserStorageLimit, defaultStorageLimitForNewUser, getStoragePoolSnapshot } = require('./storage-pool');
 
@@ -151,9 +151,11 @@ router.post('/register', async (req, res) => {
     const id = uuidv4();
     const hash = await bcrypt.hash(String(password), 12);
     const storageLimitBytes = await defaultStorageLimitForNewUser();
+    const displayName = (name || '').trim() || emailStr.split('@')[0];
+    const userSlug = await findUniqueUserSlug(generateSlug(displayName), id);
     await execute(
-      'INSERT INTO users (id, email, password_hash, name, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [id, emailStr, hash, (name || '').trim() || emailStr.split('@')[0], 'user', 0, storageLimitBytes]
+      'INSERT INTO users (id, email, password_hash, name, slug, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, emailStr, hash, displayName, userSlug, 'user', 0, storageLimitBytes]
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }

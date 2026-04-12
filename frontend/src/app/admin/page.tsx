@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -60,6 +61,7 @@ type Tab = 'overview' | 'users' | 'pending' | 'backups';
 
 export default function AdminPage() {
   const { user, loading: authLoading } = useAuth();
+  const { currentWorkspace } = useWorkspace();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('overview');
   const [users, setUsers] = useState<User[]>([]);
@@ -93,7 +95,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!authLoading && (!user || user.role !== 'admin')) {
-      router.replace('/');
+      router.replace('/workspaces');
     }
   }, [authLoading, user, router]);
 
@@ -292,7 +294,7 @@ export default function AdminPage() {
       <header className="sticky top-0 z-10 border-b border-[var(--border-color)]" style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}>
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1400px] mx-auto w-full">
           <div className="flex items-center gap-3">
-            <Link href="/" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
+            <Link href={getWorkspaceUrl(currentWorkspace, user)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
               <ArrowLeft size={18} />
             </Link>
             <div className="flex items-center gap-2">

@@ -795,6 +795,37 @@ async function initSchema() {
     }
   }
 
+  // ── slug columns for users and workspaces ────────────────────────────────
+  try {
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS slug TEXT;
+      ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS slug TEXT;
+    `);
+    // Create unique index on users.slug (globally unique)
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_slug ON users (slug) WHERE slug IS NOT NULL`);
+    // Create unique index on workspaces.slug per owner
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_slug ON workspaces (created_by, slug) WHERE slug IS NOT NULL`);
+  } catch (err) {
+    console.error('[db] slug columns migration (non-fatal):', err.message);
+  }
+  // Backfill slugs for existing rows that have NULL slug
+  try {
+    const usersWithoutSlug = await pool.query(`SELECT id, name, email FROM users WHERE slug IS NULL`);
+    for (const u of usersWithoutSlug.rows) {
+      const base = generateSlug(u.name || u.email.split('@')[0]);
+      const slug = await findUniqueUserSlug(base, u.id);
+      await pool.query(`UPDATE users SET slug = $1 WHERE id = $2`, [slug, u.id]);
+    }
+    const wsWithoutSlug = await pool.query(`SELECT id, name, created_by FROM workspaces WHERE slug IS NULL`);
+    for (const w of wsWithoutSlug.rows) {
+      const base = generateSlug(w.name);
+      const slug = await findUniqueWorkspaceSlug(base, w.created_by, w.id);
+      await pool.query(`UPDATE workspaces SET slug = $1 WHERE id = $2`, [slug, w.id]);
+    }
+  } catch (err) {
+    console.error('[db] slug backfill (non-fatal):', err.message);
+  }
+
   await seedAdmin();
   await seedData();
   // Clean up expired, unused password reset tokens
@@ -816,7 +847,9 @@ async function seedAdmin() {
     const existing = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [ADMIN_EMAIL]);
     if (!existing) {
       const hash = await bcrypt.hash(ADMIN_PASS, 12);
-      await execute("INSERT INTO users (id,email,password_hash,name,role,approved) VALUES ($1,$2,$3,$4,'admin',1)", [uuidv4(), ADMIN_EMAIL, hash, 'Admin']);
+      const adminId = uuidv4();
+      const adminSlug = await findUniqueUserSlug('admin', adminId);
+      await execute("INSERT INTO users (id,email,password_hash,name,slug,role,approved) VALUES ($1,$2,$3,$4,$5,'admin',1)", [adminId, ADMIN_EMAIL, hash, 'Admin', adminSlug]);
       console.log('[boot] Admin account created:', ADMIN_EMAIL);
     }
   } catch (err) { console.error('[boot] Admin seed error:', err.message); }
@@ -878,4 +911,47 @@ async function seedData() {
   } catch (err) { console.error('[boot] seedData error:', err.message); }
 }
 
-module.exports = { pool, queryOne, queryAll, execute, transaction, initSchema, shutdown: () => pool.end() };
+/**
+ * Convert a display name into a URL-safe slug.
+ * e.g. "My Cool Project!" -> "my-cool-project"
+ */
+function generateSlug(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '') // strip diacritics
+    .replace(/[^a-z0-9]+/g, '-')     // non-alphanumeric to hyphens
+    .replace(/^-+|-+$/g, '')          // trim leading/trailing hyphens
+    .substring(0, 60)                 // max 60 chars
+    || 'user';
+}
+
+/** Find a globally unique slug for a user, appending -2, -3 etc on collision. */
+async function findUniqueUserSlug(base, excludeId) {
+  let candidate = base || 'user';
+  let i = 2;
+  while (true) {
+    const row = await pool.query(
+      `SELECT id FROM users WHERE slug = $1 AND id != $2`,
+      [candidate, excludeId || '']
+    );
+    if (row.rows.length === 0) return candidate;
+    candidate = `${base}-${i++}`;
+  }
+}
+
+/** Find a unique slug for a workspace within the same owner, appending -2, -3 etc on collision. */
+async function findUniqueWorkspaceSlug(base, ownerId, excludeId) {
+  let candidate = base || 'workspace';
+  let i = 2;
+  while (true) {
+    const row = await pool.query(
+      `SELECT id FROM workspaces WHERE created_by = $1 AND slug = $2 AND id != $3`,
+      [ownerId, candidate, excludeId || '']
+    );
+    if (row.rows.length === 0) return candidate;
+    candidate = `${base}-${i++}`;
+  }
+}
+
+module.exports = { pool, queryOne, queryAll, execute, transaction, initSchema, generateSlug, findUniqueUserSlug, findUniqueWorkspaceSlug, shutdown: () => pool.end() };

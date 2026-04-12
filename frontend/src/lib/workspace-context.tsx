@@ -118,3 +118,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 export function useWorkspace() {
   return useContext(WorkspaceContext);
 }
+
+/**
+ * Build the URL for a workspace page given the owner's slug and the workspace slug.
+ * Falls back to /workspaces if slug data is not yet available.
+ */
+export function getWorkspaceUrl(workspace: Workspace | null, user: import('@/types').User | null): string {
+  if (!workspace?.slug || !user?.slug) return '/workspaces';
+  return `/workspace/${user.slug}/${workspace.slug}`;
+}

@@ -18,6 +18,7 @@ import {
 import { api, API_ORIGIN } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 
 /** Resolves the display origin for same-origin (rewrite) or external API mode. */
 const SSE_DISPLAY_ORIGIN = API_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
@@ -44,6 +45,7 @@ export default function NotificationsAdminPage() {
 
 function NotificationsInner() {
   const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof api.notifications.overview>> | null>(null);
   const [log, setLog] = useState<Awaited<ReturnType<typeof api.notifications.deliveryLog>> | null>(null);
   const [tasks, setTasks] = useState<Awaited<ReturnType<typeof api.notifications.reminderTasks>> | null>(null);
@@ -108,7 +110,7 @@ function NotificationsInner() {
         <div className="text-center max-w-md">
           <h1 className="text-lg font-semibold text-mav-primary mb-2">Admin only</h1>
           <p className="text-sm text-mav-secondary">Notification delivery diagnostics and server-side settings are restricted to administrators.</p>
-          <Link href="/" className="inline-block mt-4 text-sm text-[var(--primary)] font-medium">Back to tasks</Link>
+          <Link href={getWorkspaceUrl(currentWorkspace, user)} className="inline-block mt-4 text-sm text-[var(--primary)] font-medium">Back to tasks</Link>
         </div>
       </div>
     );
@@ -120,7 +122,7 @@ function NotificationsInner() {
         <div className="flex items-center justify-between gap-4 mb-8 flex-wrap">
           <div className="flex items-center gap-3">
             <Link
-              href="/"
+              href={getWorkspaceUrl(currentWorkspace, user)}
               className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] text-sm font-medium"
             >
               <ArrowLeft size={16} />

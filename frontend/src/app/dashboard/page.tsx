@@ -26,7 +26,8 @@ import {
 } from 'recharts';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
+import { useAuth } from '@/lib/auth-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { chartFillByIndex } from '@/lib/chart-palette';
 import {
@@ -125,6 +126,7 @@ export default function DashboardPage() {
 }
 
 function DashboardInner() {
+  const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
   const [metrics, setMetrics] = useState<import('@/types').ServerDashboardMetrics | null>(null);
@@ -225,7 +227,7 @@ function DashboardInner() {
         >
           Retry
         </button>
-        <Link href="/" className="text-sm font-medium text-[var(--primary)]">
+        <Link href={getWorkspaceUrl(currentWorkspace, user)} className="text-sm font-medium text-[var(--primary)]">
           Back to tasks
         </Link>
       </div>
@@ -254,7 +256,7 @@ function DashboardInner() {
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1280px] mx-auto w-full">
           <div className="flex items-center gap-3 min-w-0">
             <Link
-              href="/"
+              href={getWorkspaceUrl(currentWorkspace, user)}
               className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors shrink-0"
               style={{ color: 'var(--text-secondary)' }}
               aria-label="Back to tasks"
@@ -355,7 +357,7 @@ function DashboardInner() {
                       <div className="text-[13px] text-mav-secondary mt-0.5">{i.detail}</div>
                     </div>
                   </div>
-                  <Link href="/" className="text-[13px] font-medium text-[var(--primary)] shrink-0 whitespace-nowrap hover:underline">
+                  <Link href={getWorkspaceUrl(currentWorkspace, user)} className="text-[13px] font-medium text-[var(--primary)] shrink-0 whitespace-nowrap hover:underline">
                     Tasks
                   </Link>
                 </li>

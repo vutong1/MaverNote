@@ -11,6 +11,9 @@ interface AuthGuardProps {
   skipWorkspaceCheck?: boolean;
 }
 
+// Routes that are accessible without a workspace selected
+const WORKSPACE_EXEMPT_PATHS = ['/workspaces', '/'];
+
 export default function AuthGuard({ children, skipWorkspaceCheck = false }: AuthGuardProps) {
   const { user, loading } = useAuth();
   const { currentWorkspace, loading: wsLoading } = useWorkspace();
@@ -25,7 +28,7 @@ export default function AuthGuard({ children, skipWorkspaceCheck = false }: Auth
     }
     if (skipWorkspaceCheck) return;
     if (wsLoading) return;
-    if (!currentWorkspace && pathname !== '/workspaces') {
+    if (!currentWorkspace && !WORKSPACE_EXEMPT_PATHS.includes(pathname)) {
       router.replace('/workspaces');
     }
   }, [loading, wsLoading, user, currentWorkspace, router, skipWorkspaceCheck, pathname]);
