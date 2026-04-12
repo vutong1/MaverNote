@@ -92,4 +92,4 @@ function startAutoBackup() {
   }, BACKUP_INTERVAL_MS);
 }
 
-module.exports = { runBackup, startAutoBackup };
+module.exports = { runBackup, startAutoBackup, BACKUP_DIR };

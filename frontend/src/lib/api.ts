@@ -359,6 +359,13 @@ export const api = {
     stats: () => fetchJSON<import('@/types').AdminStats>('/admin/stats'),
   },
 
+  system: {
+    listBackups: () => fetchJSON<{ backups: Array<{ name: string; size: number; created_at: string }> }>('/system/backups'),
+    createBackup: () => fetchJSON<{ success: boolean; backup: { name: string; size: number; created_at: string } }>('/system/backup', { method: 'POST', body: '{}' }),
+    deleteBackup: (filename: string) => fetchJSON<{ success: boolean }>(`/system/backup/file/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
+    backupDownloadUrl: (filename: string) => `${API_BASE}/system/backup/file/${encodeURIComponent(filename)}`,
+  },
+
   comments: {
     list: (taskId: string) =>
       fetchJSON<import('@/types').TaskComment[]>(`/tasks/${taskId}/comments`),
