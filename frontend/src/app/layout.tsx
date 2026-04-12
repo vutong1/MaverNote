@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/lib/theme-context";
 import { AuthProvider } from "@/lib/auth-context";
 import { WorkspaceProvider } from "@/lib/workspace-context";
 import NotificationBridge from "@/components/NotificationBridge";
+import BrowserNotificationPrompt from "@/components/BrowserNotificationPrompt";
 import RightDock from "@/components/RightDock";
 import { WsProvider } from "@/lib/ws-context";
 
@@ -42,6 +43,7 @@ export default function RootLayout({
             <WsProvider>
               <WorkspaceProvider>
                 <NotificationBridge />
+                <BrowserNotificationPrompt />
                 <RightDock />
                 {children}
               </WorkspaceProvider>

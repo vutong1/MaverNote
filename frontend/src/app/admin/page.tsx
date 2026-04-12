@@ -361,7 +361,18 @@ export default function AdminPage() {
                             {u.name.charAt(0).toUpperCase()}
                           </div>
                           <span className="truncate" style={{ color: 'var(--text-primary)' }}>{u.name}</span>
-                          {u.role === 'admin' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-medium shrink-0">admin</span>}
+                          {u.role === 'admin' && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 border"
+                              style={{
+                                color: 'var(--primary)',
+                                borderColor: 'color-mix(in srgb, var(--primary) 28%, var(--border-color))',
+                                background: 'var(--primary-light)',
+                              }}
+                            >
+                              admin
+                            </span>
+                          )}
                         </div>
                         <span className="text-[12px] shrink-0 ml-2" style={{ color: 'var(--text-tertiary)' }}>{timeAgo(u.last_login_at)}</span>
                       </div>
@@ -431,21 +442,50 @@ export default function AdminPage() {
                           </td>
                           <td className="px-4 py-3">
                             {u.role === 'admin' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-medium">
-                                <ShieldCheck size={12} /> Admin
+                              <span
+                                className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium leading-none"
+                                style={{
+                                  color: 'var(--primary)',
+                                  borderColor: 'color-mix(in srgb, var(--primary) 28%, var(--border-color))',
+                                  background: 'var(--primary-light)',
+                                }}
+                              >
+                                <ShieldCheck className="shrink-0 opacity-90" size={13} strokeWidth={1.75} aria-hidden />
+                                Admin
                               </span>
                             ) : (
-                              <span className="text-[11px] px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 font-medium" style={{ color: 'var(--text-secondary)' }}>User</span>
+                              <span
+                                className="inline-flex items-center rounded-md border border-[var(--border-color)] bg-[var(--sidebar-hover)] px-2.5 py-1 text-[12px] font-medium leading-none"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                User
+                              </span>
                             )}
                           </td>
                           <td className="px-4 py-3">
                             {u.approved ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400 font-medium">
-                                <CheckCircle size={12} /> Approved
+                              <span
+                                className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium leading-none"
+                                style={{
+                                  color: 'var(--success)',
+                                  borderColor: 'color-mix(in srgb, var(--success) 32%, var(--border-color))',
+                                  background: 'color-mix(in srgb, var(--success) 11%, var(--card-bg-solid))',
+                                }}
+                              >
+                                <CheckCircle className="shrink-0 opacity-90" size={13} strokeWidth={1.75} aria-hidden />
+                                Approved
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 font-medium">
-                                <Clock size={12} /> Pending
+                              <span
+                                className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium leading-none"
+                                style={{
+                                  color: 'var(--warning)',
+                                  borderColor: 'color-mix(in srgb, var(--warning) 35%, var(--border-color))',
+                                  background: 'color-mix(in srgb, var(--warning) 12%, var(--card-bg-solid))',
+                                }}
+                              >
+                                <Clock className="shrink-0 opacity-90" size={13} strokeWidth={1.75} aria-hidden />
+                                Pending
                               </span>
                             )}
                           </td>
