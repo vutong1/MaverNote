@@ -168,7 +168,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
         // Check max reconnection attempts
         if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
           console.error('[ws] Max reconnection attempts reached, giving up');
-          setStatus('failed');
+          setStatus('disconnected');
           return;
         }
         
