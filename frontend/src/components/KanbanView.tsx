@@ -489,9 +489,9 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                           {depth > 0 && (
                             <div className="tree-guide">
                               {isLast ? (
-                                <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /><div className="tree-dot" /></>
+                                <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /></>
                               ) : (
-                                <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /><div className="tree-dot" /></>
+                                <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /></>
                               )}
                             </div>
                           )}
