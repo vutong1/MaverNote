@@ -48,6 +48,26 @@ function safeJsonParse(str, fallback) {
   if (str !== null && typeof str === 'object') return str;
   try { return JSON.parse(str); } catch { return fallback; }
 }
+
+// SQL Injection Protection: Whitelist allowed fields for dynamic UPDATE queries
+const ALLOWED_UPDATE_FIELDS = {
+  workspaces: new Set(['name', 'description', 'color', 'icon', 'updated_at']),
+  categories: new Set(['name', 'description', 'type', 'color', 'icon', 'sort_order', 'parent_id']),
+  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'tags', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'updated_at']),
+  docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
+  sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
+  users: new Set(['timezone', 'email_notify'])
+};
+
+function validateUpdateFields(tableName, fieldNames) {
+  const allowed = ALLOWED_UPDATE_FIELDS[tableName];
+  if (!allowed) throw new Error(`No whitelist defined for table: ${tableName}`);
+  for (const field of fieldNames) {
+    if (!allowed.has(field)) {
+      throw Object.assign(new Error(`Invalid field for ${tableName}: ${field}`), { httpStatus: 400 });
+    }
+  }
+}
 const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -320,14 +340,17 @@ app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
     const updates = [];
     const params = [];
     let paramIdx = 1;
+    const fieldUpdates = [];
     if (name !== undefined) {
       if (!String(name).trim()) return res.status(400).json({ error: 'Name cannot be empty' });
+      fieldUpdates.push('name');
       updates.push(`name = $${paramIdx++}`); params.push(String(name).trim());
     }
-    if (description !== undefined) { updates.push(`description = $${paramIdx++}`); params.push(description); }
-    if (color !== undefined) { updates.push(`color = $${paramIdx++}`); params.push(color); }
-    if (icon !== undefined) { updates.push(`icon = $${paramIdx++}`); params.push(icon); }
+    if (description !== undefined) { fieldUpdates.push('description'); updates.push(`description = $${paramIdx++}`); params.push(description); }
+    if (color !== undefined) { fieldUpdates.push('color'); updates.push(`color = $${paramIdx++}`); params.push(color); }
+    if (icon !== undefined) { fieldUpdates.push('icon'); updates.push(`icon = $${paramIdx++}`); params.push(icon); }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    validateUpdateFields('workspaces', fieldUpdates);
     updates.push('updated_at = NOW()');
     params.push(req.params.id);
     await db.execute(`UPDATE workspaces SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
@@ -682,12 +705,14 @@ app.put('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
     }
 
     const fields = ['name', 'type', 'sort_order'];
+    const fieldUpdates = [];
     const updates = [];
     const params = [];
     let paramIdx = 1;
 
     for (const field of fields) {
       if (req.body[field] !== undefined) {
+        fieldUpdates.push(field);
         updates.push(`${field} = $${paramIdx++}`);
         params.push(req.body[field]);
       }
@@ -697,11 +722,13 @@ app.put('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
       if (req.body.parent_id === req.params.id) {
         return res.status(400).json({ error: 'Category cannot be its own parent' });
       }
+      fieldUpdates.push('parent_id');
       updates.push(`parent_id = $${paramIdx++}`);
       params.push(req.body.parent_id);
     }
 
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    validateUpdateFields('categories', fieldUpdates);
 
     await db.transaction(async (client) => {
       params.push(req.params.id);
@@ -1046,12 +1073,14 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     }
 
     const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id', 'sprint_id'];
+    const fieldUpdates = [];
     const updates = [];
     const params = [];
     let paramIdx = 1;
 
     for (const field of fields) {
       if (req.body[field] !== undefined) {
+        fieldUpdates.push(field);
         updates.push(`${field} = $${paramIdx++}`);
         params.push(req.body[field]);
       }
@@ -1060,25 +1089,31 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     if (req.body.custom_fields !== undefined) {
       let cfJson = '{}';
       if (req.body.custom_fields && typeof req.body.custom_fields === 'object') {
-        try { cfJson = JSON.stringify(req.body.custom_fields); } catch (_) { /* keep default */ }
+        const cfStr = JSON.stringify(req.body.custom_fields);
+        if (cfStr.length > 50000) return res.status(400).json({ error: 'custom_fields too large (max 50KB)' });
+        cfJson = cfStr;
       }
+      fieldUpdates.push('custom_fields');
       updates.push(`custom_fields = $${paramIdx++}`);
       params.push(cfJson);
     }
 
     if (req.body.reminders !== undefined) {
       const rj = Array.isArray(req.body.reminders) ? normalizeRemindersForStore(req.body.reminders) : '[]';
+      fieldUpdates.push('reminders');
       updates.push(`reminders = $${paramIdx++}`);
       params.push(rj);
     }
 
     if (req.body.assigned_user_ids !== undefined) {
       const ids = Array.isArray(req.body.assigned_user_ids) ? req.body.assigned_user_ids.filter(id => typeof id === 'string') : [];
+      fieldUpdates.push('assigned_user_ids');
       updates.push(`assigned_user_ids = $${paramIdx++}`);
       params.push(JSON.stringify(ids));
     }
 
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    validateUpdateFields('tasks', fieldUpdates);
 
     updates.push('updated_at = NOW()');
     params.push(req.params.id);
@@ -1497,13 +1532,19 @@ app.put('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
     }
 
     const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
+    const fieldUpdates = [];
     const updates = [];
     const params = [];
     let paramIdx = 1;
     for (const field of fields) {
-      if (req.body[field] !== undefined) { updates.push(`${field} = $${paramIdx++}`); params.push(req.body[field]); }
+      if (req.body[field] !== undefined) {
+        fieldUpdates.push(field);
+        updates.push(`${field} = $${paramIdx++}`);
+        params.push(req.body[field]);
+      }
     }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    validateUpdateFields('docs', fieldUpdates);
 
     let contentDeltaBytes = 0;
     if (req.body.content !== undefined) {
@@ -2863,6 +2904,7 @@ app.put('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
     if (!sprint) return res.status(404).json({ error: 'Sprint not found' });
     await assertWorkspaceAccess(req.user.id, sprint.workspace_id);
     const { name, goal, start_date, end_date, status } = req.body || {};
+    const fieldUpdates = [];
     const updates = [];
     const params = [];
     let paramIdx = 1;
@@ -2870,17 +2912,20 @@ app.put('/api/sprints/:id', requireAuth, writeLimiter, async (req, res) => {
       const n = String(name).trim();
       if (!n) return res.status(400).json({ error: 'name cannot be empty' });
       if (n.length > 120) return res.status(400).json({ error: 'Sprint name too long (max 120)' });
+      fieldUpdates.push('name');
       updates.push(`name = $${paramIdx++}`); params.push(n);
     }
-    if (goal !== undefined) { updates.push(`goal = $${paramIdx++}`); params.push(String(goal).slice(0, 500)); }
-    if (start_date !== undefined) { updates.push(`start_date = $${paramIdx++}`); params.push(start_date || null); }
-    if (end_date !== undefined) { updates.push(`end_date = $${paramIdx++}`); params.push(end_date || null); }
+    if (goal !== undefined) { fieldUpdates.push('goal'); updates.push(`goal = $${paramIdx++}`); params.push(String(goal).slice(0, 500)); }
+    if (start_date !== undefined) { fieldUpdates.push('start_date'); updates.push(`start_date = $${paramIdx++}`); params.push(start_date || null); }
+    if (end_date !== undefined) { fieldUpdates.push('end_date'); updates.push(`end_date = $${paramIdx++}`); params.push(end_date || null); }
     if (status !== undefined) {
       const validStatuses = new Set(['planning', 'active', 'completed']);
       if (!validStatuses.has(status)) return res.status(400).json({ error: 'status must be planning, active, or completed' });
+      fieldUpdates.push('status');
       updates.push(`status = $${paramIdx++}`); params.push(status);
     }
     if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    validateUpdateFields('sprints', fieldUpdates);
     updates.push('updated_at = NOW()');
     params.push(req.params.id);
     await db.execute(`UPDATE sprints SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
@@ -3229,14 +3274,18 @@ app.put('/api/auth/profile/settings', requireAuth, writeLimiter, async (req, res
     const updates = [];
     const params = [];
     let paramIdx = 1;
+    const fieldUpdates = [];
     if (timezone !== undefined) {
       if (!allowed.includes(timezone)) return res.status(400).json({ error: 'Invalid timezone' });
+      fieldUpdates.push('timezone');
       updates.push(`timezone = $${paramIdx++}`); params.push(timezone);
     }
     if (email_notify !== undefined) {
+      fieldUpdates.push('email_notify');
       updates.push(`email_notify = $${paramIdx++}`); params.push(String(email_notify).slice(0, 200));
     }
     if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    validateUpdateFields('users', fieldUpdates);
     params.push(req.user.id);
     await db.execute(`UPDATE users SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
     res.json(await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]));
