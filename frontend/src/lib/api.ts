@@ -600,4 +600,13 @@ export const api = {
     testEmail: () =>
       fetchJSON<{ ok: boolean; to: string }>('/notifications/test-email', { method: 'POST', body: '{}' }),
   },
+
+  userSettings: {
+    get: () =>
+      fetchJSON<any>('/user/settings'),
+    update: (data: any) =>
+      fetchJSON<any>('/user/settings', {
+        method: 'PUT', body: JSON.stringify(data),
+      }),
+  },
 };
