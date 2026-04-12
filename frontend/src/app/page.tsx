@@ -22,6 +22,7 @@ import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
 import GanttView from '@/components/GanttView';
+import TimeVisualView from '@/components/TimeVisualView';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
@@ -71,7 +72,7 @@ function getPersistedViewMode(): ViewMode {
     }
   }
   const stored = raw as ViewMode | null;
-  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix', 'deadline', 'gantt'].includes(stored)) return stored;
+  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix', 'deadline', 'gantt', 'timeVisual'].includes(stored)) return stored;
   return 'today';
 }
 
@@ -955,6 +956,10 @@ function HomeInner() {
 
             {viewMode === 'gantt' && (
               <GanttView tasks={filteredTasks} onUpdateTask={handleUpdateTask} />
+            )}
+
+            {viewMode === 'timeVisual' && (
+              <TimeVisualView tasks={filteredTasks} onUpdateTask={handleUpdateTask} />
             )}
           </>
         )}
