@@ -192,30 +192,72 @@ function buildPayload(task, reminder, event) {
   return { event, timestamp: new Date().toISOString(), task: { id: task.id, title: task.title, status: task.status, estimate_deadline: task.estimate_deadline, end_date: task.end_date, work_for: task.work_for }, reminder };
 }
 
+function isPrivateIP(ip) {
+  return /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|169\.254\.)/.test(ip) ||
+         /^(::1|::ffff:127\.|fe80:|fc00:|fd00:)/.test(ip);
+}
+
 async function postWebhook(url, secret, body) {
   if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) return;
-  // Block SSRF: reject private/internal IPs and hostnames
+  
   try {
     const parsed = new URL(url.trim());
     const host = parsed.hostname.toLowerCase();
-    // Block localhost, private IPs (IPv4 + IPv6), link-local, internal domains
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' ||
-        host === '0.0.0.0' || host.endsWith('.local') || host.endsWith('.internal') ||
-        /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.)/.test(host) ||
-        /^(::ffff:127\.|fe80:|fc00:|fd00:)/.test(host) || // IPv6 localhost/link-local/ULA
+    
+    // Block localhost, internal domains
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
         host === 'metadata.google.internal' || host.startsWith('[')) {
-      console.warn('[notifications] Webhook blocked: private/internal address', host);
+      console.warn('[notifications] Webhook blocked: private hostname', host);
       return;
     }
-  } catch { return; }
+    
+    // Check if hostname is already an IP address
+    if (/^[\d.:]+$/.test(host)) {
+      if (isPrivateIP(host)) {
+        console.warn('[notifications] Webhook blocked: private IP', host);
+        return;
+      }
+    } else {
+      // Resolve DNS and check all resolved IPs to prevent DNS rebinding
+      const dns = require('dns').promises;
+      let addresses = [];
+      try {
+        addresses = await dns.resolve4(host);
+      } catch {
+        try {
+          addresses = await dns.resolve6(host);
+        } catch {
+          console.warn('[notifications] Webhook blocked: DNS resolution failed', host);
+          return;
+        }
+      }
+      
+      // Check if any resolved IP is private
+      for (const ip of addresses) {
+        if (isPrivateIP(ip)) {
+          console.warn('[notifications] Webhook blocked: resolves to private IP', ip);
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[notifications] Webhook validation error:', err);
+    return;
+  }
+  
   const raw = JSON.stringify(body);
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'MaverNote-Webhook/1.0' };
   if (secret) headers['X-Maver-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 12000);
-  try { await fetch(url.trim(), { method: 'POST', headers, body: raw, signal: ac.signal }); }
-  catch (e) { console.error('[notifications] Webhook POST failed:', e.message || e); }
-  finally { clearTimeout(t); }
+  try {
+    const res = await fetch(url.trim(), { method: 'POST', headers, body: raw, signal: ac.signal });
+    await res.text(); // Consume response to release connection
+  } catch (e) {
+    console.error('[notifications] Webhook POST failed:', e.message || e);
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 let _reminderTickRunning = false;

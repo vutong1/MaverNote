@@ -65,6 +65,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectDelay = useRef(1000);
   const intentionalClose = useRef(false);
+  const reconnectAttempts = useRef(0);
+  const MAX_RECONNECT_ATTEMPTS = 10;
 
   // Stable send function
   const send = useCallback((msg: Record<string, unknown>) => {
@@ -128,6 +130,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
         connectingRef.current = false;
         setStatus('connected');
         reconnectDelay.current = 1000;
+        reconnectAttempts.current = 0; // Reset on successful connection
       };
 
       ws.onmessage = (ev) => {
@@ -158,8 +161,18 @@ export function WsProvider({ children }: { children: ReactNode }) {
         wsRef.current = null;
         if (intentionalClose.current) {
           intentionalClose.current = false;
+          reconnectAttempts.current = 0; // Reset on intentional close
           return;
         }
+        
+        // Check max reconnection attempts
+        if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
+          console.error('[ws] Max reconnection attempts reached, giving up');
+          setStatus('failed');
+          return;
+        }
+        
+        reconnectAttempts.current++;
         reconnectTimer.current = setTimeout(() => {
           reconnectDelay.current = Math.min(reconnectDelay.current * 2, 30000);
           connect();
