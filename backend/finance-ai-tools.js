@@ -394,6 +394,113 @@ function getFinanceTools(toolsDisabled = []) {
         },
       },
     },
+    // ── Money Flow tools ──────────────────────────────────────────────────────
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_list',
+        description: 'List all money flow events (upcoming income and expenses). Returns both income and expense events sorted by expected date.',
+        parameters: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', enum: ['income', 'expense', 'all'], description: 'Filter by type (default: all)' },
+            include_completed: { type: 'boolean', description: 'Include completed events (default: false)' },
+          },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_create',
+        description: 'Create a new money flow event — an upcoming income or expense. Use this to plan salary receipt, rent payment, loan installment, bonus etc.',
+        parameters: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', enum: ['income', 'expense'], description: 'income or expense' },
+            name: { type: 'string', description: 'Event name e.g. "Monthly Salary", "Rent Payment"' },
+            amount: { type: 'number', description: 'Amount in USD' },
+            expected_date: { type: 'string', description: 'ISO date string YYYY-MM-DD when money is expected to move' },
+            recurrence: { type: 'string', enum: ['once', 'daily', 'weekly', 'monthly', 'yearly'], description: 'How often this repeats (default: once)' },
+            source: { type: 'string', description: 'Where money comes from (income) or goes to (expense). E.g. "Company ABC", "Landlord", "Bank XYZ"' },
+            category: { type: 'string', description: 'Category e.g. "salary", "rent", "utilities", "investment"' },
+            jar_id: { type: 'string', description: 'Optional jar UUID to link expense to a specific jar' },
+            note: { type: 'string', description: 'Optional note or reminder' },
+            is_confirmed: { type: 'boolean', description: 'Is this event certain to happen? (default: true)' },
+            emoji: { type: 'string', description: 'Optional emoji like 💰 🏠 💳' },
+            color: { type: 'string', description: 'Hex color (default: #34c759 for income, #ff3b30 for expense)' },
+          },
+          required: ['type', 'name', 'amount', 'expected_date'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_update',
+        description: 'Update an existing money flow event by id.',
+        parameters: {
+          type: 'object',
+          properties: {
+            event_id: { type: 'string', description: 'Event UUID' },
+            type: { type: 'string', enum: ['income', 'expense'] },
+            name: { type: 'string' },
+            amount: { type: 'number' },
+            expected_date: { type: 'string' },
+            recurrence: { type: 'string', enum: ['once', 'daily', 'weekly', 'monthly', 'yearly'] },
+            source: { type: 'string' },
+            category: { type: 'string' },
+            jar_id: { type: 'string' },
+            note: { type: 'string' },
+            is_confirmed: { type: 'boolean' },
+            is_completed: { type: 'boolean' },
+            emoji: { type: 'string' },
+            color: { type: 'string' },
+          },
+          required: ['event_id'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_mark_done',
+        description: 'Mark a money flow event as completed (money actually moved) or revert to pending.',
+        parameters: {
+          type: 'object',
+          properties: {
+            event_id: { type: 'string', description: 'Event UUID' },
+            completed: { type: 'boolean', description: 'true = done, false = pending' },
+          },
+          required: ['event_id'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_delete',
+        description: 'Delete a money flow event by id.',
+        parameters: {
+          type: 'object',
+          properties: { event_id: { type: 'string' } },
+          required: ['event_id'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'moneyflow_analyze',
+        description: 'Analyze money flow: compute projected balance, total upcoming income/expense, overdue events, and cash flow health for next N days.',
+        parameters: {
+          type: 'object',
+          properties: {
+            days: { type: 'integer', description: 'Forecast horizon in days (default: 30, max: 365)' },
+          },
+        },
+      },
+    },
   ];
   if (!toolsDisabled || toolsDisabled.length === 0) return all;
   const disabledSet = new Set(toolsDisabled);
@@ -714,6 +821,141 @@ async function executeFinanceTool(name, args, userId) {
         if (!valid.includes(tab)) return { error: 'Invalid tab' };
         return { ui_action: 'switch_tab', tab };
       }
+
+      // ── Money Flow tools ────────────────────────────────────────────────────
+
+      case 'moneyflow_list': {
+        let sql = 'SELECT * FROM finance_money_flow WHERE user_id = $1';
+        const params = [userId];
+        let idx = 2;
+        if (a.type && a.type !== 'all') { sql += ` AND type = $${idx++}`; params.push(a.type); }
+        if (!a.include_completed) { sql += ` AND is_completed = 0`; }
+        sql += ' ORDER BY expected_date ASC';
+        const rows = await queryAll(sql, params);
+        return {
+          events: rows.map(r => ({
+            id: r.id, type: r.type, name: r.name, amount: Number(r.amount),
+            expectedDate: r.expected_date, recurrence: r.recurrence,
+            source: r.source, category: r.category, jarId: r.jar_id,
+            note: r.note, isConfirmed: Number(r.is_confirmed) === 1,
+            isCompleted: Number(r.is_completed) === 1,
+            emoji: r.emoji, color: r.color,
+          })),
+        };
+      }
+
+      case 'moneyflow_create': {
+        const name = String(a.name || '').trim();
+        if (!name) return { error: 'name is required' };
+        if (!a.amount || Number(a.amount) <= 0) return { error: 'amount must be > 0' };
+        if (!a.expected_date) return { error: 'expected_date is required (YYYY-MM-DD)' };
+        const type = a.type === 'income' ? 'income' : 'expense';
+        const id = uuidv4();
+        const color = a.color || (type === 'income' ? '#34c759' : '#ff3b30');
+        await execute(
+          `INSERT INTO finance_money_flow (id, user_id, type, name, amount, expected_date, recurrence, source, category, jar_id, note, is_confirmed, emoji, color)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          [id, userId, type, name, Number(a.amount), String(a.expected_date),
+           a.recurrence || 'once', a.source || '', a.category || '',
+           a.jar_id || null, a.note || '',
+           a.is_confirmed !== false ? 1 : 0, a.emoji || '', color]
+        );
+        const row = await queryOne('SELECT * FROM finance_money_flow WHERE id = $1', [id]);
+        return {
+          event: {
+            id: row.id, type: row.type, name: row.name, amount: Number(row.amount),
+            expectedDate: row.expected_date, recurrence: row.recurrence,
+            source: row.source, note: row.note, isConfirmed: Number(row.is_confirmed) === 1,
+          },
+          message: `Created ${type} event "${name}" for ${a.expected_date} — ${Number(a.amount).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`,
+        };
+      }
+
+      case 'moneyflow_update': {
+        const existing = await queryOne('SELECT * FROM finance_money_flow WHERE id = $1 AND user_id = $2', [a.event_id, userId]);
+        if (!existing) return { error: 'Money flow event not found' };
+        const fields = [];
+        const params = [];
+        let idx = 1;
+        const map = {
+          type: a.type, name: a.name, amount: a.amount !== undefined ? Number(a.amount) : undefined,
+          expected_date: a.expected_date, recurrence: a.recurrence, source: a.source,
+          category: a.category, jar_id: a.jar_id !== undefined ? (a.jar_id || null) : undefined,
+          note: a.note, is_confirmed: a.is_confirmed !== undefined ? (a.is_confirmed ? 1 : 0) : undefined,
+          is_completed: a.is_completed !== undefined ? (a.is_completed ? 1 : 0) : undefined,
+          emoji: a.emoji, color: a.color,
+        };
+        for (const [col, val] of Object.entries(map)) {
+          if (val !== undefined) { fields.push(`${col} = $${idx++}`); params.push(val); }
+        }
+        if (!fields.length) return { error: 'Nothing to update' };
+        fields.push('updated_at = NOW()');
+        params.push(a.event_id, userId);
+        await execute(`UPDATE finance_money_flow SET ${fields.join(', ')} WHERE id = $${idx++} AND user_id = $${idx}`, params);
+        const row = await queryOne('SELECT * FROM finance_money_flow WHERE id = $1', [a.event_id]);
+        return { event: { id: row.id, name: row.name, amount: Number(row.amount), expectedDate: row.expected_date }, message: 'Updated successfully.' };
+      }
+
+      case 'moneyflow_mark_done': {
+        const existing = await queryOne('SELECT id FROM finance_money_flow WHERE id = $1 AND user_id = $2', [a.event_id, userId]);
+        if (!existing) return { error: 'Money flow event not found' };
+        const done = a.completed !== false;
+        await execute('UPDATE finance_money_flow SET is_completed = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3', [done ? 1 : 0, a.event_id, userId]);
+        return { ok: true, message: done ? 'Marked as completed ✓' : 'Marked as pending.' };
+      }
+
+      case 'moneyflow_delete': {
+        const r = await execute('DELETE FROM finance_money_flow WHERE id = $1 AND user_id = $2', [a.event_id, userId]);
+        if (r.rowCount === 0) return { error: 'Money flow event not found' };
+        return { ok: true, message: 'Deleted.' };
+      }
+
+      case 'moneyflow_analyze': {
+        const days = Math.min(365, Math.max(1, Number(a.days) || 30));
+        const now = new Date(); now.setHours(0, 0, 0, 0);
+        const horizon = new Date(now); horizon.setDate(now.getDate() + days);
+        const horStr = horizon.toISOString().slice(0, 10);
+        const todStr = now.toISOString().slice(0, 10);
+
+        const [allEvents, settings, jars] = await Promise.all([
+          queryAll('SELECT * FROM finance_money_flow WHERE user_id = $1 AND is_completed = 0 ORDER BY expected_date ASC', [userId]),
+          queryOne('SELECT monthly_income FROM finance_settings WHERE user_id = $1', [userId]),
+          queryAll('SELECT name, balance, percentage FROM finance_jars WHERE user_id = $1', [userId]),
+        ]);
+
+        const jarBalance = jars.reduce((s, j) => s + Number(j.balance), 0);
+        const monthlyIncome = settings ? Number(settings.monthly_income) : 0;
+
+        const inRange = allEvents.filter(e => e.expected_date >= todStr && e.expected_date <= horStr);
+        const overdue = allEvents.filter(e => e.expected_date < todStr);
+
+        const incomeTotal = inRange.filter(e => e.type === 'income').reduce((s, e) => s + Number(e.amount), 0);
+        const expenseTotal = inRange.filter(e => e.type === 'expense').reduce((s, e) => s + Number(e.amount), 0);
+        const projectedBalance = jarBalance + incomeTotal - expenseTotal;
+
+        const lowJars = jars.filter(j => {
+          const expected = monthlyIncome * Number(j.percentage) / 100;
+          return expected > 0 && Number(j.balance) < expected * 0.2;
+        });
+
+        return {
+          forecastDays: days,
+          currentJarBalance: jarBalance,
+          projectedBalance,
+          incomeExpected: incomeTotal,
+          expenseExpected: expenseTotal,
+          netFlow: incomeTotal - expenseTotal,
+          overdueCount: overdue.length,
+          overdueTotal: overdue.filter(e => e.type === 'expense').reduce((s, e) => s + Number(e.amount), 0),
+          upcomingEvents: inRange.length,
+          lowBalanceJars: lowJars.map(j => ({ name: j.name, balance: Number(j.balance) })),
+          riskLevel: projectedBalance < 0 ? 'CRITICAL' : projectedBalance < monthlyIncome * 0.1 ? 'WARNING' : 'OK',
+          summary: projectedBalance < 0
+            ? `⚠️ CRITICAL: Projected balance will be negative (${projectedBalance.toFixed(0)}) in ${days} days. Need ${Math.abs(projectedBalance).toFixed(0)} more.`
+            : `Projected balance after ${days} days: $${projectedBalance.toFixed(0)}. Net flow: ${incomeTotal - expenseTotal >= 0 ? '+' : ''}$${(incomeTotal - expenseTotal).toFixed(0)}.`,
+        };
+      }
+
       default:
         return { error: `Unknown finance tool: ${name}` };
     }
