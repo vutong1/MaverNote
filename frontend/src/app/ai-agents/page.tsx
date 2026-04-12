@@ -43,12 +43,27 @@ interface AiConfig {
   temperature: number;
   max_rounds: number;
   max_rounds_stream: number;
-  system_prompt_extra: string;
+  system_prompt_extra?: string;
+  system_prompt_extra_tasks?: string;
+  system_prompt_extra_money?: string;
   tools_disabled: string[];
+  tools_disabled_tasks?: string[];
+  tools_disabled_money?: string[];
+  model_tasks?: string;
+  model_money?: string;
+  temperature_tasks?: number;
+  temperature_money?: number;
+  max_rounds_tasks?: number;
+  max_rounds_money?: number;
+  max_rounds_stream_tasks?: number;
+  max_rounds_stream_money?: number;
   openai_api_key_set?: boolean;
   openai_api_key_hint?: string;
   base_prompt_preview?: string;
+  base_prompt_preview_tasks?: string;
+  base_prompt_preview_money?: string;
   all_tools?: ToolDef[];
+  all_tools_finance?: ToolDef[];
 }
 
 type AgentId = 'tasks' | 'money';
@@ -126,19 +141,26 @@ function AiAgentsInner() {
   const workspaceId = currentWorkspace?.id ?? '';
   const [tab, setTab] = useState<Tab>('agents');
   const [config, setConfig] = useState<AiConfig | null>(null);
+  const [agentCfgTab, setAgentCfgTab] = useState<AgentId>('tasks');
   const [execDocs, setExecDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const [extraInstructions, setExtraInstructions] = useState('');
+  const [extraInstructionsTasks, setExtraInstructionsTasks] = useState('');
+  const [extraInstructionsMoney, setExtraInstructionsMoney] = useState('');
   const [showBasePrompt, setShowBasePrompt] = useState(false);
-  const [disabledTools, setDisabledTools] = useState<Set<string>>(new Set());
-  const [cfgModel, setCfgModel] = useState('gpt-4o-mini');
-  const [cfgTemp, setCfgTemp] = useState(0.2);
-  const [cfgMaxRounds, setCfgMaxRounds] = useState(14);
-  const [cfgMaxRoundsStream, setCfgMaxRoundsStream] = useState(8);
+  const [disabledToolsTasks, setDisabledToolsTasks] = useState<Set<string>>(new Set());
+  const [disabledToolsMoney, setDisabledToolsMoney] = useState<Set<string>>(new Set());
+  const [cfgModelTasks, setCfgModelTasks] = useState('gpt-4o-mini');
+  const [cfgModelMoney, setCfgModelMoney] = useState('gpt-4o-mini');
+  const [cfgTempTasks, setCfgTempTasks] = useState(0.2);
+  const [cfgTempMoney, setCfgTempMoney] = useState(0.2);
+  const [cfgMaxRoundsTasks, setCfgMaxRoundsTasks] = useState(14);
+  const [cfgMaxRoundsMoney, setCfgMaxRoundsMoney] = useState(14);
+  const [cfgMaxRoundsStreamTasks, setCfgMaxRoundsStreamTasks] = useState(8);
+  const [cfgMaxRoundsStreamMoney, setCfgMaxRoundsStreamMoney] = useState(8);
   const [cfgApiKey, setCfgApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeySet, setApiKeySet] = useState(false);
@@ -148,12 +170,26 @@ function AiAgentsInner() {
 
   const applyConfig = (cfg: AiConfig) => {
     setConfig(cfg);
-    setExtraInstructions(cfg.system_prompt_extra || '');
-    setDisabledTools(new Set(cfg.tools_disabled || []));
-    setCfgModel(cfg.model || 'gpt-4o-mini');
-    setCfgTemp(cfg.temperature ?? 0.2);
-    setCfgMaxRounds(cfg.max_rounds ?? 14);
-    setCfgMaxRoundsStream(cfg.max_rounds_stream ?? 8);
+    const legacy = cfg.system_prompt_extra || '';
+    setExtraInstructionsTasks(cfg.system_prompt_extra_tasks ?? legacy);
+    setExtraInstructionsMoney(cfg.system_prompt_extra_money ?? legacy);
+    const legacyTd = cfg.tools_disabled || [];
+    setDisabledToolsTasks(
+      new Set(cfg.tools_disabled_tasks ?? legacyTd.filter((n) => !n.startsWith('finance_')))
+    );
+    setDisabledToolsMoney(new Set(cfg.tools_disabled_money ?? legacyTd.filter((n) => n.startsWith('finance_'))));
+    const m = cfg.model || 'gpt-4o-mini';
+    setCfgModelTasks(cfg.model_tasks ?? m);
+    setCfgModelMoney(cfg.model_money ?? m);
+    const t = cfg.temperature ?? 0.2;
+    setCfgTempTasks(cfg.temperature_tasks ?? t);
+    setCfgTempMoney(cfg.temperature_money ?? t);
+    const mr = cfg.max_rounds ?? 14;
+    setCfgMaxRoundsTasks(cfg.max_rounds_tasks ?? mr);
+    setCfgMaxRoundsMoney(cfg.max_rounds_money ?? mr);
+    const mrs = cfg.max_rounds_stream ?? 8;
+    setCfgMaxRoundsStreamTasks(cfg.max_rounds_stream_tasks ?? mrs);
+    setCfgMaxRoundsStreamMoney(cfg.max_rounds_stream_money ?? mrs);
     setApiKeySet(!!cfg.openai_api_key_set);
     setApiKeyHint(cfg.openai_api_key_hint || '');
     setCfgApiKey('');
@@ -208,13 +244,19 @@ function AiAgentsInner() {
     }
   };
 
-  const allTools = config?.all_tools ?? [];
-  const enabledCount = allTools.length - disabledTools.size;
+  const taskTools = config?.all_tools ?? [];
+  const financeTools = config?.all_tools_finance ?? [];
+  const taskEnabled = taskTools.length - disabledToolsTasks.size;
+  const finEnabled = financeTools.length - disabledToolsMoney.size;
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'agents', label: 'Agents', icon: <Bot size={13} /> },
     { key: 'prompt', label: 'System Prompt', icon: <MessageSquare size={13} /> },
-    { key: 'tools', label: `Tools (${enabledCount}/${allTools.length})`, icon: <Wrench size={13} /> },
+    {
+      key: 'tools',
+      label: `Tools (${taskEnabled}/${taskTools.length} · ${finEnabled}/${financeTools.length})`,
+      icon: <Wrench size={13} />,
+    },
     { key: 'config', label: 'Config', icon: <Settings size={13} /> },
   ];
 
@@ -304,10 +346,23 @@ function AiAgentsInner() {
         {tab === 'agents' && <AgentsTab execDocs={execDocs} loading={loading} />}
         {tab === 'prompt' && (
           <PromptTab
-            basePrompt={config?.base_prompt_preview ?? ''}
-            extra={extraInstructions}
-            onExtraChange={setExtraInstructions}
-            onSave={() => save({ system_prompt_extra: extraInstructions }, 'System prompt saved')}
+            agentTab={agentCfgTab}
+            onAgentTabChange={setAgentCfgTab}
+            basePromptTasks={config?.base_prompt_preview_tasks ?? config?.base_prompt_preview ?? ''}
+            basePromptMoney={config?.base_prompt_preview_money ?? ''}
+            extraTasks={extraInstructionsTasks}
+            extraMoney={extraInstructionsMoney}
+            onExtraTasksChange={setExtraInstructionsTasks}
+            onExtraMoneyChange={setExtraInstructionsMoney}
+            onSave={() =>
+              save(
+                {
+                  system_prompt_extra_tasks: extraInstructionsTasks,
+                  system_prompt_extra_money: extraInstructionsMoney,
+                },
+                'System prompt saved'
+              )
+            }
             saving={saving}
             showBase={showBasePrompt}
             onToggleBase={() => setShowBasePrompt(v => !v)}
@@ -315,43 +370,79 @@ function AiAgentsInner() {
         )}
         {tab === 'tools' && (
           <ToolsTab
-            tools={allTools}
-            disabled={disabledTools}
-            onToggle={name => {
-              setDisabledTools(prev => {
+            agentTab={agentCfgTab}
+            onAgentTabChange={setAgentCfgTab}
+            taskTools={taskTools}
+            financeTools={financeTools}
+            disabledTasks={disabledToolsTasks}
+            disabledMoney={disabledToolsMoney}
+            onToggleTask={(name) => {
+              setDisabledToolsTasks((prev) => {
                 const next = new Set(prev);
-                if (next.has(name)) next.delete(name); else next.add(name);
+                if (next.has(name)) next.delete(name);
+                else next.add(name);
                 return next;
               });
             }}
-            enabledCount={enabledCount}
-            onSave={() => save({ tools_disabled: Array.from(disabledTools) }, 'Tool settings saved')}
+            onToggleMoney={(name) => {
+              setDisabledToolsMoney((prev) => {
+                const next = new Set(prev);
+                if (next.has(name)) next.delete(name);
+                else next.add(name);
+                return next;
+              });
+            }}
+            onSave={() =>
+              save(
+                {
+                  tools_disabled_tasks: Array.from(disabledToolsTasks),
+                  tools_disabled_money: Array.from(disabledToolsMoney),
+                },
+                'Tool settings saved'
+              )
+            }
             saving={saving}
           />
         )}
         {tab === 'config' && (
           <ConfigTab
-            model={cfgModel}
-            onModelChange={setCfgModel}
-            temperature={cfgTemp}
-            onTempChange={setCfgTemp}
-            maxRounds={cfgMaxRounds}
-            onMaxRoundsChange={setCfgMaxRounds}
-            maxRoundsStream={cfgMaxRoundsStream}
-            onMaxRoundsStreamChange={setCfgMaxRoundsStream}
+            agentTab={agentCfgTab}
+            onAgentTabChange={setAgentCfgTab}
+            modelTasks={cfgModelTasks}
+            modelMoney={cfgModelMoney}
+            onModelTasksChange={setCfgModelTasks}
+            onModelMoneyChange={setCfgModelMoney}
+            temperatureTasks={cfgTempTasks}
+            temperatureMoney={cfgTempMoney}
+            onTempTasksChange={setCfgTempTasks}
+            onTempMoneyChange={setCfgTempMoney}
+            maxRoundsTasks={cfgMaxRoundsTasks}
+            maxRoundsMoney={cfgMaxRoundsMoney}
+            onMaxRoundsTasksChange={setCfgMaxRoundsTasks}
+            onMaxRoundsMoneyChange={setCfgMaxRoundsMoney}
+            maxRoundsStreamTasks={cfgMaxRoundsStreamTasks}
+            maxRoundsStreamMoney={cfgMaxRoundsStreamMoney}
+            onMaxRoundsStreamTasksChange={setCfgMaxRoundsStreamTasks}
+            onMaxRoundsStreamMoneyChange={setCfgMaxRoundsStreamMoney}
             apiKey={cfgApiKey}
             onApiKeyChange={setCfgApiKey}
             showApiKey={showApiKey}
             onToggleShowApiKey={() => setShowApiKey(v => !v)}
             apiKeySet={apiKeySet}
             apiKeyHint={apiKeyHint}
-            onSave={() => save({
-              model: cfgModel,
-              temperature: cfgTemp,
-              max_rounds: cfgMaxRounds,
-              max_rounds_stream: cfgMaxRoundsStream,
-              ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
-            }, 'Config saved')}
+            onSave={() =>
+              save({
+                model_tasks: cfgModelTasks,
+                model_money: cfgModelMoney,
+                temperature_tasks: cfgTempTasks,
+                temperature_money: cfgTempMoney,
+                max_rounds_tasks: cfgMaxRoundsTasks,
+                max_rounds_money: cfgMaxRoundsMoney,
+                max_rounds_stream_tasks: cfgMaxRoundsStreamTasks,
+                max_rounds_stream_money: cfgMaxRoundsStreamMoney,
+                ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
+              }, 'Config saved')
+            }
             onClearApiKey={() => save({ openai_api_key: '' }, 'API key cleared')}
             saving={saving}
             isAdmin={user?.role === 'admin'}
@@ -383,8 +474,9 @@ function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean })
         <div className="space-y-1.5">
           <div className="text-[15px] font-bold">Multi-Agent System</div>
           <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            MaverNote chay 2 AI agent doc lap. Moi agent co cong cu rieng va khong truy cap duoc vao du lieu cua agent kia.
-            Cau hinh chung (model, temperature, API key) duoc chia se o tab <strong>Config</strong>.
+            MaverNote chạy 2 AI agent độc lập. Mỗi agent có công cụ riêng và không truy cập dữ liệu của agent kia.
+            Ở các tab <strong>System Prompt</strong>, <strong>Tools</strong> và <strong>Config</strong>, chọn tab con{' '}
+            <strong>Tasks Assistant</strong> hoặc <strong>Money Assistant</strong> để chỉnh riêng từng agent. API key OpenAI là thiết lập chung (một key cho cả hai).
           </p>
         </div>
       </div>
@@ -479,7 +571,7 @@ function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean })
             { step: '1', text: 'Tasks Assistant: Mo thanh chat (thanh duoi cung trang chinh), nhap lenh va nhan Enter.', color: '#007aff' },
             { step: '2', text: 'Money Assistant: Vao trang /finance, bam nut "Money Assistant" o goc phai duoi.', color: '#00c7be' },
             { step: '3', text: 'Moi agent chi truy cap du lieu trong pham vi cua no. Tasks Assistant khong the thay Finance va nguoc lai.', color: 'var(--text-secondary)' },
-            { step: '4', text: 'Cau hinh chung (model, temperature, API key) ap dung cho ca 2 agent. Tuy chinh o tab Config.', color: 'var(--text-secondary)' },
+            { step: '4', text: 'Model, nhiệt độ, vòng tool: chỉnh riêng từng agent trong Config (tab con). API key dùng chung.', color: 'var(--text-secondary)' },
           ].map(({ step, text, color }) => (
             <div key={step} className="flex items-start gap-4 px-5 py-4 border-b border-[var(--border-color)] last:border-0">
               <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 text-white" style={{ background: color }}>{step}</span>
@@ -524,28 +616,92 @@ function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean })
 
 // -- System Prompt tab --
 
+function AgentConfigSubTabs({
+  value,
+  onChange,
+}: {
+  value: AgentId;
+  onChange: (id: AgentId) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Agent">
+      {(Object.entries(AGENTS_META) as [AgentId, typeof AGENTS_META.tasks][]).map(([id, meta]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[12px] font-semibold border-2 transition-all"
+          style={{
+            borderColor: value === id ? meta.color : 'var(--border-color)',
+            background:
+              value === id
+                ? `color-mix(in srgb, ${meta.color} 12%, transparent)`
+                : 'var(--bg-secondary)',
+            color: value === id ? meta.color : 'var(--text-secondary)',
+          }}
+        >
+          <span className="shrink-0">{meta.icon}</span>
+          {meta.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 interface PromptTabProps {
-  basePrompt: string;
-  extra: string;
-  onExtraChange: (v: string) => void;
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  basePromptTasks: string;
+  basePromptMoney: string;
+  extraTasks: string;
+  extraMoney: string;
+  onExtraTasksChange: (v: string) => void;
+  onExtraMoneyChange: (v: string) => void;
   onSave: () => void;
   saving: boolean;
   showBase: boolean;
   onToggleBase: () => void;
 }
 
-function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase, onToggleBase }: PromptTabProps) {
+function PromptTab({
+  agentTab,
+  onAgentTabChange,
+  basePromptTasks,
+  basePromptMoney,
+  extraTasks,
+  extraMoney,
+  onExtraTasksChange,
+  onExtraMoneyChange,
+  onSave,
+  saving,
+  showBase,
+  onToggleBase,
+}: PromptTabProps) {
+  const meta = AGENTS_META[agentTab];
+  const basePrompt = agentTab === 'tasks' ? basePromptTasks : basePromptMoney;
+  const extra = agentTab === 'tasks' ? extraTasks : extraMoney;
+  const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : onExtraMoneyChange;
+
   return (
     <div className="space-y-6">
       <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-        Base system prompt duoc tu dong tao tu workspace context. Dung o <strong>Additional Instructions</strong> de them quy tac, persona, hoac huong dan rieng. Thay doi co hieu luc ngay o tin nhan tiep theo.
+        Base system prompt được tạo tự động theo ngữ cảnh (workspace hoặc Finance). Dùng{' '}
+        <strong>Additional Instructions</strong> để thêm quy tắc riêng — chỉ áp dụng cho agent đang chọn tab bên dưới.
       </p>
+
+      <AgentConfigSubTabs value={agentTab} onChange={onAgentTabChange} />
 
       <div
         className="rounded-xl p-4 border text-[12px] leading-relaxed"
-        style={{ background: 'color-mix(in srgb, #00c7be 6%, transparent)', borderColor: 'color-mix(in srgb, #00c7be 20%, transparent)', color: 'var(--text-secondary)' }}
+        style={{
+          background: `color-mix(in srgb, ${meta.color} 8%, transparent)`,
+          borderColor: `color-mix(in srgb, ${meta.color} 25%, transparent)`,
+          color: 'var(--text-secondary)',
+        }}
       >
-        <strong style={{ color: '#00c7be' }}>Money Assistant</strong> dung system prompt rieng, tu dong tao cho Finance. Additional Instructions o day se duoc chia se cho ca 2 agent.
+        Đang chỉnh: <strong style={{ color: meta.color }}>{meta.name}</strong> — {meta.scope}
       </div>
 
       <div className="rounded-xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--bg-secondary)' }}>
@@ -556,7 +712,9 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
         >
           <div className="flex items-center gap-2">
             <Brain size={14} style={{ color: 'var(--text-secondary)' }} />
-            <span className="text-[13px] font-semibold">Base prompt (Tasks Assistant, read-only)</span>
+            <span className="text-[13px] font-semibold">
+              Base prompt ({meta.name}, read-only)
+            </span>
           </div>
           {showBase ? <ChevronUp size={14} style={{ color: 'var(--text-tertiary)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-tertiary)' }} />}
         </button>
@@ -574,18 +732,20 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
 
       <div className="space-y-3">
         <label className="text-[13px] font-semibold flex items-center gap-2" htmlFor="extra-instructions">
-          <MessageSquare size={14} style={{ color: 'var(--primary)' }} />
+          <MessageSquare size={14} style={{ color: meta.color }} />
           Additional Instructions
           <span className="text-[11px] font-normal ml-1" style={{ color: 'var(--text-tertiary)' }}>
-            (ap dung cho ca 2 agent)
+            (chỉ {meta.name})
           </span>
         </label>
         <textarea
           id="extra-instructions"
           value={extra}
-          onChange={e => onExtraChange(e.target.value)}
+          onChange={(e) => onExtraChange(e.target.value)}
           rows={12}
-          placeholder={"Vi du:\n- Luon tra loi bang tieng Viet\n- Khi tao task, mac dinh status la \"In process\"\n- Ban la tro ly ky su phan mem cap cao\n- Khong bao gio xoa task khi chua xac nhan"}
+          placeholder={
+            'Ví dụ:\n- Luôn trả lời bằng tiếng Việt\n- Khi tạo task, mặc định status là "In process"\n- …'
+          }
           className="w-full rounded-xl px-4 py-3 text-[13px] font-mono leading-relaxed resize-y outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
           style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
         />
@@ -593,7 +753,7 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
           <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
             {extra.length} characters
           </span>
-          <SaveButton onClick={onSave} saving={saving} label="Save prompt" />
+          <SaveButton onClick={onSave} saving={saving} label="Save prompts (both agents)" />
         </div>
       </div>
     </div>
@@ -603,88 +763,98 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
 // -- Tools tab --
 
 interface ToolsTabProps {
-  tools: ToolDef[];
-  disabled: Set<string>;
-  onToggle: (name: string) => void;
-  enabledCount: number;
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  taskTools: ToolDef[];
+  financeTools: ToolDef[];
+  disabledTasks: Set<string>;
+  disabledMoney: Set<string>;
+  onToggleTask: (name: string) => void;
+  onToggleMoney: (name: string) => void;
   onSave: () => void;
   saving: boolean;
 }
 
-function ToolsTab({ tools, disabled, onToggle, enabledCount, onSave, saving }: ToolsTabProps) {
-  const enableAll = () => tools.forEach(t => { if (disabled.has(t.name)) onToggle(t.name); });
-  const disableAll = () => tools.forEach(t => { if (!disabled.has(t.name)) onToggle(t.name); });
+function ToolsTab({
+  agentTab,
+  onAgentTabChange,
+  taskTools,
+  financeTools,
+  disabledTasks,
+  disabledMoney,
+  onToggleTask,
+  onToggleMoney,
+  onSave,
+  saving,
+}: ToolsTabProps) {
+  const tools = agentTab === 'tasks' ? taskTools : financeTools;
+  const disabled = agentTab === 'tasks' ? disabledTasks : disabledMoney;
+  const onToggle = agentTab === 'tasks' ? onToggleTask : onToggleMoney;
+  const meta = AGENTS_META[agentTab];
+  const color = meta.color;
+  const enabledCount = tools.filter((t) => !disabled.has(t.name)).length;
 
-  const taskTools = tools.filter(t => !t.name.startsWith('finance_'));
-  const financeTools = tools.filter(t => t.name.startsWith('finance_'));
-
-  const renderToolGroup = (label: string, color: string, items: ToolDef[]) => (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="w-2 h-2 rounded-full" style={{ background: color }} />
-        <span className="text-[12px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>
-          {label} ({items.filter(t => !disabled.has(t.name)).length}/{items.length})
-        </span>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {items.map(t => {
-          const on = !disabled.has(t.name);
-          return (
-            <button
-              key={t.name}
-              type="button"
-              onClick={() => onToggle(t.name)}
-              className="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left hover:border-[var(--primary)] transition-all"
-              style={{
-                background: on ? 'var(--bg-secondary)' : 'color-mix(in srgb, var(--border-color) 30%, transparent)',
-                border: `1px solid ${on ? 'var(--border-color)' : 'color-mix(in srgb, var(--border-color) 50%, transparent)'}`,
-                opacity: on ? 1 : 0.55,
-              }}
-            >
-              <span className="shrink-0 mt-0.5">
-                {on
-                  ? <ToggleRight size={18} style={{ color: 'var(--success)' }} />
-                  : <ToggleLeft size={18} style={{ color: 'var(--text-tertiary)' }} />
-                }
-              </span>
-              <div className="min-w-0 space-y-0.5">
-                <code className="text-[11px] font-mono font-bold break-all" style={{ color: on ? 'var(--primary)' : 'var(--text-tertiary)' }}>
-                  {t.name}
-                </code>
-                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  {t.description}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+  const enableAll = () => tools.forEach((t) => { if (disabled.has(t.name)) onToggle(t.name); });
+  const disableAll = () => tools.forEach((t) => { if (!disabled.has(t.name)) onToggle(t.name); });
 
   return (
     <div className="space-y-6">
+      <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
+        Bật/tắt tool theo từng agent. Chọn tab <strong>Tasks Assistant</strong> hoặc <strong>Money Assistant</strong> — danh sách chỉ hiển thị tool của agent đó.
+      </p>
+
+      <AgentConfigSubTabs value={agentTab} onChange={onAgentTabChange} />
+
       <div className="flex items-center justify-between flex-wrap gap-3">
         <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-          <strong>{enabledCount}</strong> / <strong>{tools.length}</strong> tools dang bat. Tool bi tat se bi an khoi AI.
+          <strong style={{ color }}>{meta.name}</strong>: <strong>{enabledCount}</strong> / <strong>{tools.length}</strong> tools đang bật.
         </p>
         <div className="flex items-center gap-2">
           <button type="button" onClick={enableAll} className="text-[12px] px-3 py-1.5 rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
-            Bat tat ca
+            Bật tất cả
           </button>
           <button type="button" onClick={disableAll} className="text-[12px] px-3 py-1.5 rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
-            Tat tat ca
+            Tắt tất cả
           </button>
-          <SaveButton onClick={onSave} saving={saving} label="Luu tools" />
+          <SaveButton onClick={onSave} saving={saving} label="Lưu tools (cả hai agent)" />
         </div>
       </div>
 
       {tools.length === 0 ? (
         <div className="text-[13px] animate-pulse" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>
       ) : (
-        <div className="space-y-8">
-          {taskTools.length > 0 && renderToolGroup('Tasks Assistant tools', '#007aff', taskTools)}
-          {financeTools.length > 0 && renderToolGroup('Money Assistant tools', '#00c7be', financeTools)}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {tools.map((t) => {
+            const on = !disabled.has(t.name);
+            return (
+              <button
+                key={t.name}
+                type="button"
+                onClick={() => onToggle(t.name)}
+                className="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left hover:border-[var(--primary)] transition-all"
+                style={{
+                  background: on ? 'var(--bg-secondary)' : 'color-mix(in srgb, var(--border-color) 30%, transparent)',
+                  border: `1px solid ${on ? 'var(--border-color)' : 'color-mix(in srgb, var(--border-color) 50%, transparent)'}`,
+                  opacity: on ? 1 : 0.55,
+                }}
+              >
+                <span className="shrink-0 mt-0.5">
+                  {on
+                    ? <ToggleRight size={18} style={{ color: 'var(--success)' }} />
+                    : <ToggleLeft size={18} style={{ color: 'var(--text-tertiary)' }} />
+                  }
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <code className="text-[11px] font-mono font-bold break-all" style={{ color: on ? color : 'var(--text-tertiary)' }}>
+                    {t.name}
+                  </code>
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    {t.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -694,14 +864,24 @@ function ToolsTab({ tools, disabled, onToggle, enabledCount, onSave, saving }: T
 // -- Config tab --
 
 interface ConfigTabProps {
-  model: string;
-  onModelChange: (v: string) => void;
-  temperature: number;
-  onTempChange: (v: number) => void;
-  maxRounds: number;
-  onMaxRoundsChange: (v: number) => void;
-  maxRoundsStream: number;
-  onMaxRoundsStreamChange: (v: number) => void;
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  modelTasks: string;
+  modelMoney: string;
+  onModelTasksChange: (v: string) => void;
+  onModelMoneyChange: (v: string) => void;
+  temperatureTasks: number;
+  temperatureMoney: number;
+  onTempTasksChange: (v: number) => void;
+  onTempMoneyChange: (v: number) => void;
+  maxRoundsTasks: number;
+  maxRoundsMoney: number;
+  onMaxRoundsTasksChange: (v: number) => void;
+  onMaxRoundsMoneyChange: (v: number) => void;
+  maxRoundsStreamTasks: number;
+  maxRoundsStreamMoney: number;
+  onMaxRoundsStreamTasksChange: (v: number) => void;
+  onMaxRoundsStreamMoneyChange: (v: number) => void;
   apiKey: string;
   onApiKeyChange: (v: string) => void;
   showApiKey: boolean;
@@ -714,57 +894,61 @@ interface ConfigTabProps {
   isAdmin: boolean;
 }
 
-function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, apiKey, onApiKeyChange, showApiKey, onToggleShowApiKey, apiKeySet, apiKeyHint, onSave, onClearApiKey, saving, isAdmin }: ConfigTabProps) {
+function ConfigTab({
+  agentTab,
+  onAgentTabChange,
+  modelTasks,
+  modelMoney,
+  onModelTasksChange,
+  onModelMoneyChange,
+  temperatureTasks,
+  temperatureMoney,
+  onTempTasksChange,
+  onTempMoneyChange,
+  maxRoundsTasks,
+  maxRoundsMoney,
+  onMaxRoundsTasksChange,
+  onMaxRoundsMoneyChange,
+  maxRoundsStreamTasks,
+  maxRoundsStreamMoney,
+  onMaxRoundsStreamTasksChange,
+  onMaxRoundsStreamMoneyChange,
+  apiKey,
+  onApiKeyChange,
+  showApiKey,
+  onToggleShowApiKey,
+  apiKeySet,
+  apiKeyHint,
+  onSave,
+  onClearApiKey,
+  saving,
+  isAdmin,
+}: ConfigTabProps) {
+  const meta = AGENTS_META[agentTab];
+  const model = agentTab === 'tasks' ? modelTasks : modelMoney;
+  const onModelChange = agentTab === 'tasks' ? onModelTasksChange : onModelMoneyChange;
+  const temperature = agentTab === 'tasks' ? temperatureTasks : temperatureMoney;
+  const onTempChange = agentTab === 'tasks' ? onTempTasksChange : onTempMoneyChange;
+  const maxRounds = agentTab === 'tasks' ? maxRoundsTasks : maxRoundsMoney;
+  const onMaxRoundsChange = agentTab === 'tasks' ? onMaxRoundsTasksChange : onMaxRoundsMoneyChange;
+  const maxRoundsStream = agentTab === 'tasks' ? maxRoundsStreamTasks : maxRoundsStreamMoney;
+  const onMaxRoundsStreamChange = agentTab === 'tasks' ? onMaxRoundsStreamTasksChange : onMaxRoundsStreamMoneyChange;
+  const accent = meta.color;
+
   return (
     <div className="space-y-8">
       <div
         className="rounded-xl p-4 border text-[12px] leading-relaxed"
         style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', borderColor: 'color-mix(in srgb, var(--primary) 18%, transparent)', color: 'var(--text-secondary)' }}
       >
-        Cau hinh nay duoc chia se cho <strong style={{ color: 'var(--primary)' }}>ca 2 agent</strong> (Tasks Assistant va Money Assistant).
-        Thay doi co hieu luc ngay o request tiep theo.
+        <strong>OpenAI API key</strong> dùng chung cho cả hai agent. <strong>Model</strong>, <strong>temperature</strong> và <strong>max tool rounds</strong> chỉnh riêng theo tab Tasks / Money bên dưới.
       </div>
 
       <div className="space-y-6">
-        {/* Model */}
-        <div className="space-y-2">
-          <label className="text-[13px] font-semibold" htmlFor="cfg-model">Model</label>
-          <input
-            id="cfg-model"
-            type="text"
-            value={model}
-            onChange={e => onModelChange(e.target.value)}
-            className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
-            style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
-            placeholder="gpt-4o-mini"
-          />
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {POPULAR_MODELS.map(m => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => onModelChange(m)}
-                className="text-[11px] px-2.5 py-1 rounded-full border transition-colors"
-                style={{
-                  background: model === m ? 'var(--primary)' : 'transparent',
-                  color: model === m ? 'white' : 'var(--text-secondary)',
-                  borderColor: model === m ? 'var(--primary)' : 'var(--border-color)',
-                }}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            OPENAI_API_KEY phai hop le cho model duoc chon.
-          </p>
-        </div>
-
-        {/* API Key */}
         <div className="space-y-2">
           <label className="text-[13px] font-semibold flex items-center gap-1.5" htmlFor="cfg-apikey">
             <KeyRound size={13} style={{ color: 'var(--primary)' }} />
-            OpenAI API Key
+            OpenAI API Key (shared)
           </label>
           {apiKeySet && (
             <div className="flex items-center justify-between rounded-xl px-3.5 py-2.5 border border-[var(--border-color)]" style={{ background: 'color-mix(in srgb, var(--success) 6%, var(--bg-secondary))' }}>
@@ -785,8 +969,8 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
               id="cfg-apikey"
               type={showApiKey ? 'text' : 'password'}
               value={apiKey}
-              onChange={e => onApiKeyChange(e.target.value)}
-              placeholder={apiKeySet ? 'Nhap key moi de thay the' : 'sk-... (de trong de dung OPENAI_API_KEY env var)'}
+              onChange={(e) => onApiKeyChange(e.target.value)}
+              placeholder={apiKeySet ? 'Enter new key to replace' : 'sk-... (leave empty to use OPENAI_API_KEY env)'}
               className="w-full rounded-xl px-4 py-2.5 pr-10 text-[13px] font-mono outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
               autoComplete="off"
@@ -803,75 +987,127 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
             </button>
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            Luu trong DB. Uu tien hon bien moi truong <code className="font-mono">OPENAI_API_KEY</code>. De trong de giu cau hinh hien tai.
+            Stored in DB; overrides <code className="font-mono">OPENAI_API_KEY</code> when set.
           </p>
         </div>
+      </div>
 
-        {/* Temperature */}
+      <AgentConfigSubTabs value={agentTab} onChange={onAgentTabChange} />
+
+      <div
+        className="rounded-xl p-3 border text-[12px] leading-relaxed"
+        style={{
+          background: `color-mix(in srgb, ${accent} 8%, transparent)`,
+          borderColor: `color-mix(in srgb, ${accent} 22%, transparent)`,
+          color: 'var(--text-secondary)',
+        }}
+      >
+        Per-agent settings: <strong style={{ color: accent }}>{meta.name}</strong>
+      </div>
+
+      <div className="space-y-6">
+        <div className="space-y-2">
+          <label className="text-[13px] font-semibold" htmlFor={`cfg-model-${agentTab}`} style={{ color: accent }}>
+            Model
+          </label>
+          <input
+            id={`cfg-model-${agentTab}`}
+            type="text"
+            value={model}
+            onChange={(e) => onModelChange(e.target.value)}
+            className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
+            style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+            placeholder="gpt-4o-mini"
+          />
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {POPULAR_MODELS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onModelChange(m)}
+                className="text-[11px] px-2.5 py-1 rounded-full border transition-colors"
+                style={{
+                  background: model === m ? accent : 'transparent',
+                  color: model === m ? 'white' : 'var(--text-secondary)',
+                  borderColor: model === m ? accent : 'var(--border-color)',
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-[13px] font-semibold" htmlFor="cfg-temp">Temperature</label>
-            <span className="text-[13px] font-mono font-bold tabular-nums" style={{ color: 'var(--primary)' }}>
+            <label className="text-[13px] font-semibold" htmlFor={`cfg-temp-${agentTab}`} style={{ color: accent }}>
+              Temperature
+            </label>
+            <span className="text-[13px] font-mono font-bold tabular-nums" style={{ color: accent }}>
               {temperature.toFixed(2)}
             </span>
           </div>
           <input
-            id="cfg-temp"
+            id={`cfg-temp-${agentTab}`}
             type="range"
             min={0}
             max={2}
             step={0.05}
             value={temperature}
-            onChange={e => onTempChange(Number(e.target.value))}
-            className="w-full accent-[var(--primary)]"
+            onChange={(e) => onTempChange(Number(e.target.value))}
+            className="w-full"
+            style={{ accentColor: accent }}
           />
           <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            <span>0 - chinh xac / deterministic</span>
-            <span>2 - sang tao / random</span>
+            <span>0 — precise</span>
+            <span>2 — creative</span>
           </div>
         </div>
 
-        {/* Max rounds */}
         <div className="grid sm:grid-cols-2 gap-4">
           <div className="space-y-2">
-            <label className="text-[13px] font-semibold" htmlFor="cfg-rounds">Max tool rounds (non-streaming)</label>
+            <label className="text-[13px] font-semibold" htmlFor={`cfg-rounds-${agentTab}`} style={{ color: accent }}>
+              Max tool rounds (non-streaming)
+            </label>
             <input
-              id="cfg-rounds"
+              id={`cfg-rounds-${agentTab}`}
               type="number"
               min={1}
               max={30}
               value={maxRounds}
-              onChange={e => onMaxRoundsChange(Math.max(1, Math.min(30, Number(e.target.value))))}
+              onChange={(e) => onMaxRoundsChange(Math.max(1, Math.min(30, Number(e.target.value))))}
               className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
             />
-            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Max luot goi tool trong 1 request (1-30)</p>
+            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>1–30 per request</p>
           </div>
           <div className="space-y-2">
-            <label className="text-[13px] font-semibold" htmlFor="cfg-rounds-stream">Max tool rounds (streaming)</label>
+            <label className="text-[13px] font-semibold" htmlFor={`cfg-rounds-stream-${agentTab}`} style={{ color: accent }}>
+              Max tool rounds (streaming)
+            </label>
             <input
-              id="cfg-rounds-stream"
+              id={`cfg-rounds-stream-${agentTab}`}
               type="number"
               min={1}
               max={20}
               value={maxRoundsStream}
-              onChange={e => onMaxRoundsStreamChange(Math.max(1, Math.min(20, Number(e.target.value))))}
+              onChange={(e) => onMaxRoundsStreamChange(Math.max(1, Math.min(20, Number(e.target.value))))}
               className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
             />
-            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Dung boi streaming chat endpoint (1-20)</p>
+            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>1–20 streaming chat</p>
           </div>
         </div>
       </div>
 
       {isAdmin && (
         <div className="flex justify-end">
-          <SaveButton onClick={onSave} saving={saving} label="Luu config" />
+          <SaveButton onClick={onSave} saving={saving} label="Save config (both agents + API key)" />
         </div>
       )}
       {!isAdmin && (
         <div className="text-center text-sm py-4" style={{ color: 'var(--text-tertiary)' }}>
-          Chi admin moi co the thay doi cau hinh AI
+          Only admins can change AI configuration
         </div>
       )}
     </div>
