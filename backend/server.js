@@ -993,6 +993,8 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
       });
     }
 
+    // Use transaction to reduce race conditions on task_number/sort_order
+    // Unique index idx_tasks_workspace_number will catch any remaining collisions
     await db.transaction(async (client) => {
       const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
       const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspace_id || '']);
@@ -1010,6 +1012,10 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     broadcastEntityChange(workspace_id, 'task', 'create', id, parsed);
     res.json(parsed);
   } catch (err) {
+    // Handle unique constraint violation on task_number (rare race condition)
+    if (err.code === '23505' && err.constraint === 'idx_tasks_workspace_number') {
+      return res.status(409).json({ error: 'Task number conflict, please retry' });
+    }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/tasks error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -2413,16 +2419,40 @@ async function processMentions(content, workspaceId, actorId, taskId, taskTitle,
       mentioned.add(m[1].toLowerCase());
       if (++count >= 50) break; // cap mentions to prevent abuse
     }
-    for (const username of mentioned) {
-      const target = await db.queryOne('SELECT id FROM users WHERE (LOWER(name) = $1 OR LOWER(email) = $1) AND id != $2', [username, actorId]);
-      if (!target) continue;
-      const isMember = await db.queryOne('SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [workspaceId, target.id]);
-      if (!isMember) continue;
+    if (mentioned.size === 0) return;
+
+    // Batch resolve all mentions in one query
+    const usernames = Array.from(mentioned);
+    const users = await db.queryAll(
+      `SELECT DISTINCT u.id, u.name 
+       FROM users u 
+       INNER JOIN workspace_members wm ON wm.user_id = u.id 
+       WHERE wm.workspace_id = $1 
+         AND u.id != $2 
+         AND (LOWER(u.name) = ANY($3::text[]) OR LOWER(u.email) = ANY($3::text[]))`,
+      [workspaceId, actorId, usernames]
+    );
+
+    // Batch insert notifications
+    if (users.length > 0) {
+      const values = users.map((u, i) => {
+        const offset = i * 5;
+        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
+      }).join(', ');
+      
+      const params = users.flatMap(u => [
+        uuidv4(),
+        u.id,
+        workspaceId,
+        `You were mentioned in a comment on "${taskTitle}"`,
+        taskId
+      ]);
+
       await db.execute(
-        `INSERT INTO notifications (id, user_id, workspace_id, type, title, body, entity_type, entity_id, created_at)
-         VALUES ($1, $2, $3, 'mention', 'You were mentioned', $4, 'task', $5, NOW())
+        `INSERT INTO notifications (id, user_id, workspace_id, body, entity_id)
+         VALUES ${values}
          ON CONFLICT DO NOTHING`,
-        [uuidv4(), target.id, workspaceId, `You were mentioned in a comment on "${taskTitle}"`, taskId]
+        params
       );
     }
   } catch (_) { /* notification failures must not break the request */ }
