@@ -1,4 +1,4 @@
-﻿require('dotenv').config();
+require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -3879,25 +3879,31 @@ app.get('/api/user/settings', requireAuth, async (req, res) => {
         expectancy: row?.life_calendar_expectancy ?? 90,
         colors: safeJsonParse(row?.life_calendar_colors, {}),
       },
+      timeVisualSegments: safeJsonParse(row?.time_visual_segments, []),
     });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
 app.put('/api/user/settings', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { lifeCalendar } = req.body;
-    if (!lifeCalendar) return res.status(400).json({ error: 'Nothing to update' });
+    const { lifeCalendar, timeVisualSegments } = req.body;
+    if (!lifeCalendar && !timeVisualSegments) return res.status(400).json({ error: 'Nothing to update' });
     // Ensure row exists first
     await db.execute(
       'INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
       [req.user.id]
     );
     const updates = []; const params = []; let i = 1;
-    if (lifeCalendar.birthYear !== undefined) { updates.push(`life_calendar_birth_year = $${i++}`); params.push(Number(lifeCalendar.birthYear)); }
-    if (lifeCalendar.birthMonth !== undefined) { updates.push(`life_calendar_birth_month = $${i++}`); params.push(Number(lifeCalendar.birthMonth)); }
-    if (lifeCalendar.birthDay !== undefined) { updates.push(`life_calendar_birth_day = $${i++}`); params.push(Number(lifeCalendar.birthDay)); }
-    if (lifeCalendar.expectancy !== undefined) { updates.push(`life_calendar_expectancy = $${i++}`); params.push(Number(lifeCalendar.expectancy)); }
-    if (lifeCalendar.colors !== undefined) { updates.push(`life_calendar_colors = $${i++}`); params.push(JSON.stringify(lifeCalendar.colors)); }
+    if (lifeCalendar) {
+      if (lifeCalendar.birthYear !== undefined) { updates.push(`life_calendar_birth_year = $${i++}`); params.push(Number(lifeCalendar.birthYear)); }
+      if (lifeCalendar.birthMonth !== undefined) { updates.push(`life_calendar_birth_month = $${i++}`); params.push(Number(lifeCalendar.birthMonth)); }
+      if (lifeCalendar.birthDay !== undefined) { updates.push(`life_calendar_birth_day = $${i++}`); params.push(Number(lifeCalendar.birthDay)); }
+      if (lifeCalendar.expectancy !== undefined) { updates.push(`life_calendar_expectancy = $${i++}`); params.push(Number(lifeCalendar.expectancy)); }
+      if (lifeCalendar.colors !== undefined) { updates.push(`life_calendar_colors = $${i++}`); params.push(JSON.stringify(lifeCalendar.colors)); }
+    }
+    if (timeVisualSegments !== undefined) {
+      updates.push(`time_visual_segments = $${i++}`); params.push(JSON.stringify(timeVisualSegments));
+    }
     if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
     updates.push('updated_at = NOW()');
     params.push(req.user.id);
@@ -3911,6 +3917,7 @@ app.put('/api/user/settings', requireAuth, writeLimiter, async (req, res) => {
         expectancy: row.life_calendar_expectancy,
         colors: safeJsonParse(row.life_calendar_colors, {}),
       },
+      timeVisualSegments: safeJsonParse(row.time_visual_segments, []),
     });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });

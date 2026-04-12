@@ -1,4 +1,4 @@
-﻿/**
+/**
  * PostgreSQL database layer for MaverNote.
  *
  * Exports:
@@ -399,6 +399,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
   life_calendar_birth_day INTEGER NOT NULL DEFAULT 1,
   life_calendar_expectancy INTEGER NOT NULL DEFAULT 90,
   life_calendar_colors JSONB NOT NULL DEFAULT '{}'::jsonb,
+  time_visual_segments JSONB NOT NULL DEFAULT '[]'::jsonb,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -692,6 +693,7 @@ async function initSchema() {
       ALTER TABLE finance_debts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
       ALTER TABLE finance_assets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
       ALTER TABLE finance_goals ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS time_visual_segments JSONB NOT NULL DEFAULT '[]'::jsonb;
     `);
   } catch (err) {
     console.error('[db] manifest/finance migration (non-fatal):', err.message);
