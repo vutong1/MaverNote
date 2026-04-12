@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Task } from '@/types';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { parseTaskDate } from '@/lib/task-buckets';
 
 interface GanttViewProps {
   tasks: Task[];
@@ -14,8 +15,11 @@ const ROW_HEIGHT = 36; // px per row
 const LABEL_WIDTH = 240; // px for task name column (wider for tree indent)
 const VISIBLE_DAYS = 60; // days to show in the viewport
 
-function parseDate(s: string | null | undefined): Date | null {
+/** Prefer DD/MM/YYYY (app task fields), then ISO/other strings `Date` can parse. */
+function parseTaskDateFlexible(s: string | null | undefined): Date | null {
   if (!s) return null;
+  const dmy = parseTaskDate(s);
+  if (dmy) return dmy;
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -49,9 +53,11 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
 
   const viewEnd = addDays(viewStart, VISIBLE_DAYS - 1);
 
-  // Filter tasks that have at least a start or deadline date
+  // Tasks that have at least one field set *and* we can parse a real calendar date
   const ganttTasks = useMemo(() => {
-    const dated = tasks.filter(t => t.start_date || t.estimate_deadline);
+    const dated = tasks.filter(
+      (t) => parseTaskDateFlexible(t.start_date) ?? parseTaskDateFlexible(t.estimate_deadline)
+    );
     const datedIds = new Set(dated.map(t => t.id));
     // Build hierarchy from dated tasks
     const cMap = new Map<string, Task[]>();
@@ -70,8 +76,9 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
     const walk = (list: Task[], depth: number, chain: string[]) => {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
-        const s = parseDate(t.start_date) ?? parseDate(t.estimate_deadline)!;
-        const e = parseDate(t.estimate_deadline) ?? s;
+        const s = parseTaskDateFlexible(t.start_date) ?? parseTaskDateFlexible(t.estimate_deadline);
+        if (!s) continue;
+        const e = parseTaskDateFlexible(t.estimate_deadline) ?? s;
         if (i === list.length - 1) lastSet.add(t.id);
         ordered.push({ task: t, start: startOfDay(s), end: startOfDay(e), depth, isLast: i === list.length - 1, chain });
         const kids = cMap.get(t.id);
