@@ -1177,7 +1177,8 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
       // Legacy OFFSET pagination
       const pg = Math.max(parseInt(page, 10) || 1, 1);
       const offset = (pg - 1) * lim;
-      const countQuery = query.replace(/^SELECT \*/, 'SELECT COUNT(*) as count').replace(' ORDER BY sort_order, task_number', '');
+      // Count rows matching filters without fragile ORDER BY stripping (PG rejects COUNT(*) ... ORDER BY sort_order).
+      const countQuery = `SELECT COUNT(*)::bigint AS count FROM (${query}) AS _tasks_count`;
       const totalFiltered = Number((await db.queryOne(countQuery, params)).count) || 0;
       query += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
       params.push(lim, offset);
