@@ -1578,14 +1578,14 @@ async function executeTool(name, rawArgs, context) {
             [
               newId, num, titleStr,
               src.priority ?? 'Normal', src.status ?? 'Todo',
-              src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
-              src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
-              src.overdue ?? null, src.documents ?? null, null,
-              src.external_links ?? null, src.description ?? null, src.category_id ?? null,
+              src.time_to_do ?? '', src.work_for ?? '', src.assignees ?? '',
+              src.notes ?? '', src.estimate_deadline ?? '', src.end_date ?? '',
+              src.overdue ?? 'Normal', src.documents ?? '', '',
+              src.external_links ?? '', src.description ?? '', src.category_id ?? null,
               order,
-              src.custom_fields ? JSON.stringify(src.custom_fields) : null,
-              src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
-              src.reminders ? JSON.stringify(src.reminders) : null,
+              src.custom_fields ? JSON.stringify(src.custom_fields) : '{}',
+              src.start_date ?? '', src.start_time ?? '', src.end_time ?? '',
+              src.reminders ? JSON.stringify(src.reminders) : '[]',
               workspaceId,
             ]
           );
@@ -1598,7 +1598,7 @@ async function executeTool(name, rawArgs, context) {
         const taskToRemind = await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]);
         if (!taskToRemind || taskToRemind.workspace_id !== workspaceId) return { error: `Task not found: ${task_id}` };
         const stored = normalizeRemindersForStore(Array.isArray(reminders) ? reminders : []);
-        await execute("UPDATE tasks SET reminders = $1, updated_at = NOW() WHERE id = $2", [stored.length > 0 ? JSON.stringify(stored) : null, task_id]);
+        await execute("UPDATE tasks SET reminders = $1, updated_at = NOW() WHERE id = $2", [JSON.stringify(stored), task_id]);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]));
         return { task };
       }
@@ -1642,14 +1642,14 @@ async function executeTool(name, rawArgs, context) {
               [
                 id, baseNum + offset, String(t.title).slice(0, 500),
                 defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
-                t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
-                t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
-                t.overdue ?? null, t.documents ?? null, t.result ?? null,
-                t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
+                t.time_to_do ?? '', defaults.work_for ?? '', t.assignees ?? '',
+                t.notes ?? '', t.estimate_deadline ?? '', t.end_date ?? '',
+                t.overdue ?? 'Normal', t.documents ?? '', t.result ?? '',
+                t.external_links ?? '', t.description ?? '', defaults.category_id ?? null,
                 baseOrder + offset,
-                t.custom_fields ? JSON.stringify(t.custom_fields) : null,
-                defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
-                t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null,
+                t.custom_fields ? JSON.stringify(t.custom_fields) : '{}',
+                defaults.start_date ?? '', defaults.start_time ?? '', t.end_time ?? '',
+                t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : '[]',
                 workspaceId,
               ]
             );

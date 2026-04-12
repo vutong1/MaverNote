@@ -212,14 +212,19 @@ async function listRelationships(args, userId) {
     params.push(args.importance);
   }
   if (args.search) {
+    const escaped = String(args.search).replace(/[%_\\]/g, ch => `\\${ch}`);
     conditions.push(`(r.name ILIKE $${idx} OR r.occupation ILIKE $${idx} OR r.industry ILIKE $${idx} OR r.notes ILIKE $${idx})`);
-    params.push(`%${args.search}%`);
+    params.push(`%${escaped}%`);
     idx++;
   }
 
-  const sql = `SELECT r.*, 
-    (SELECT COUNT(*) FROM relationship_interactions ri WHERE ri.relationship_id = r.id) AS interaction_count
-    FROM relationships r WHERE ${conditions.join(' AND ')} ORDER BY r.importance DESC, r.karma_score DESC, r.name`;
+  const sql = `SELECT r.*, COUNT(ri.id) AS interaction_count
+    FROM relationships r
+    LEFT JOIN relationship_interactions ri ON ri.relationship_id = r.id
+    WHERE ${conditions.join(' AND ')}
+    GROUP BY r.id
+    ORDER BY r.importance DESC, r.karma_score DESC, r.name
+    LIMIT 200`;
   const rows = await queryAll(sql, params);
   return { contacts: rows, total: rows.length };
 }
@@ -232,8 +237,8 @@ async function getRelationshipDetail(args, userId) {
   if (!contact) return { error: 'Contact not found' };
 
   const interactions = await queryAll(
-    'SELECT * FROM relationship_interactions WHERE relationship_id = $1 ORDER BY interaction_date DESC LIMIT 50',
-    [args.relationship_id]
+    'SELECT * FROM relationship_interactions WHERE relationship_id = $1 AND user_id = $2 ORDER BY interaction_date DESC LIMIT 50',
+    [args.relationship_id, userId]
   );
 
   return { contact, interactions, interaction_count: interactions.length };

@@ -540,6 +540,28 @@ CREATE TABLE IF NOT EXISTS finance_goals (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- ── Finance: Money Flow Events ───────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_money_flow (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'expense' CHECK(type IN ('income','expense')),
+  name TEXT NOT NULL,
+  amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  expected_date TEXT NOT NULL,
+  recurrence TEXT NOT NULL DEFAULT 'once' CHECK(recurrence IN ('once','daily','weekly','monthly','yearly')),
+  source TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  jar_id TEXT REFERENCES finance_jars(id) ON DELETE SET NULL,
+  note TEXT NOT NULL DEFAULT '',
+  is_confirmed INTEGER NOT NULL DEFAULT 0,
+  is_completed INTEGER NOT NULL DEFAULT 0,
+  emoji TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '#007aff',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_finance_money_flow_user ON finance_money_flow(user_id, expected_date ASC);
+
 -- ── Time Visual: per-user per-day 8-8-8 schedule (tasks must belong to workspace) ──
 CREATE TABLE IF NOT EXISTS time_visual_schedules (
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
