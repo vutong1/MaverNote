@@ -309,8 +309,8 @@ function ViewDashboard({ categoryName, tasks, metrics }: { categoryName: string;
                       {t.guides.map((g, gi) => (
                         <div key={gi} className="tree-guide">
                           {g === 'line' && <div className="tree-vline" />}
-                          {g === 'branch' && <><div className="tree-tee" /><div className="tree-dot" /></>}
-                          {g === 'last' && <><div className="tree-elbow" /><div className="tree-dot" /></>}
+                          {g === 'branch' && <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /><div className="tree-dot" /></>}
+                          {g === 'last' && <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /><div className="tree-dot" /></>}
                         </div>
                       ))}
                       <span className="truncate self-center">{t.title}</span>
