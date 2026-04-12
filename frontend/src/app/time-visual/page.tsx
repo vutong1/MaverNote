@@ -68,33 +68,6 @@ function TimeVisualInner() {
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--background)' }}>
-      <header
-        className="shrink-0 border-b border-[var(--border-color)] px-4 sm:px-5 py-3 flex items-center gap-3 flex-wrap"
-        style={{
-          background: 'var(--header-bg)',
-          backdropFilter: 'var(--vibrancy)',
-          WebkitBackdropFilter: 'var(--vibrancy)',
-        }}
-      >
-        <Link
-          href={getWorkspaceUrl(currentWorkspace)}
-          className="flex items-center justify-center rounded-xl p-2 hover:bg-[var(--sidebar-hover)] transition-colors"
-          style={{ color: 'var(--text-secondary)' }}
-          title="Back to tasks"
-          aria-label="Back to tasks"
-        >
-          <ArrowLeft size={18} />
-        </Link>
-        <div className="flex items-center gap-2 min-w-0">
-          <Clock size={18} className="shrink-0" style={{ color: 'var(--primary)' }} aria-hidden />
-          <h1 className="text-[15px] sm:text-[16px] font-bold tracking-tight truncate" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-            Time Visual
-          </h1>
-        </div>
-        <span className="text-[11px] sm:text-[12px] font-medium hidden sm:inline" style={{ color: 'var(--text-tertiary)' }}>
-          8h work · 8h rest · 8h life
-        </span>
-      </header>
       <TimeVisualView tasks={tasks} workspaceId={workspaceId} userId={userId} />
     </div>
   );

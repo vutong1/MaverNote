@@ -13,10 +13,13 @@ import {
   Calendar,
   Search,
   Settings2,
+  ArrowLeft,
 } from 'lucide-react';
+import Link from 'next/link';
 import { Task } from '@/types';
 import { api } from '@/lib/api';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 
 /* ───────────── helpers ───────────── */
 
@@ -206,6 +209,7 @@ interface Props {
 }
 
 export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
+  const { currentWorkspace } = useWorkspace();
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [scheduled, setScheduled] = useState<ScheduledTask[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(true);
@@ -529,30 +533,61 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
           Loading schedule…
         </div>
       )}
-      {/* Day Navigation */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-color)] shrink-0">
-        <div className="flex items-center gap-3 mx-auto">
-          <button type="button" onClick={() => goDay(-1)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
+      
+      {/* Header and Day Navigation */}
+      <header
+        className="shrink-0 border-b border-[var(--border-color)] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 flex-wrap"
+        style={{
+          background: 'var(--header-bg)',
+          backdropFilter: 'var(--vibrancy)',
+          WebkitBackdropFilter: 'var(--vibrancy)',
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <Link
+            href={getWorkspaceUrl(currentWorkspace)}
+            className="flex items-center justify-center rounded-xl p-2 hover:bg-[var(--sidebar-hover)] transition-colors text-[var(--text-secondary)]"
+            title="Back to tasks"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock size={18} className="shrink-0" style={{ color: 'var(--primary)' }} />
+            <h1 className="text-[15px] sm:text-[16px] font-bold tracking-tight truncate hidden lg:block" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+              Time Visual
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 mx-auto sm:mx-0 order-first sm:order-none w-full sm:w-auto justify-center">
+          <button type="button" onClick={() => goDay(-1)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors text-[var(--text-secondary)]">
             <ChevronLeft size={20} />
           </button>
-          <button type="button" onClick={goToday} className="flex items-center gap-2 px-4 py-2 rounded-xl transition-all hover:bg-[var(--sidebar-hover)]" style={{ color: isToday(currentDate) ? 'var(--primary)' : 'var(--text-primary)', fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em' }}>
-            <Calendar size={16} />
+          <button type="button" onClick={goToday} className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl transition-all hover:bg-[var(--sidebar-hover)]" style={{ color: isToday(currentDate) ? 'var(--primary)' : 'var(--text-primary)', fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em' }}>
+            <Calendar size={16} className="hidden sm:block" />
             {dayLabel(currentDate)}
-            <span className="text-[12px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{dateStr}</span>
+            <span className="text-[11px] sm:text-[12px] font-medium text-[var(--text-tertiary)] ml-1">{dateStr}</span>
           </button>
-          <button type="button" onClick={() => goDay(1)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <button type="button" onClick={() => goDay(1)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors text-[var(--text-secondary)]">
             <ChevronRight size={20} />
           </button>
         </div>
-      </div>
 
-      <div className="flex-1 overflow-auto p-4 xl:p-6">
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 max-w-[1800px] mx-auto min-h-full">
+        <div className="hidden sm:flex items-center justify-end min-w-[120px]">
+          <span className="text-[11px] sm:text-[12px] font-medium text-[var(--text-tertiary)]">
+            8h work · 8h rest · 8h life
+          </span>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-auto p-4 lg:p-6 w-full">
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 max-w-[1800px] mx-auto min-h-full items-start">
+          
           {/* ═══ LEFT: Clocks ═══ */}
-          <div className="flex flex-col gap-8 xl:col-span-1 items-center">
+          <div className="flex flex-col sm:flex-row lg:flex-col gap-8 xl:col-span-1 items-center justify-center lg:order-1 order-1 w-full overflow-x-auto pb-4 lg:pb-0">
             {/* AM Clock */}
-            <div className="relative" style={{ width: 340, height: 340 }}>
-              <div className="absolute -top-8 left-0 right-0 text-center">
+            <div className="relative shrink-0" style={{ width: 340, height: 340 }}>
+              <div className="absolute -top-6 xl:-top-8 left-0 right-0 text-center">
                 <div className="flex items-center justify-center gap-2 mb-1">
                   <Moon size={14} style={{ color: '#8b5cf6' }} />
                   <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>AM · 0:00–12:00</span>
@@ -669,11 +704,6 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
             </div>
             {/* Tooltip for dragged/hovered task */}
             {hoveredSlot && (
-              <div className="fixed z-50 pointer-events-none" style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)', opacity: 0 }}>
-                {/* Desktop tooltip handles position via state if needed, using fixed here as it was absolute inside 1 clock container earlier. */}
-              </div>
-            )}
-            {hoveredSlot && (
               <div className="mt-4 px-4 py-3 rounded-xl shadow-md text-[12px] w-full max-w-[340px]" style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
                 <div className="font-semibold truncate">{hoveredSlot.taskData.title}</div>
                 <div className="flex items-center gap-2 mt-1" style={{ color: 'var(--text-tertiary)' }}>
@@ -690,7 +720,7 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
           </div>
 
           {/* ═══ MIDDLE: Available Tasks ═══ */}
-          <div className="xl:col-span-1 flex flex-col min-h-0 bg-[var(--card-bg)] rounded-2xl border border-[var(--border-color)] overflow-hidden">
+          <div className="xl:col-span-1 lg:col-span-1 flex flex-col min-h-0 bg-[var(--card-bg)] rounded-2xl border border-[var(--border-color)] overflow-hidden">
             <div className="px-4 py-3 border-b border-[var(--border-color)] space-y-3 shadow-sm z-10">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -742,7 +772,7 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
           </div>
 
           {/* ═══ RIGHT: Segments & Settings ═══ */}
-          <div className="xl:col-span-1 flex flex-col min-h-0">
+          <div className="xl:col-span-1 lg:col-span-1 flex flex-col min-h-0 lg:order-3 order-3">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-[15px] font-bold text-[var(--text-primary)] tracking-tight">Time Segments</h3>
               <button onClick={() => setIsEditingSettings(!isEditingSettings)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sidebar-hover)] hover:bg-[var(--border-color)] text-[var(--text-secondary)] transition-all font-semibold text-[12px]">
