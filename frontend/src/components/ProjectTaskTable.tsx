@@ -1782,8 +1782,8 @@ export default function ProjectTaskTable({
             {guides.map((g, i) => (
               <div key={i} className="tree-guide">
                 {g === 'line' && <div className="tree-vline" />}
-                {g === 'branch' && <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /><div className="tree-dot" /></>}
-                {g === 'last' && <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /><div className="tree-dot" /></>}
+                {g === 'branch' && <><div className="tree-tee-top" /><div className="tree-tee-bend" /><div className="tree-tee-bottom" /></>}
+                {g === 'last' && <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /></>}
               </div>
             ))}
             <div className="flex items-center flex-1 min-w-0">
