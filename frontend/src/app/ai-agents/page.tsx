@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
 
@@ -308,7 +308,7 @@ function AiAgentsInner() {
       >
         <div className="flex items-center gap-3 px-6 py-3">
           <Link
-            href="/"
+            href={getWorkspaceUrl(currentWorkspace, user)}
             className="p-1.5 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors shrink-0"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="Back"

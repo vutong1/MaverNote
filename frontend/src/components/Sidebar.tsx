@@ -24,7 +24,7 @@ import { Category, CategoryDropAction, CategoryTree } from '@/types';
 import { resolveParentForNewItem } from '@/lib/resolve-category-parent';
 import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -781,7 +781,7 @@ export default function Sidebar({
                       key={ws.id}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-[var(--bg-hover)] transition-colors text-left"
                       style={{ color: currentWorkspace?.id === ws.id ? 'var(--primary)' : 'var(--text-primary)' }}
-                      onClick={() => { switchWorkspace(ws); setWsDropdownOpen(false); }}
+                      onClick={() => { switchWorkspace(ws); setWsDropdownOpen(false); router.push(getWorkspaceUrl(ws, authUser)); }}
                     >
                       <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-white text-[11px] font-bold" style={{ background: ws.color }}>
                         {ws.name.charAt(0).toUpperCase()}

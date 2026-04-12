@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Workspace } from '@/types';
 import { Plus, Settings, LogOut, Trash2, Users, RefreshCw, X } from 'lucide-react';
@@ -68,7 +68,7 @@ export default function WorkspacesPage() {
       const ws = await api.workspaces.create({ name: newName.trim(), description: newDesc.trim(), color: newColor });
       await refreshWorkspaces();
       switchWorkspace(ws);
-      router.push('/');
+      router.push(getWorkspaceUrl(ws, user));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to create workspace');
     } finally {
@@ -78,7 +78,7 @@ export default function WorkspacesPage() {
 
   async function handleSelect(ws: Workspace) {
     switchWorkspace(ws);
-    router.push('/');
+    router.push(getWorkspaceUrl(ws, user));
   }
 
   async function handleSaveEdit() {

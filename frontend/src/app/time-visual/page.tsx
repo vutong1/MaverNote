@@ -6,7 +6,7 @@ import { ArrowLeft, Clock } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import TimeVisualView from '@/components/TimeVisualView';
 import { api } from '@/lib/api';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { Task } from '@/types';
@@ -77,7 +77,7 @@ function TimeVisualInner() {
         }}
       >
         <Link
-          href="/"
+          href={getWorkspaceUrl(currentWorkspace, user)}
           className="flex items-center justify-center rounded-xl p-2 hover:bg-[var(--sidebar-hover)] transition-colors"
           style={{ color: 'var(--text-secondary)' }}
           title="Back to tasks"

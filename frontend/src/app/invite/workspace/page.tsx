@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { WorkspaceInvitePreview } from '@/lib/api';
 import { LogIn, Loader2 } from 'lucide-react';
@@ -54,7 +54,7 @@ function InviteWorkspaceInner() {
       await refreshWorkspaces();
       const ws = await api.workspaces.get(workspace_id);
       switchWorkspace(ws);
-      router.replace('/');
+      router.replace(getWorkspaceUrl(ws, user));
     } catch (e) {
       setAcceptError(e instanceof Error ? e.message : 'Could not accept invite.');
     } finally {
@@ -66,7 +66,7 @@ function InviteWorkspaceInner() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-4" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
         <p className="text-[14px] text-center" style={{ color: 'var(--text-secondary)' }}>Invalid invite link.</p>
-        <Link href="/" className="mt-4 text-[14px] font-medium text-[var(--primary)] hover:underline">Home</Link>
+        <Link href="/workspaces" className="mt-4 text-[14px] font-medium text-[var(--primary)] hover:underline">Go to workspaces</Link>
       </div>
     );
   }

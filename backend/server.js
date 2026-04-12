@@ -6,6 +6,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const nodemailer = require('nodemailer');
 const db = require('./database');
+const { generateSlug, findUniqueUserSlug, findUniqueWorkspaceSlug } = require('./database');
 const { v4: uuidv4 } = require('uuid');
 const {
   runAiChat,
@@ -446,10 +447,11 @@ app.post('/api/workspaces', requireAuth, writeLimiter, async (req, res) => {
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
     if (String(name).trim().length > 100) return res.status(400).json({ error: 'Name too long (max 100 chars)' });
     const id = uuidv4();
+    const slug = await findUniqueWorkspaceSlug(generateSlug(String(name).trim()), req.user.id, id);
     await db.transaction(async (client) => {
       await client.execute(
-        'INSERT INTO workspaces (id, name, description, color, icon, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
-        [id, String(name).trim(), description || '', color || '#007aff', icon || '', req.user.id]
+        'INSERT INTO workspaces (id, name, slug, description, color, icon, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [id, String(name).trim(), slug, description || '', color || '#007aff', icon || '', req.user.id]
       );
       await client.execute(
         "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
@@ -492,6 +494,26 @@ app.post('/api/workspaces/invites/accept', writeLimiter, async (req, res) => {
   }
 });
 
+app.get('/api/workspaces/by-slug/:username/:wsSlug', requireAuth, async (req, res) => {
+  try {
+    const { username, wsSlug } = req.params;
+    const ws = await db.queryOne(
+      `SELECT w.*, wm.role,
+              (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) as member_count
+       FROM workspaces w
+       INNER JOIN users u ON u.id = w.created_by AND u.slug = $1
+       INNER JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = $3
+       WHERE w.slug = $2`,
+      [username, wsSlug, req.user.id]
+    );
+    if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+    res.json(ws);
+  } catch (err) {
+    console.error('GET /api/workspaces/by-slug error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 app.get('/api/workspaces/:id', requireAuth, async (req, res) => {
   try {
     await assertWorkspaceAccess(req.user.id, req.params.id);
@@ -520,6 +542,10 @@ app.put('/api/workspaces/:id', requireAuth, async (req, res) => {
       if (!String(name).trim()) return res.status(400).json({ error: 'Name cannot be empty' });
       fieldUpdates.push('name');
       updates.push(`name = $${paramIdx++}`); params.push(String(name).trim());
+      // Regenerate slug on rename
+      const newSlug = await findUniqueWorkspaceSlug(generateSlug(String(name).trim()), req.user.id, req.params.id);
+      fieldUpdates.push('slug');
+      updates.push(`slug = $${paramIdx++}`); params.push(newSlug);
     }
     if (description !== undefined) { fieldUpdates.push('description'); updates.push(`description = $${paramIdx++}`); params.push(description); }
     if (color !== undefined) { fieldUpdates.push('color'); updates.push(`color = $${paramIdx++}`); params.push(color); }

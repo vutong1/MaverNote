@@ -73,6 +73,8 @@ export const api = {
     create: (data: { name: string; description?: string; color?: string; icon?: string }) =>
       fetchJSON<import('@/types').Workspace>('/workspaces', { method: 'POST', body: JSON.stringify(data) }),
     get: (id: string) => fetchJSON<import('@/types').Workspace>(`/workspaces/${id}`),
+    getBySlug: (username: string, wsSlug: string) =>
+      fetchJSON<import('@/types').Workspace>(`/workspaces/by-slug/${encodeURIComponent(username)}/${encodeURIComponent(wsSlug)}`),
     update: (id: string, data: Partial<import('@/types').Workspace>) =>
       fetchJSON<import('@/types').Workspace>(`/workspaces/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) => fetchJSON<{ success: boolean }>(`/workspaces/${id}`, { method: 'DELETE' }),

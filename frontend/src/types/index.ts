@@ -153,6 +153,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  slug: string;
   role: 'admin' | 'user';
   approved: number;
   storage_used_bytes: number;
@@ -194,6 +195,7 @@ export interface AdminStats {
 export interface Workspace {
   id: string;
   name: string;
+  slug: string;
   description: string;
   color: string;
   icon: string;
