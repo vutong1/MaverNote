@@ -16,7 +16,8 @@ const { authRouter, requireAuth, requireAdmin } = require('./auth');
 
 function restrictApiTokenToAdminRoutes(req, res, next) {
   if (req.user?.id !== '__api_token__') return next();
-  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN !== 'true') return next();
+  // Secure default: static token may only call admin/system routes unless explicitly disabled
+  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN === 'false') return next();
   const p = req.path || '';
   if (p.startsWith('/admin/') || p.startsWith('/system/')) return next();
   return res.status(403).json({
@@ -29,12 +30,10 @@ const rateLimitStore = require('./rate-limit-store');
 const { logPoolConfigOnce } = require('./storage-pool');
 const workspaceInvites = require('./workspace-invites');
 
-// Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
-if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
+// Warn prominently if JWT_SECRET is missing in non-production (auth.js refuses default secret in production)
+if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
   console.warn(
-    '[SECURITY WARNING] Neither JWT_SECRET nor AUTH_TOKEN env var is set.\n' +
-    '  Tokens are signed with the default fallback secret — anyone who reads the source can forge tokens.\n' +
-    '  Set JWT_SECRET to a random 32+ character string in your .env / docker-compose.'
+    '[SECURITY WARNING] JWT_SECRET is not set. Development mode uses a default signing secret — set JWT_SECRET for realistic testing.'
   );
 }
 
@@ -115,7 +114,7 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
   skip: (req) => req.path === '/health', // health check always allowed (req.path under /api is /health)
-  ...(rlGeneral ? { store: rlGeneral, passOnStoreError: true } : {}),
+  ...(rlGeneral ? { store: rlGeneral, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR !== 'false' } : {}),
 });
 /** Per authenticated user (after requireAuth) — mitigates shared-NAT abuse of the IP bucket */
 const userApiLimiter = rateLimit({
@@ -126,7 +125,7 @@ const userApiLimiter = rateLimit({
   message: { error: 'Too many requests for this account, please slow down.' },
   keyGenerator: (req) => `u:${req.user.id}`,
   skip: (req) => req.path === '/health' || !req.user || req.user.id === '__api_token__',
-  ...(rlUser ? { store: rlUser, passOnStoreError: true } : {}),
+  ...(rlUser ? { store: rlUser, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR !== 'false' } : {}),
 });
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -135,7 +134,8 @@ const writeLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many write requests, please slow down.' },
   keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `w:${req.user.id}` : `ip:${req.ip}`),
-  ...(rlWrite ? { store: rlWrite, passOnStoreError: true } : {}),
+  // When Redis is store, fail closed on store errors (set RATE_LIMIT_PASS_ON_STORE_ERROR=true to allow traffic if Redis is down)
+  ...(rlWrite ? { store: rlWrite, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR === 'true' } : {}),
 });
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -144,7 +144,7 @@ const aiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many AI requests, please slow down.' },
   keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `ai:${req.user.id}` : `ip:${req.ip}`),
-  ...(rlAi ? { store: rlAi, passOnStoreError: true } : {}),
+  ...(rlAi ? { store: rlAi, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR === 'true' } : {}),
 });
 app.use('/api', generalLimiter);
 
@@ -197,8 +197,8 @@ app.use('/api', (req, res, next) => {
 });
 if (AUTH_TOKEN) {
   console.log('[boot] Bearer token authentication enabled (JWT + API token)');
-  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN === 'true') {
-    console.log('[boot] AUTH_TOKEN_RESTRICT_TO_ADMIN=true — static token may only call /api/admin/* and /api/system/*');
+  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN !== 'false') {
+    console.log('[boot] Static API token restricted to /api/admin/* and /api/system/* (set AUTH_TOKEN_RESTRICT_TO_ADMIN=false to allow all routes)');
   }
 } else {
   console.log('[boot] JWT authentication enabled');
@@ -259,13 +259,56 @@ async function freeStorage(userId, bytes) {
   );
 }
 
+/** Quota check with row lock — use inside a transaction before insert + addStorageClient */
+async function checkStorageQuotaClient(client, userId, estimatedBytes) {
+  if (userId === '__api_token__') return { allowed: true };
+  const row = await client.queryOne(
+    'SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = $1 FOR UPDATE',
+    [userId]
+  );
+  if (!row) return { allowed: true };
+  const used = Number(row.storage_used_bytes) || 0;
+  const limit = Number(row.storage_limit_bytes) || 0;
+  if (limit < 0) return { allowed: true };
+  if (limit === 0) {
+    if (estimatedBytes > 0) return { allowed: false, current: used, limit: 0 };
+    return { allowed: true };
+  }
+  if (used + estimatedBytes > limit) {
+    return { allowed: false, current: used, limit };
+  }
+  return { allowed: true };
+}
+
+async function addStorageClient(client, userId, bytes) {
+  if (userId === '__api_token__' || !(bytes > 0)) return;
+  await client.execute(
+    'UPDATE users SET storage_used_bytes = storage_used_bytes + $1 WHERE id = $2',
+    [bytes, userId]
+  );
+}
+
+async function freeStorageClient(client, userId, bytes) {
+  if (userId === '__api_token__' || !(bytes > 0)) return;
+  await client.execute(
+    'UPDATE users SET storage_used_bytes = GREATEST(0, storage_used_bytes - $1) WHERE id = $2',
+    [bytes, userId]
+  );
+}
+
 // ── Workspace access helpers ──────────────────────────────────────────────
 
 async function assertWorkspaceAccess(userId, workspaceId) {
   if (!workspaceId || typeof workspaceId !== 'string') {
     throw Object.assign(new Error('workspace_id is required'), { httpStatus: 400 });
   }
-  if (userId === '__api_token__') return 'owner';
+  if (userId === '__api_token__') {
+    // API token is restricted to admin/system routes by default (restrictApiTokenToAdminRoutes).
+    // Still verify the workspace exists so callers get a 404 rather than silently operating on a ghost ID.
+    const ws = await db.queryOne('SELECT id FROM workspaces WHERE id = $1', [workspaceId]);
+    if (!ws) throw Object.assign(new Error('Workspace not found'), { httpStatus: 404 });
+    return 'owner';
+  }
   const member = await db.queryOne(
     'SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
     [workspaceId, userId]
@@ -1189,12 +1232,6 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     const overdueVal = overdue === 'Overdue' ? 'Overdue' : 'Normal';
 
     const estimatedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
-    const quota = await checkStorageQuota(req.user.id, estimatedBytes);
-    if (!quota.allowed) {
-      return res.status(413).json({
-        error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
-      });
-    }
 
     // Use transaction with retry logic to handle race conditions on task_number
     // Unique index idx_tasks_workspace_number will catch collisions, then we retry
@@ -1205,6 +1242,10 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     while (!taskInserted && retries < maxRetries) {
       try {
         await db.transaction(async (client) => {
+          const quota = await checkStorageQuotaClient(client, req.user.id, estimatedBytes);
+          if (!quota.allowed) {
+            throw Object.assign(new Error('Storage quota exceeded'), { httpStatus: 413, quota });
+          }
           // Use SELECT FOR UPDATE to lock the max row and prevent concurrent reads
           const maxNum = await client.queryOne(
             'SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1 FOR UPDATE',
@@ -1218,9 +1259,9 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
             INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
           `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
+          await addStorageClient(client, req.user.id, estimatedBytes);
         });
         taskInserted = true;
-        await addStorage(req.user.id, estimatedBytes);
       } catch (err) {
         // If unique constraint violation on task_number, retry
         if (err.code === '23505' && err.constraint === 'idx_tasks_workspace_number' && retries < maxRetries - 1) {
@@ -1243,6 +1284,11 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     // If we still get here with 23505, all retries failed
     if (err.code === '23505' && err.constraint === 'idx_tasks_workspace_number') {
       return res.status(409).json({ error: 'Task number conflict after retries, please try again' });
+    }
+    if (err.httpStatus === 413 && err.quota) {
+      return res.status(413).json({
+        error: `Storage quota exceeded (${formatBytes(err.quota.current)} used of ${formatBytes(err.quota.limit)}). Delete some content or ask an admin to increase your limit.`,
+      });
     }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/tasks error:', err);
@@ -1676,22 +1722,25 @@ app.post('/api/docs', requireAuth, writeLimiter, async (req, res) => {
     }
     const id = uuidv4();
     const estimatedDocBytes = Buffer.byteLength((title || 'Untitled') + (content || ''), 'utf8') + 200;
-    const docQuota = await checkStorageQuota(req.user.id, estimatedDocBytes);
-    if (!docQuota.allowed) {
-      return res.status(413).json({
-        error: `Storage quota exceeded (${formatBytes(docQuota.current)} used of ${formatBytes(docQuota.limit)}). Delete some content or ask an admin to increase your limit.`,
-      });
-    }
     await db.transaction(async (client) => {
+      const docQuota = await checkStorageQuotaClient(client, req.user.id, estimatedDocBytes);
+      if (!docQuota.allowed) {
+        throw Object.assign(new Error('Storage quota exceeded'), { httpStatus: 413, quota: docQuota });
+      }
       const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NOT DISTINCT FROM $1 AND workspace_id = $2', [parent_id || null, workspace_id || '']);
       await client.execute('INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [id, title || 'Untitled', content || '', parent_id || null, category_id || null, maxOrder.next, workspace_id || '']);
+      await addStorageClient(client, req.user.id, estimatedDocBytes);
     });
-    await addStorage(req.user.id, estimatedDocBytes);
     const newDoc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [id]);
     broadcastEntityChange(workspace_id, 'doc', 'create', id, newDoc);
     res.json(newDoc);
   } catch (err) {
+    if (err.httpStatus === 413 && err.quota) {
+      return res.status(413).json({
+        error: `Storage quota exceeded (${formatBytes(err.quota.current)} used of ${formatBytes(err.quota.limit)}). Delete some content or ask an admin to increase your limit.`,
+      });
+    }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/docs error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -1756,25 +1805,30 @@ app.put('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
       const oldBytes = Buffer.byteLength(existing.content || '', 'utf8');
       const newBytes = Buffer.byteLength(req.body.content || '', 'utf8');
       contentDeltaBytes = newBytes - oldBytes;
-      if (contentDeltaBytes > 0) {
-        const quota = await checkStorageQuota(req.user.id, contentDeltaBytes);
-        if (!quota.allowed) {
-          return res.status(413).json({
-            error: `Storage quota exceeded (${formatBytes(quota.current)} used of ${formatBytes(quota.limit)}). Delete some content or ask an admin to increase your limit.`,
-          });
-        }
-      }
     }
 
     updates.push('updated_at = NOW()');
     params.push(req.params.id);
-    await db.execute(`UPDATE docs SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
-    if (contentDeltaBytes > 0) await addStorage(req.user.id, contentDeltaBytes);
-    else if (contentDeltaBytes < 0) await freeStorage(req.user.id, -contentDeltaBytes);
+    await db.transaction(async (client) => {
+      if (contentDeltaBytes > 0) {
+        const quota = await checkStorageQuotaClient(client, req.user.id, contentDeltaBytes);
+        if (!quota.allowed) {
+          throw Object.assign(new Error('Storage quota exceeded'), { httpStatus: 413, quota });
+        }
+      }
+      await client.execute(`UPDATE docs SET ${updates.join(', ')} WHERE id = $${paramIdx}`, params);
+      if (contentDeltaBytes > 0) await addStorageClient(client, req.user.id, contentDeltaBytes);
+      else if (contentDeltaBytes < 0) await freeStorageClient(client, req.user.id, -contentDeltaBytes);
+    });
     const updatedDoc = await db.queryOne('SELECT * FROM docs WHERE id = $1', [req.params.id]);
     broadcastEntityChange(existing.workspace_id, 'doc', 'update', req.params.id, updatedDoc);
     res.json(updatedDoc);
   } catch (err) {
+    if (err.httpStatus === 413 && err.quota) {
+      return res.status(413).json({
+        error: `Storage quota exceeded (${formatBytes(err.quota.current)} used of ${formatBytes(err.quota.limit)}). Delete some content or ask an admin to increase your limit.`,
+      });
+    }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('PUT /api/docs/:id error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -2583,7 +2637,7 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
     safeWrite(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
   } catch (err) {
     console.error('AI chat stream error:', err);
-    safeWrite(`data: ${JSON.stringify({ error: err.message || 'AI chat failed' })}\n\n`);
+    safeWrite(`data: ${JSON.stringify({ error: 'AI chat failed' })}\n\n`);
   }
   safeWrite('data: [DONE]\n\n');
   if (!clientDisconnected) res.end();
@@ -3612,6 +3666,7 @@ app.get('/api/workspaces/:id/settings/:key', requireAuth, async (req, res) => {
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// PUT allowlist — must cover every key the frontend writes. Currently only `kanban_columns` is used (KanbanView, ProjectTaskTable, TaskDetailModal). Add keys here before new UI features.
 const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
   'kanban_columns', 'default_view', 'notification_prefs', 'theme', 'logo_url',
   'category_sort', 'task_defaults', 'sprint_defaults', 'time_tracking_enabled',

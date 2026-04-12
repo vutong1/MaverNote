@@ -24,6 +24,7 @@ import DeadlineView from '@/components/DeadlineView';
 import GanttView from '@/components/GanttView';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useAuth } from '@/lib/auth-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortConfig, ViewMode, AssignableUser } from '@/types';
 import {
@@ -83,8 +84,10 @@ export default function Home() {
 }
 
 function HomeInner() {
+  const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
+  const userId = user?.id ?? '';
   const [tasks, setTasks] = useState<Task[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -851,6 +854,7 @@ function HomeInner() {
                 onAddSubtask={handleAddSubtask}
                 onReorderTasks={handleReorderTasks}
                 workspaceId={workspaceId}
+                userId={userId}
               />
             )}
 
@@ -873,6 +877,7 @@ function HomeInner() {
                 onAddSubtask={handleAddSubtask}
                 onReorderTasks={handleReorderTasks}
                 workspaceId={workspaceId}
+                userId={userId}
               />
             )}
 
@@ -902,6 +907,7 @@ function HomeInner() {
                       onAddSubtask={handleAddSubtask}
                       onReorderTasks={handleReorderTasks}
                       workspaceId={workspaceId}
+                      userId={userId}
                     />
                   </div>
                 ))}
@@ -917,7 +923,7 @@ function HomeInner() {
             )}
 
             {viewMode === 'kanban' && (
-              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} onReorderTasks={handleReorderTasks} workspaceId={workspaceId} />
+              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} onReorderTasks={handleReorderTasks} workspaceId={workspaceId} userId={userId} />
             )}
 
             {viewMode === 'matrix' && (

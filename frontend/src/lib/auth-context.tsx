@@ -37,6 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const cancelRefreshTimer = useRef<() => void>(() => {});
   const refreshPromiseRef = useRef<Promise<void> | null>(null);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
 
   const silentRefresh = useCallback(async () => {
     // Prevent concurrent refresh calls
@@ -78,14 +80,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
         }
       } catch (err) {
-        // Only clear user state on confirmed auth failures — not on network/timeout
-        // errors, which would log the user out when the backend is temporarily down.
         const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
-        if (httpStatus !== 401 && httpStatus !== 403 && httpStatus !== undefined) {
-          // Non-auth error (e.g. 500, network): keep state, let retry handle it
+        if (httpStatus === 401 || httpStatus === 403) {
+          setUser(null);
           return;
         }
-        setUser(null);
+        // Network errors, 500, 502, 503, etc: keep user state, don't log out.
+        // The backend may be temporarily down — don't punish the user.
+        if (userRef.current) return;
       } finally {
         setLoading(false);
         refreshPromiseRef.current = null;
