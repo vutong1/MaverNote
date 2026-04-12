@@ -4,13 +4,17 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import {
-  Wallet, Plus, X, Pencil, Trash2, ChevronLeft,
+  Wallet, Plus, X, Pencil, Trash2, ChevronLeft, ChevronRight,
   TrendingUp, TrendingDown,
   Zap, Banknote, ArrowUpRight, ArrowDownLeft,
   CreditCard, Building2, Home, Car, Coins, Diamond,
   Users, FileText, DollarSign, BarChart2, Target,
   PiggyBank, AlertTriangle, CheckCircle2, Calendar,
+  LayoutGrid, BookOpen, PartyPopper, Rocket, Heart, LineChart,
+  Handshake, BarChart3, Wheat, GraduationCap, Plane, Palmtree, Flag,
+  Sparkles, Gem, Sprout, Shield, Globe,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -80,12 +84,12 @@ type Tab = 'jars' | 'transactions' | 'debts' | 'assets' | 'goals' | 'overview';
 // ── Default jars (7 chiếc lọ) ─────────────────────────────────────────────────
 
 const DEFAULT_JARS: Jar[] = [
-  { id: 'necessities', name: 'Necessities', emoji: '🏠', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', balance: 0, isDefault: true },
-  { id: 'long_term', name: 'Long-term Savings', emoji: '💰', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', balance: 0, isDefault: true },
-  { id: 'education', name: 'Education', emoji: '📚', percentage: 10, color: '#5856d6', description: 'Learning, courses, books, personal development', balance: 0, isDefault: true },
-  { id: 'play', name: 'Play', emoji: '🎉', percentage: 10, color: '#ff9500', description: 'Entertainment, hobbies, fun experiences', balance: 0, isDefault: true },
-  { id: 'financial_freedom', name: 'Financial Freedom', emoji: '🚀', percentage: 10, color: '#ff2d55', description: 'Investments that generate passive income', balance: 0, isDefault: true },
-  { id: 'give', name: 'Give', emoji: '❤️', percentage: 5, color: '#af52de', description: 'Charity, gifts, helping others', balance: 0, isDefault: true },
+  { id: 'necessities', name: 'Necessities', emoji: 'icon:Home', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', balance: 0, isDefault: true },
+  { id: 'long_term', name: 'Long-term Savings', emoji: 'icon:PiggyBank', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', balance: 0, isDefault: true },
+  { id: 'education', name: 'Education', emoji: 'icon:BookOpen', percentage: 10, color: '#5856d6', description: 'Learning, courses, books, personal development', balance: 0, isDefault: true },
+  { id: 'play', name: 'Play', emoji: 'icon:PartyPopper', percentage: 10, color: '#ff9500', description: 'Entertainment, hobbies, fun experiences', balance: 0, isDefault: true },
+  { id: 'financial_freedom', name: 'Financial Freedom', emoji: 'icon:Rocket', percentage: 10, color: '#ff2d55', description: 'Investments that generate passive income', balance: 0, isDefault: true },
+  { id: 'give', name: 'Give', emoji: 'icon:Heart', percentage: 5, color: '#af52de', description: 'Charity, gifts, helping others', balance: 0, isDefault: true },
 ];
 
 const JAR_COLORS = ['#007aff', '#34c759', '#ff9500', '#ff2d55', '#af52de', '#5856d6', '#00c7be', '#5ac8fa', '#ff6b35'];
@@ -106,6 +110,63 @@ const ASSET_TYPES: Record<Asset['type'], { label: string; icon: React.ReactNode;
   crypto: { label: 'Cryptocurrency', icon: <Coins size={14} />, color: '#ff6b35' },
   other: { label: 'Other', icon: <Diamond size={14} />, color: '#af52de' },
 };
+
+/** Stored in `emoji` field: `icon:IconName` or legacy single-character emoji */
+const FINANCE_ICONS = {
+  LayoutGrid, PiggyBank, Rocket, PartyPopper, BookOpen, Heart, Home, Gem, Sparkles, Target, LineChart,
+  CreditCard, Shield, Sprout, Banknote, Building2, Car, Users, FileText, Handshake, BarChart3, Wheat,
+  GraduationCap, Plane, Palmtree, Flag, Globe, Diamond, Zap, TrendingUp, Coins,
+} as const satisfies Record<string, LucideIcon>;
+
+type FinanceIconKey = keyof typeof FINANCE_ICONS;
+
+const LEGACY_EMOJI_TO_KEY: Record<string, FinanceIconKey> = {
+  '🏺': 'LayoutGrid', '🏠': 'Home', '💰': 'PiggyBank', '📚': 'BookOpen', '🎉': 'PartyPopper', '🚀': 'Rocket',
+  '❤️': 'Heart', '💎': 'Gem', '✨': 'Sparkles', '🌟': 'Sparkles', '🎯': 'Target', '📈': 'LineChart', '💳': 'CreditCard',
+  '🛡️': 'Shield', '🌱': 'Sprout', '🏦': 'Building2', '🚗': 'Car', '👥': 'Users', '📄': 'FileText', '📋': 'FileText',
+  '🤝': 'Handshake', '📊': 'BarChart3', '🌾': 'Wheat', '🎓': 'GraduationCap', '✈️': 'Plane', '🏝️': 'Palmtree',
+  '🏖️': 'Palmtree', '🏁': 'Flag', '🌍': 'Globe', '🌏': 'Globe', '💵': 'Banknote', '💸': 'Banknote', '🪙': 'Coins',
+  '💍': 'Gem', '🎪': 'PartyPopper',
+};
+
+function FinanceGlyph({ value, color = 'currentColor', size = 20 }: { value: string; color?: string; size?: number }) {
+  const props = { size, color, strokeWidth: 2 as const };
+  if (!value) return <LayoutGrid {...props} />;
+  if (value.startsWith('icon:')) {
+    const key = value.slice(5) as FinanceIconKey;
+    const Icon = FINANCE_ICONS[key];
+    if (Icon) return <Icon {...props} />;
+  }
+  const mapped = LEGACY_EMOJI_TO_KEY[value];
+  if (mapped) {
+    const Icon = FINANCE_ICONS[mapped];
+    if (Icon) return <Icon {...props} />;
+  }
+  return <span style={{ fontSize: size * 0.85, lineHeight: 1 }} aria-hidden>{value}</span>;
+}
+
+function storedIconKey(value: string): FinanceIconKey | null {
+  if (!value) return null;
+  if (value.startsWith('icon:')) {
+    const k = value.slice(5) as FinanceIconKey;
+    return k in FINANCE_ICONS ? k : null;
+  }
+  return LEGACY_EMOJI_TO_KEY[value] ?? null;
+}
+
+const JAR_ICON_PICK: FinanceIconKey[] = [
+  'LayoutGrid', 'PiggyBank', 'Rocket', 'PartyPopper', 'BookOpen', 'Heart', 'Home', 'Gem', 'Sparkles', 'Target',
+  'LineChart', 'CreditCard', 'Shield', 'Sprout',
+];
+const DEBT_ICON_PICK: FinanceIconKey[] = [
+  'CreditCard', 'Building2', 'Home', 'Car', 'Users', 'FileText', 'Handshake', 'BarChart3', 'Target', 'Zap',
+];
+const ASSET_ICON_PICK: FinanceIconKey[] = [
+  'Banknote', 'TrendingUp', 'Home', 'Car', 'Coins', 'Diamond', 'Globe', 'Shield', 'Sparkles', 'Sprout',
+];
+const GOAL_ICON_PICK: FinanceIconKey[] = [
+  'Target', 'Home', 'Plane', 'GraduationCap', 'Heart', 'Flag', 'Rocket', 'Gem', 'Palmtree', 'Sparkles',
+];
 
 // ── API helpers ───────────────────────────────────────────────────────────────
 
@@ -219,7 +280,9 @@ function JarCard({ jar, monthlyIncome, onEdit, onDelete, onAddFunds }: {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <div style={{ width: 42, height: 42, borderRadius: 13, background: `${jar.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>{jar.emoji}</div>
+          <div style={{ width: 42, height: 42, borderRadius: 13, background: `${jar.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <FinanceGlyph value={jar.emoji} color={jar.color} size={22} />
+          </div>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', marginBottom: 2 }}>{jar.name}</div>
             <div style={{ fontSize: 12, color: jar.color, fontWeight: 600 }}>{jar.percentage}% · {fmt(allocated)}/mo</div>
@@ -258,7 +321,9 @@ function DebtCard({ debt, onEdit, onDelete, onPayment }: { debt: Debt; onEdit: (
   return (
     <div style={{ background: 'var(--card-bg)', border: `1px solid ${debt.status === 'paid_off' ? '#34c75940' : 'var(--border-color)'}`, borderRadius: 16, padding: 16, opacity: debt.status === 'paid_off' ? 0.7 : 1 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
-        <div style={{ width: 40, height: 40, borderRadius: 12, background: debt.status === 'paid_off' ? '#34c75920' : '#ff3b3020', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>{debt.emoji}</div>
+        <div style={{ width: 40, height: 40, borderRadius: 12, background: debt.status === 'paid_off' ? '#34c75920' : '#ff3b3020', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <FinanceGlyph value={debt.emoji} color={debt.status === 'paid_off' ? '#34c759' : '#ff3b30'} size={20} />
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 2 }}>
             <span style={{ fontWeight: 700, fontSize: 14 }}>{debt.name}</span>
@@ -315,7 +380,9 @@ function AssetCard({ asset, onEdit, onDelete }: { asset: Asset; onEdit: () => vo
   return (
     <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 16 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-        <div style={{ width: 42, height: 42, borderRadius: 13, background: `${type.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>{asset.emoji}</div>
+        <div style={{ width: 42, height: 42, borderRadius: 13, background: `${type.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <FinanceGlyph value={asset.emoji} color={type.color} size={22} />
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{asset.name}</div>
           <div style={{ fontSize: 12, color: type.color }}>{type.icon} {type.label}</div>
@@ -349,7 +416,9 @@ function GoalCard({ goal, onEdit, onDelete, onAddFunds }: { goal: FinancialGoal;
   return (
     <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 18 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginBottom: 14 }}>
-        <div style={{ width: 44, height: 44, borderRadius: 14, background: `${goal.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0 }}>{goal.emoji}</div>
+        <div style={{ width: 44, height: 44, borderRadius: 14, background: `${goal.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <FinanceGlyph value={goal.emoji} color={goal.color} size={24} />
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{goal.name}</div>
           {goal.description && <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{goal.description}</div>}
@@ -543,7 +612,9 @@ export default function FinancePage() {
                   {jars.map(j => (
                     <div key={j.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                       <div style={{ width: 10, height: 10, borderRadius: 3, background: j.color, flexShrink: 0 }} />
-                      <span style={{ fontSize: 12, flex: 1, color: 'var(--text-primary)' }}>{j.emoji} {j.name}</span>
+                      <span style={{ fontSize: 12, flex: 1, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <FinanceGlyph value={j.emoji} color={j.color} size={14} /> {j.name}
+                      </span>
                       <span style={{ fontSize: 12, fontWeight: 700, color: j.color }}>{j.percentage}%</span>
                     </div>
                   ))}
@@ -577,7 +648,9 @@ export default function FinancePage() {
               {goals.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-secondary)', fontSize: 13 }}>
                   No goals set yet.<br />
-                  <button onClick={() => { setActiveTab('goals'); setModal('add_goal'); }} style={{ marginTop: 8, fontSize: 13, color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Set your first goal →</button>
+                  <button type="button" onClick={() => { setActiveTab('goals'); setModal('add_goal'); }} style={{ marginTop: 8, fontSize: 13, color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Set your first goal <ChevronRight size={14} />
+                  </button>
                 </div>
               ) : (
                 goals.slice(0, 4).map(g => {
@@ -585,7 +658,9 @@ export default function FinancePage() {
                   return (
                     <div key={g.id} style={{ marginBottom: 12 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, alignItems: 'center' }}>
-                        <span style={{ fontSize: 13, fontWeight: 600 }}>{g.emoji} {g.name}</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <FinanceGlyph value={g.emoji} color={g.color} size={16} /> {g.name}
+                        </span>
                         <span style={{ fontSize: 13, fontWeight: 700, color: g.color }}>{p.toFixed(0)}%</span>
                       </div>
                       <div style={{ height: 5, background: 'var(--border-color)', borderRadius: 999, overflow: 'hidden' }}>
@@ -612,7 +687,10 @@ export default function FinancePage() {
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{jar ? `${jar.emoji} ${jar.name}` : 'All Jars'} · {new Date(tx.date).toLocaleDateString()}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          {jar ? <><FinanceGlyph value={jar.emoji} color="var(--text-tertiary)" size={12} /><span>{jar.name}</span></> : 'All Jars'}
+                          <span>· {new Date(tx.date).toLocaleDateString()}</span>
+                        </div>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 700, color: tx.type === 'income' ? '#34c759' : '#ff3b30', flexShrink: 0 }}>
                         {tx.type === 'income' ? '+' : '-'}{fmt(tx.amount)}
@@ -713,7 +791,10 @@ export default function FinancePage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 600 }}>{tx.description}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {jar ? `${jar.emoji} ${jar.name}` : 'All Jars'} · {tx.category} · {new Date(tx.date).toLocaleDateString('en-GB')}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                            {jar ? <><FinanceGlyph value={jar.emoji} color="var(--text-secondary)" size={12} /><span>{jar.name}</span></> : 'All Jars'}
+                            <span>· {tx.category} · {new Date(tx.date).toLocaleDateString('en-GB')}</span>
+                          </span>
                         </div>
                       </div>
                       <div style={{ fontSize: 16, fontWeight: 800, color: tx.type === 'income' ? '#34c759' : '#ff3b30', flexShrink: 0 }}>
@@ -975,18 +1056,26 @@ export default function FinancePage() {
 
 function JarModal({ initial, onSave, onClose }: { initial?: Jar; onSave: (j: Jar) => void; onClose: () => void }) {
   const [form, setForm] = useState<Partial<Jar>>({
-    name: '', emoji: '🏺', percentage: 10, color: '#007aff', description: '', balance: 0, isDefault: false,
+    name: '', emoji: 'icon:LayoutGrid', percentage: 10, color: '#007aff', description: '', balance: 0, isDefault: false,
     ...initial,
   });
   const set = (k: keyof Jar, v: unknown) => setForm(f => ({ ...f, [k]: v }));
-
-  const EMOJIS = ['🏺', '💰', '🚀', '🎉', '📚', '❤️', '🏠', '💎', '🌟', '🎯', '📈', '💳', '🛡️', '🌱'];
+  const jarSel = storedIconKey(form.emoji || '');
 
   return (
     <Modal title={initial ? 'Edit Jar' : 'Add Custom Jar'} onClose={onClose}>
-      <FF label="Emoji">
+      <FF label="Icon">
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {EMOJIS.map(e => <button key={e} onClick={() => set('emoji', e)} style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${form.emoji === e ? 'var(--primary)' : 'var(--border-color)'}`, background: form.emoji === e ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', fontSize: 18 }}>{e}</button>)}
+          {JAR_ICON_PICK.map(key => {
+            const token = `icon:${key}`;
+            const sel = jarSel === key;
+            return (
+              <button key={key} type="button" onClick={() => set('emoji', token)}
+                style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${sel ? 'var(--primary)' : 'var(--border-color)'}`, background: sel ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FinanceGlyph value={token} size={18} color={sel ? 'var(--primary)' : 'var(--text-secondary)'} />
+              </button>
+            );
+          })}
         </div>
       </FF>
       <FF label="Jar Name *"><input style={inputStyle} value={form.name || ''} onChange={e => set('name', e.target.value)} placeholder="e.g. Emergency Fund" /></FF>
@@ -1003,7 +1092,7 @@ function JarModal({ initial, onSave, onClose }: { initial?: Jar; onSave: (j: Jar
       </div>
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 8 }}>
         <button onClick={onClose} style={{ padding: '9px 20px', borderRadius: 10, border: '1.5px solid var(--border-color)', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
-        <button onClick={() => { if (!form.name?.trim()) return; onSave({ id: initial?.id || uid(), name: form.name!, emoji: form.emoji || '🏺', percentage: form.percentage ?? 10, color: form.color || '#007aff', description: form.description || '', balance: form.balance ?? 0, isDefault: form.isDefault ?? false }); }}
+        <button onClick={() => { if (!form.name?.trim()) return; onSave({ id: initial?.id || uid(), name: form.name!, emoji: form.emoji || 'icon:LayoutGrid', percentage: form.percentage ?? 10, color: form.color || '#007aff', description: form.description || '', balance: form.balance ?? 0, isDefault: form.isDefault ?? false }); }}
           style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: 'var(--primary)', cursor: 'pointer', color: '#fff', fontWeight: 600 }}>
           {initial ? 'Save Changes' : 'Add Jar'}
         </button>
@@ -1032,7 +1121,7 @@ function TransactionModal({ jars, onSave, onClose }: { jars: Jar[]; onSave: (tx:
       </FF>
       <FF label="Jar">
         <select style={inputStyle} value={form.jarId} onChange={e => set('jarId', e.target.value)}>
-          {jars.map(j => <option key={j.id} value={j.id}>{j.emoji} {j.name}</option>)}
+          {jars.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
         </select>
       </FF>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -1064,17 +1153,26 @@ function TransactionModal({ jars, onSave, onClose }: { jars: Jar[]; onSave: (tx:
 
 function DebtModal({ initial, onSave, onClose }: { initial?: Debt; onSave: (d: Debt) => void; onClose: () => void }) {
   const [form, setForm] = useState<Partial<Debt>>({
-    name: '', creditor: '', totalAmount: 0, remainingAmount: 0, interestRate: 0, minimumPayment: 0, dueDate: '', type: 'loan', emoji: '💳', status: 'active',
+    name: '', creditor: '', totalAmount: 0, remainingAmount: 0, interestRate: 0, minimumPayment: 0, dueDate: '', type: 'loan', emoji: 'icon:CreditCard', status: 'active',
     ...initial,
   });
   const set = (k: keyof Debt, v: unknown) => setForm(f => ({ ...f, [k]: v }));
-  const EMOJIS = ['💳', '🏦', '🏠', '🚗', '🤝', '📋', '💸'];
+  const debtSel = storedIconKey(form.emoji || '');
 
   return (
     <Modal title={initial ? 'Edit Debt' : 'Add Debt'} onClose={onClose} size="lg">
-      <FF label="Emoji">
-        <div style={{ display: 'flex', gap: 6 }}>
-          {EMOJIS.map(e => <button key={e} onClick={() => set('emoji', e)} style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${form.emoji === e ? 'var(--primary)' : 'var(--border-color)'}`, background: form.emoji === e ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', fontSize: 18 }}>{e}</button>)}
+      <FF label="Icon">
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {DEBT_ICON_PICK.map(key => {
+            const token = `icon:${key}`;
+            const sel = debtSel === key;
+            return (
+              <button key={key} type="button" onClick={() => set('emoji', token)}
+                style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${sel ? 'var(--primary)' : 'var(--border-color)'}`, background: sel ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FinanceGlyph value={token} size={18} color={sel ? 'var(--primary)' : 'var(--text-secondary)'} />
+              </button>
+            );
+          })}
         </div>
       </FF>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -1097,7 +1195,7 @@ function DebtModal({ initial, onSave, onClose }: { initial?: Debt; onSave: (d: D
         <button onClick={onClose} style={{ padding: '9px 20px', borderRadius: 10, border: '1.5px solid var(--border-color)', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
         <button onClick={() => {
           if (!form.name?.trim()) return;
-          onSave({ id: initial?.id || uid(), name: form.name!, creditor: form.creditor || '', totalAmount: form.totalAmount ?? 0, remainingAmount: form.remainingAmount ?? 0, interestRate: form.interestRate ?? 0, minimumPayment: form.minimumPayment ?? 0, dueDate: form.dueDate || '', type: form.type || 'loan', emoji: form.emoji || '💳', status: form.status || 'active', createdAt: initial?.createdAt || new Date().toISOString() });
+          onSave({ id: initial?.id || uid(), name: form.name!, creditor: form.creditor || '', totalAmount: form.totalAmount ?? 0, remainingAmount: form.remainingAmount ?? 0, interestRate: form.interestRate ?? 0, minimumPayment: form.minimumPayment ?? 0, dueDate: form.dueDate || '', type: form.type || 'loan', emoji: form.emoji || 'icon:CreditCard', status: form.status || 'active', createdAt: initial?.createdAt || new Date().toISOString() });
         }} style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: '#ff3b30', cursor: 'pointer', color: '#fff', fontWeight: 600 }}>
           {initial ? 'Save Changes' : 'Add Debt'}
         </button>
@@ -1110,17 +1208,26 @@ function DebtModal({ initial, onSave, onClose }: { initial?: Debt; onSave: (d: D
 
 function AssetModal({ initial, onSave, onClose }: { initial?: Asset; onSave: (a: Asset) => void; onClose: () => void }) {
   const [form, setForm] = useState<Partial<Asset>>({
-    name: '', type: 'cash', currentValue: 0, purchaseValue: undefined, purchaseDate: '', emoji: '💵', description: '',
+    name: '', type: 'cash', currentValue: 0, purchaseValue: undefined, purchaseDate: '', emoji: 'icon:Banknote', description: '',
     ...initial,
   });
   const set = (k: keyof Asset, v: unknown) => setForm(f => ({ ...f, [k]: v }));
-  const EMOJIS = ['💵', '📈', '🏠', '🚗', '🪙', '💎', '🏦', '📊', '🌾'];
+  const assetSel = storedIconKey(form.emoji || '');
 
   return (
     <Modal title={initial ? 'Edit Asset' : 'Add Asset'} onClose={onClose} size="lg">
-      <FF label="Emoji">
-        <div style={{ display: 'flex', gap: 6 }}>
-          {EMOJIS.map(e => <button key={e} onClick={() => set('emoji', e)} style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${form.emoji === e ? 'var(--primary)' : 'var(--border-color)'}`, background: form.emoji === e ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', fontSize: 18 }}>{e}</button>)}
+      <FF label="Icon">
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {ASSET_ICON_PICK.map(key => {
+            const token = `icon:${key}`;
+            const sel = assetSel === key;
+            return (
+              <button key={key} type="button" onClick={() => set('emoji', token)}
+                style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${sel ? 'var(--primary)' : 'var(--border-color)'}`, background: sel ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FinanceGlyph value={token} size={18} color={sel ? 'var(--primary)' : 'var(--text-secondary)'} />
+              </button>
+            );
+          })}
         </div>
       </FF>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -1138,7 +1245,7 @@ function AssetModal({ initial, onSave, onClose }: { initial?: Asset; onSave: (a:
         <button onClick={onClose} style={{ padding: '9px 20px', borderRadius: 10, border: '1.5px solid var(--border-color)', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
         <button onClick={() => {
           if (!form.name?.trim()) return;
-          onSave({ id: initial?.id || uid(), name: form.name!, type: form.type || 'cash', currentValue: form.currentValue ?? 0, purchaseValue: form.purchaseValue, purchaseDate: form.purchaseDate, emoji: form.emoji || '💵', description: form.description, createdAt: initial?.createdAt || new Date().toISOString() });
+          onSave({ id: initial?.id || uid(), name: form.name!, type: form.type || 'cash', currentValue: form.currentValue ?? 0, purchaseValue: form.purchaseValue, purchaseDate: form.purchaseDate, emoji: form.emoji || 'icon:Banknote', description: form.description, createdAt: initial?.createdAt || new Date().toISOString() });
         }} style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: '#007aff', cursor: 'pointer', color: '#fff', fontWeight: 600 }}>
           {initial ? 'Save Changes' : 'Add Asset'}
         </button>
@@ -1151,18 +1258,27 @@ function AssetModal({ initial, onSave, onClose }: { initial?: Asset; onSave: (a:
 
 function FinancialGoalModal({ initial, onSave, onClose }: { initial?: FinancialGoal; onSave: (g: FinancialGoal) => void; onClose: () => void }) {
   const [form, setForm] = useState<Partial<FinancialGoal>>({
-    name: '', targetAmount: 0, currentAmount: 0, targetDate: '', emoji: '🎯', color: '#ff9500', description: '', status: 'active',
+    name: '', targetAmount: 0, currentAmount: 0, targetDate: '', emoji: 'icon:Target', color: '#ff9500', description: '', status: 'active',
     ...initial,
   });
   const set = (k: keyof FinancialGoal, v: unknown) => setForm(f => ({ ...f, [k]: v }));
-  const EMOJIS = ['🎯', '🏠', '🚗', '✈️', '💍', '🎓', '🛡️', '🌏', '🚀', '💰', '🏖️', '🎪'];
+  const goalSel = storedIconKey(form.emoji || '');
   const COLORS = ['#ff9500', '#007aff', '#34c759', '#ff2d55', '#af52de', '#00c7be', '#5856d6', '#ff6b35'];
 
   return (
     <Modal title={initial ? 'Edit Goal' : 'New Financial Goal'} onClose={onClose} size="lg">
-      <FF label="Emoji">
+      <FF label="Icon">
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {EMOJIS.map(e => <button key={e} onClick={() => set('emoji', e)} style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${form.emoji === e ? 'var(--primary)' : 'var(--border-color)'}`, background: form.emoji === e ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', fontSize: 18 }}>{e}</button>)}
+          {GOAL_ICON_PICK.map(key => {
+            const token = `icon:${key}`;
+            const sel = goalSel === key;
+            return (
+              <button key={key} type="button" onClick={() => set('emoji', token)}
+                style={{ width: 36, height: 36, borderRadius: 8, border: `1.5px solid ${sel ? 'var(--primary)' : 'var(--border-color)'}`, background: sel ? 'var(--primary-light)' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FinanceGlyph value={token} size={18} color={sel ? 'var(--primary)' : 'var(--text-secondary)'} />
+              </button>
+            );
+          })}
         </div>
       </FF>
       <FF label="Goal Name *"><input style={inputStyle} value={form.name || ''} onChange={e => set('name', e.target.value)} placeholder="e.g. Emergency Fund, Buy a House" /></FF>
@@ -1181,7 +1297,7 @@ function FinancialGoalModal({ initial, onSave, onClose }: { initial?: FinancialG
         <button onClick={onClose} style={{ padding: '9px 20px', borderRadius: 10, border: '1.5px solid var(--border-color)', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
         <button onClick={() => {
           if (!form.name?.trim()) return;
-          onSave({ id: initial?.id || uid(), name: form.name!, targetAmount: form.targetAmount ?? 0, currentAmount: form.currentAmount ?? 0, targetDate: form.targetDate, emoji: form.emoji || '🎯', color: form.color || '#ff9500', description: form.description, status: form.status || 'active', createdAt: initial?.createdAt || new Date().toISOString() });
+          onSave({ id: initial?.id || uid(), name: form.name!, targetAmount: form.targetAmount ?? 0, currentAmount: form.currentAmount ?? 0, targetDate: form.targetDate, emoji: form.emoji || 'icon:Target', color: form.color || '#ff9500', description: form.description, status: form.status || 'active', createdAt: initial?.createdAt || new Date().toISOString() });
         }} style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: form.color || '#ff9500', cursor: 'pointer', color: '#fff', fontWeight: 600 }}>
           {initial ? 'Save Changes' : 'Create Goal'}
         </button>

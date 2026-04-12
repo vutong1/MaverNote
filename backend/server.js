@@ -3886,12 +3886,12 @@ app.put('/api/finance/settings', requireAuth, writeLimiter, async (req, res) => 
 // ── Jars ──────────────────────────────────────────────────────────────────────
 
 const DEFAULT_JARS_DATA = [
-  { name: 'Necessities', emoji: '🏠', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', isDefault: true, sortOrder: 0 },
-  { name: 'Long-term Savings', emoji: '💰', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', isDefault: true, sortOrder: 1 },
-  { name: 'Education', emoji: '📚', percentage: 10, color: '#5856d6', description: 'Learning, courses, books, personal development', isDefault: true, sortOrder: 2 },
-  { name: 'Play', emoji: '🎉', percentage: 10, color: '#ff9500', description: 'Entertainment, hobbies, fun experiences', isDefault: true, sortOrder: 3 },
-  { name: 'Financial Freedom', emoji: '🚀', percentage: 10, color: '#ff2d55', description: 'Investments that generate passive income', isDefault: true, sortOrder: 4 },
-  { name: 'Give', emoji: '❤️', percentage: 5, color: '#af52de', description: 'Charity, gifts, helping others', isDefault: true, sortOrder: 5 },
+  { name: 'Necessities', emoji: 'icon:Home', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', isDefault: true, sortOrder: 0 },
+  { name: 'Long-term Savings', emoji: 'icon:PiggyBank', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', isDefault: true, sortOrder: 1 },
+  { name: 'Education', emoji: 'icon:BookOpen', percentage: 10, color: '#5856d6', description: 'Learning, courses, books, personal development', isDefault: true, sortOrder: 2 },
+  { name: 'Play', emoji: 'icon:PartyPopper', percentage: 10, color: '#ff9500', description: 'Entertainment, hobbies, fun experiences', isDefault: true, sortOrder: 3 },
+  { name: 'Financial Freedom', emoji: 'icon:Rocket', percentage: 10, color: '#ff2d55', description: 'Investments that generate passive income', isDefault: true, sortOrder: 4 },
+  { name: 'Give', emoji: 'icon:Heart', percentage: 5, color: '#af52de', description: 'Charity, gifts, helping others', isDefault: true, sortOrder: 5 },
 ];
 
 async function ensureDefaultJars(userId) {
@@ -3919,7 +3919,7 @@ app.get('/api/finance/jars', requireAuth, async (req, res) => {
 
 app.post('/api/finance/jars', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { name, emoji = '🏺', percentage = 10, color = '#007aff', description = '' } = req.body;
+    const { name, emoji = 'icon:LayoutGrid', percentage = 10, color = '#007aff', description = '' } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const maxSort = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) as m FROM finance_jars WHERE user_id = $1', [req.user.id]);
     const id = uuidv4();
@@ -4054,7 +4054,7 @@ app.get('/api/finance/debts', requireAuth, async (req, res) => {
 
 app.post('/api/finance/debts', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { name, creditor = '', totalAmount = 0, remainingAmount, interestRate = 0, minimumPayment = 0, dueDate = '', type = 'loan', emoji = '💳' } = req.body;
+    const { name, creditor = '', totalAmount = 0, remainingAmount, interestRate = 0, minimumPayment = 0, dueDate = '', type = 'loan', emoji = 'icon:CreditCard' } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const id = uuidv4();
     const remaining = remainingAmount !== undefined ? Number(remainingAmount) : Number(totalAmount);
@@ -4134,7 +4134,7 @@ app.get('/api/finance/assets', requireAuth, async (req, res) => {
 
 app.post('/api/finance/assets', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { name, type = 'cash', currentValue = 0, purchaseValue, purchaseDate = '', emoji = '💵', description = '' } = req.body;
+    const { name, type = 'cash', currentValue = 0, purchaseValue, purchaseDate = '', emoji = 'icon:Banknote', description = '' } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const id = uuidv4();
     await db.execute(
@@ -4191,7 +4191,7 @@ app.get('/api/finance/goals', requireAuth, async (req, res) => {
 
 app.post('/api/finance/goals', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { name, targetAmount = 0, currentAmount = 0, targetDate = '', emoji = '🎯', color = '#ff9500', description = '' } = req.body;
+    const { name, targetAmount = 0, currentAmount = 0, targetDate = '', emoji = 'icon:Target', color = '#ff9500', description = '' } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const id = uuidv4();
     await db.execute(
