@@ -36,7 +36,7 @@ function AssistantMarkdown({ content }: { content: string }) {
   );
 }
 
-export type FinanceTab = 'jars' | 'transactions' | 'debts' | 'assets' | 'goals' | 'overview';
+export type FinanceTab = 'jars' | 'transactions' | 'debts' | 'assets' | 'goals' | 'overview' | 'money_flow';
 
 type MoneyAssistantChatProps = {
   financeTab: FinanceTab;
@@ -113,7 +113,7 @@ export default function MoneyAssistantChat({ financeTab, onTabChange, onAfterAge
           if (meta.model) streamedModel = meta.model;
         },
         (tab) => {
-          const valid: FinanceTab[] = ['jars', 'transactions', 'debts', 'assets', 'goals', 'overview'];
+          const valid: FinanceTab[] = ['jars', 'transactions', 'debts', 'assets', 'goals', 'overview', 'money_flow'];
           if (valid.includes(tab as FinanceTab)) onTabChange?.(tab as FinanceTab);
         },
       );
@@ -192,7 +192,7 @@ export default function MoneyAssistantChat({ financeTab, onTabChange, onAfterAge
                   Money Assistant
                 </div>
                 <div className="text-[10px] truncate" style={{ color: 'var(--text-tertiary)' }}>
-                  Independent from Tasks AI · Tab: {financeTab}
+                  {financeTab === 'money_flow' ? 'Money Flow AI · Add, analyze, plan cash' : `Finance AI · Tab: ${financeTab}`}
                 </div>
               </div>
             </div>
@@ -221,9 +221,31 @@ export default function MoneyAssistantChat({ financeTab, onTabChange, onAfterAge
 
           <div ref={listRef} className="ai-chat-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
             {messages.length === 0 && (
-              <p className="text-[11.5px] leading-relaxed px-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Ask about jars, transactions, debts, assets, and goals — or tell me to <strong style={{ color: 'var(--text-primary)' }}>add, update, or remove</strong> entries. I only control this Finance page.
-              </p>
+              <div className="text-[11.5px] leading-relaxed px-0.5" style={{ color: 'var(--text-secondary)' }}>
+                {financeTab === 'money_flow' ? (
+                  <>
+                    <p style={{ marginBottom: 8 }}>
+                      I can <strong style={{ color: 'var(--text-primary)' }}>plan, analyze, and manage</strong> your money flow:
+                    </p>
+                    <ul style={{ paddingLeft: 14, margin: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {[
+                        '"Add my salary of $3000 on the 15th every month"',
+                        '"What is my projected balance in 30 days?"',
+                        '"Add rent $800 expense for next week"',
+                        '"Show me all overdue payments"',
+                        '"Mark salary received as done"',
+                        '"Am I at risk of running out of money?"',
+                      ].map((s, i) => (
+                        <li key={i} style={{ fontSize: 10.5, color: 'var(--text-tertiary)', fontStyle: 'italic' }}>{s}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p>
+                    Ask about jars, transactions, debts, assets, and goals — or tell me to <strong style={{ color: 'var(--text-primary)' }}>add, update, or remove</strong> entries. I only control this Finance page.
+                  </p>
+                )}
+              </div>
             )}
             {messages.map((m, i) => (
               <div key={`${sessionId}-${i}-${m.role}`} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>

@@ -12,7 +12,7 @@ import {
   PiggyBank, AlertTriangle, CheckCircle2, Calendar,
   LayoutGrid, BookOpen, PartyPopper, Rocket, Heart, LineChart,
   Handshake, BarChart3, Wheat, GraduationCap, Plane, Palmtree, Flag,
-  Sparkles, Gem, Sprout, Shield, Globe,
+  Sparkles, Gem, Sprout, Shield, Globe, Activity,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import MoneyAssistantChat from '@/components/MoneyAssistantChat';
@@ -559,6 +559,10 @@ export default function FinancePage() {
               <p style={{ margin: 0, fontSize: 11, color: 'var(--text-secondary)' }}>7 Jars · Debt · Assets · Goals</p>
             </div>
           </div>
+          <button onClick={() => router.push('/finance/money-flow')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 12, border: '1.5px solid rgba(0,122,255,0.35)', background: 'rgba(0,122,255,0.1)', color: '#007aff', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+            <Activity size={15} /> Money Flow
+          </button>
           <button onClick={() => setShowIncomeModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 12, border: 'none', background: '#34c759', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
             <Banknote size={15} /> {monthlyIncome > 0 ? `Income: ${fmt(monthlyIncome)}/mo` : 'Set Income'}

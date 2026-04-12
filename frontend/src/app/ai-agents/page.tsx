@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Heart,
   KeyRound,
   ListChecks,
   Play,
@@ -46,27 +47,35 @@ interface AiConfig {
   system_prompt_extra?: string;
   system_prompt_extra_tasks?: string;
   system_prompt_extra_money?: string;
+  system_prompt_extra_relationship?: string;
   tools_disabled: string[];
   tools_disabled_tasks?: string[];
   tools_disabled_money?: string[];
+  tools_disabled_relationship?: string[];
   model_tasks?: string;
   model_money?: string;
+  model_relationship?: string;
   temperature_tasks?: number;
   temperature_money?: number;
+  temperature_relationship?: number;
   max_rounds_tasks?: number;
   max_rounds_money?: number;
+  max_rounds_relationship?: number;
   max_rounds_stream_tasks?: number;
   max_rounds_stream_money?: number;
+  max_rounds_stream_relationship?: number;
   openai_api_key_set?: boolean;
   openai_api_key_hint?: string;
   base_prompt_preview?: string;
   base_prompt_preview_tasks?: string;
   base_prompt_preview_money?: string;
+  base_prompt_preview_relationship?: string;
   all_tools?: ToolDef[];
   all_tools_finance?: ToolDef[];
+  all_tools_relationship?: ToolDef[];
 }
 
-type AgentId = 'tasks' | 'money';
+type AgentId = 'tasks' | 'money' | 'relationship';
 type Tab = 'agents' | 'prompt' | 'tools' | 'config';
 
 const AI_RESULT_PREFIX = 'AI Result:';
@@ -125,6 +134,23 @@ const AGENTS_META: Record<AgentId, {
       'Thanh toán 5 triệu cho khoản nợ credit card.',
     ],
   },
+  relationship: {
+    name: 'Relationship Assistant',
+    description: 'Quản lý mối quan hệ cá nhân — contacts, karma score, lịch sử tương tác. Phân tích, tư vấn và nhắc nhở reconnect với người quan trọng.',
+    scope: 'Relationships (contacts, interactions, karma, analytics)',
+    icon: <Heart size={22} className="text-white" />,
+    gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
+    color: '#ff6b35',
+    badge: 'Personal CRM',
+    toolPrefix: 'relationship_',
+    examples: [
+      'Tóm tắt các mối quan hệ quan trọng nhất của tôi.',
+      'Ai có karma score thấp nhất? Tôi nên làm gì?',
+      'Liệt kê những người tôi chưa liên lạc hơn 30 ngày.',
+      'Phân tích xu hướng karma score và đưa ra lời khuyên.',
+      'Nhắc tôi những milestone quan trọng sắp tới của contacts.',
+    ],
+  },
 };
 
 export default function AiAgentsPage() {
@@ -150,17 +176,23 @@ function AiAgentsInner() {
 
   const [extraInstructionsTasks, setExtraInstructionsTasks] = useState('');
   const [extraInstructionsMoney, setExtraInstructionsMoney] = useState('');
+  const [extraInstructionsRelationship, setExtraInstructionsRelationship] = useState('');
   const [showBasePrompt, setShowBasePrompt] = useState(false);
   const [disabledToolsTasks, setDisabledToolsTasks] = useState<Set<string>>(new Set());
   const [disabledToolsMoney, setDisabledToolsMoney] = useState<Set<string>>(new Set());
+  const [disabledToolsRelationship, setDisabledToolsRelationship] = useState<Set<string>>(new Set());
   const [cfgModelTasks, setCfgModelTasks] = useState('gpt-4o-mini');
   const [cfgModelMoney, setCfgModelMoney] = useState('gpt-4o-mini');
+  const [cfgModelRelationship, setCfgModelRelationship] = useState('gpt-4o-mini');
   const [cfgTempTasks, setCfgTempTasks] = useState(0.2);
   const [cfgTempMoney, setCfgTempMoney] = useState(0.2);
+  const [cfgTempRelationship, setCfgTempRelationship] = useState(0.2);
   const [cfgMaxRoundsTasks, setCfgMaxRoundsTasks] = useState(14);
   const [cfgMaxRoundsMoney, setCfgMaxRoundsMoney] = useState(14);
+  const [cfgMaxRoundsRelationship, setCfgMaxRoundsRelationship] = useState(14);
   const [cfgMaxRoundsStreamTasks, setCfgMaxRoundsStreamTasks] = useState(8);
   const [cfgMaxRoundsStreamMoney, setCfgMaxRoundsStreamMoney] = useState(8);
+  const [cfgMaxRoundsStreamRelationship, setCfgMaxRoundsStreamRelationship] = useState(8);
   const [cfgApiKey, setCfgApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeySet, setApiKeySet] = useState(false);
@@ -173,23 +205,29 @@ function AiAgentsInner() {
     const legacy = cfg.system_prompt_extra || '';
     setExtraInstructionsTasks(cfg.system_prompt_extra_tasks ?? legacy);
     setExtraInstructionsMoney(cfg.system_prompt_extra_money ?? legacy);
+    setExtraInstructionsRelationship(cfg.system_prompt_extra_relationship ?? '');
     const legacyTd = cfg.tools_disabled || [];
     setDisabledToolsTasks(
-      new Set(cfg.tools_disabled_tasks ?? legacyTd.filter((n) => !n.startsWith('finance_')))
+      new Set(cfg.tools_disabled_tasks ?? legacyTd.filter((n) => !n.startsWith('finance_') && !n.startsWith('relationship_')))
     );
     setDisabledToolsMoney(new Set(cfg.tools_disabled_money ?? legacyTd.filter((n) => n.startsWith('finance_'))));
+    setDisabledToolsRelationship(new Set(cfg.tools_disabled_relationship ?? []));
     const m = cfg.model || 'gpt-4o-mini';
     setCfgModelTasks(cfg.model_tasks ?? m);
     setCfgModelMoney(cfg.model_money ?? m);
+    setCfgModelRelationship(cfg.model_relationship ?? m);
     const t = cfg.temperature ?? 0.2;
     setCfgTempTasks(cfg.temperature_tasks ?? t);
     setCfgTempMoney(cfg.temperature_money ?? t);
+    setCfgTempRelationship(cfg.temperature_relationship ?? t);
     const mr = cfg.max_rounds ?? 14;
     setCfgMaxRoundsTasks(cfg.max_rounds_tasks ?? mr);
     setCfgMaxRoundsMoney(cfg.max_rounds_money ?? mr);
+    setCfgMaxRoundsRelationship(cfg.max_rounds_relationship ?? mr);
     const mrs = cfg.max_rounds_stream ?? 8;
     setCfgMaxRoundsStreamTasks(cfg.max_rounds_stream_tasks ?? mrs);
     setCfgMaxRoundsStreamMoney(cfg.max_rounds_stream_money ?? mrs);
+    setCfgMaxRoundsStreamRelationship(cfg.max_rounds_stream_relationship ?? mrs);
     setApiKeySet(!!cfg.openai_api_key_set);
     setApiKeyHint(cfg.openai_api_key_hint || '');
     setCfgApiKey('');
@@ -246,15 +284,17 @@ function AiAgentsInner() {
 
   const taskTools = config?.all_tools ?? [];
   const financeTools = config?.all_tools_finance ?? [];
+  const relationshipTools = config?.all_tools_relationship ?? [];
   const taskEnabled = taskTools.length - disabledToolsTasks.size;
   const finEnabled = financeTools.length - disabledToolsMoney.size;
+  const relEnabled = relationshipTools.length - disabledToolsRelationship.size;
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'agents', label: 'Agents', icon: <Bot size={13} /> },
     { key: 'prompt', label: 'System Prompt', icon: <MessageSquare size={13} /> },
     {
       key: 'tools',
-      label: `Tools (${taskEnabled}/${taskTools.length} · ${finEnabled}/${financeTools.length})`,
+      label: `Tools (${taskEnabled}/${taskTools.length} · ${finEnabled}/${financeTools.length} · ${relEnabled}/${relationshipTools.length})`,
       icon: <Wrench size={13} />,
     },
     { key: 'config', label: 'Config', icon: <Settings size={13} /> },
@@ -283,7 +323,7 @@ function AiAgentsInner() {
             className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
             style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}
           >
-            2 agents
+            3 agents
           </span>
           {savedMsg && (
             <span
@@ -350,15 +390,19 @@ function AiAgentsInner() {
             onAgentTabChange={setAgentCfgTab}
             basePromptTasks={config?.base_prompt_preview_tasks ?? config?.base_prompt_preview ?? ''}
             basePromptMoney={config?.base_prompt_preview_money ?? ''}
+            basePromptRelationship={config?.base_prompt_preview_relationship ?? ''}
             extraTasks={extraInstructionsTasks}
             extraMoney={extraInstructionsMoney}
+            extraRelationship={extraInstructionsRelationship}
             onExtraTasksChange={setExtraInstructionsTasks}
             onExtraMoneyChange={setExtraInstructionsMoney}
+            onExtraRelationshipChange={setExtraInstructionsRelationship}
             onSave={() =>
               save(
                 {
                   system_prompt_extra_tasks: extraInstructionsTasks,
                   system_prompt_extra_money: extraInstructionsMoney,
+                  system_prompt_extra_relationship: extraInstructionsRelationship,
                 },
                 'System prompt saved'
               )
@@ -374,8 +418,10 @@ function AiAgentsInner() {
             onAgentTabChange={setAgentCfgTab}
             taskTools={taskTools}
             financeTools={financeTools}
+            relationshipTools={relationshipTools}
             disabledTasks={disabledToolsTasks}
             disabledMoney={disabledToolsMoney}
+            disabledRelationship={disabledToolsRelationship}
             onToggleTask={(name) => {
               setDisabledToolsTasks((prev) => {
                 const next = new Set(prev);
@@ -392,11 +438,20 @@ function AiAgentsInner() {
                 return next;
               });
             }}
+            onToggleRelationship={(name) => {
+              setDisabledToolsRelationship((prev) => {
+                const next = new Set(prev);
+                if (next.has(name)) next.delete(name);
+                else next.add(name);
+                return next;
+              });
+            }}
             onSave={() =>
               save(
                 {
                   tools_disabled_tasks: Array.from(disabledToolsTasks),
                   tools_disabled_money: Array.from(disabledToolsMoney),
+                  tools_disabled_relationship: Array.from(disabledToolsRelationship),
                 },
                 'Tool settings saved'
               )
@@ -410,20 +465,28 @@ function AiAgentsInner() {
             onAgentTabChange={setAgentCfgTab}
             modelTasks={cfgModelTasks}
             modelMoney={cfgModelMoney}
+            modelRelationship={cfgModelRelationship}
             onModelTasksChange={setCfgModelTasks}
             onModelMoneyChange={setCfgModelMoney}
+            onModelRelationshipChange={setCfgModelRelationship}
             temperatureTasks={cfgTempTasks}
             temperatureMoney={cfgTempMoney}
+            temperatureRelationship={cfgTempRelationship}
             onTempTasksChange={setCfgTempTasks}
             onTempMoneyChange={setCfgTempMoney}
+            onTempRelationshipChange={setCfgTempRelationship}
             maxRoundsTasks={cfgMaxRoundsTasks}
             maxRoundsMoney={cfgMaxRoundsMoney}
+            maxRoundsRelationship={cfgMaxRoundsRelationship}
             onMaxRoundsTasksChange={setCfgMaxRoundsTasks}
             onMaxRoundsMoneyChange={setCfgMaxRoundsMoney}
+            onMaxRoundsRelationshipChange={setCfgMaxRoundsRelationship}
             maxRoundsStreamTasks={cfgMaxRoundsStreamTasks}
             maxRoundsStreamMoney={cfgMaxRoundsStreamMoney}
+            maxRoundsStreamRelationship={cfgMaxRoundsStreamRelationship}
             onMaxRoundsStreamTasksChange={setCfgMaxRoundsStreamTasks}
             onMaxRoundsStreamMoneyChange={setCfgMaxRoundsStreamMoney}
+            onMaxRoundsStreamRelationshipChange={setCfgMaxRoundsStreamRelationship}
             apiKey={cfgApiKey}
             onApiKeyChange={setCfgApiKey}
             showApiKey={showApiKey}
@@ -434,12 +497,16 @@ function AiAgentsInner() {
               save({
                 model_tasks: cfgModelTasks,
                 model_money: cfgModelMoney,
+                model_relationship: cfgModelRelationship,
                 temperature_tasks: cfgTempTasks,
                 temperature_money: cfgTempMoney,
+                temperature_relationship: cfgTempRelationship,
                 max_rounds_tasks: cfgMaxRoundsTasks,
                 max_rounds_money: cfgMaxRoundsMoney,
+                max_rounds_relationship: cfgMaxRoundsRelationship,
                 max_rounds_stream_tasks: cfgMaxRoundsStreamTasks,
                 max_rounds_stream_money: cfgMaxRoundsStreamMoney,
+                max_rounds_stream_relationship: cfgMaxRoundsStreamRelationship,
                 ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
               }, 'Config saved')
             }
@@ -474,15 +541,14 @@ function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean })
         <div className="space-y-1.5">
           <div className="text-[15px] font-bold">Multi-Agent System</div>
           <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            MaverNote chạy 2 AI agent độc lập. Mỗi agent có công cụ riêng và không truy cập dữ liệu của agent kia.
-            Ở các tab <strong>System Prompt</strong>, <strong>Tools</strong> và <strong>Config</strong>, chọn tab con{' '}
-            <strong>Tasks Assistant</strong> hoặc <strong>Money Assistant</strong> để chỉnh riêng từng agent. API key OpenAI là thiết lập chung (một key cho cả hai).
+            MaverNote chạy 3 AI agent độc lập. Mỗi agent có công cụ riêng và không truy cập dữ liệu của agent kia.
+            Ở các tab <strong>System Prompt</strong>, <strong>Tools</strong> và <strong>Config</strong>, chọn tab con tương ứng để chỉnh riêng từng agent. API key OpenAI là thiết lập chung (một key cho cả ba).
           </p>
         </div>
       </div>
 
       {/* Agent cards */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {(Object.entries(AGENTS_META) as [AgentId, typeof AGENTS_META.tasks][]).map(([id, agent]) => (
           <div
             key={id}
@@ -568,10 +634,10 @@ function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean })
         <SectionTitle icon={<Play size={14} />} title="Cach su dung" />
         <div className="rounded-xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--bg-secondary)' }}>
           {[
-            { step: '1', text: 'Tasks Assistant: Mo thanh chat (thanh duoi cung trang chinh), nhap lenh va nhan Enter.', color: '#007aff' },
-            { step: '2', text: 'Money Assistant: Vao trang /finance, bam nut "Money Assistant" o goc phai duoi.', color: '#00c7be' },
-            { step: '3', text: 'Moi agent chi truy cap du lieu trong pham vi cua no. Tasks Assistant khong the thay Finance va nguoc lai.', color: 'var(--text-secondary)' },
-            { step: '4', text: 'Model, nhiệt độ, vòng tool: chỉnh riêng từng agent trong Config (tab con). API key dùng chung.', color: 'var(--text-secondary)' },
+            { step: '1', text: 'Tasks Assistant: Mở thanh chat (thanh dưới cùng trang chính), nhập lệnh và nhấn Enter.', color: '#007aff' },
+            { step: '2', text: 'Money Assistant: Vào trang /finance, bấm nút "Money Assistant" ở góc phải dưới.', color: '#00c7be' },
+            { step: '3', text: 'Relationship Assistant: Vào trang /relationships, bấm nút "Relationship AI" ở góc phải dưới.', color: '#ff6b35' },
+            { step: '4', text: 'Mỗi agent chỉ truy cập dữ liệu trong phạm vi của nó. Model, nhiệt độ, vòng tool: chỉnh riêng trong Config (tab con). API key dùng chung.', color: 'var(--text-secondary)' },
           ].map(({ step, text, color }) => (
             <div key={step} className="flex items-start gap-4 px-5 py-4 border-b border-[var(--border-color)] last:border-0">
               <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 text-white" style={{ background: color }}>{step}</span>
@@ -655,10 +721,13 @@ interface PromptTabProps {
   onAgentTabChange: (id: AgentId) => void;
   basePromptTasks: string;
   basePromptMoney: string;
+  basePromptRelationship: string;
   extraTasks: string;
   extraMoney: string;
+  extraRelationship: string;
   onExtraTasksChange: (v: string) => void;
   onExtraMoneyChange: (v: string) => void;
+  onExtraRelationshipChange: (v: string) => void;
   onSave: () => void;
   saving: boolean;
   showBase: boolean;
@@ -670,19 +739,22 @@ function PromptTab({
   onAgentTabChange,
   basePromptTasks,
   basePromptMoney,
+  basePromptRelationship,
   extraTasks,
   extraMoney,
+  extraRelationship,
   onExtraTasksChange,
   onExtraMoneyChange,
+  onExtraRelationshipChange,
   onSave,
   saving,
   showBase,
   onToggleBase,
 }: PromptTabProps) {
   const meta = AGENTS_META[agentTab];
-  const basePrompt = agentTab === 'tasks' ? basePromptTasks : basePromptMoney;
-  const extra = agentTab === 'tasks' ? extraTasks : extraMoney;
-  const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : onExtraMoneyChange;
+  const basePrompt = agentTab === 'tasks' ? basePromptTasks : agentTab === 'money' ? basePromptMoney : basePromptRelationship;
+  const extra = agentTab === 'tasks' ? extraTasks : agentTab === 'money' ? extraMoney : extraRelationship;
+  const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : agentTab === 'money' ? onExtraMoneyChange : onExtraRelationshipChange;
 
   return (
     <div className="space-y-6">
@@ -753,7 +825,7 @@ function PromptTab({
           <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
             {extra.length} characters
           </span>
-          <SaveButton onClick={onSave} saving={saving} label="Save prompts (both agents)" />
+          <SaveButton onClick={onSave} saving={saving} label="Save prompts (all agents)" />
         </div>
       </div>
     </div>
@@ -767,10 +839,13 @@ interface ToolsTabProps {
   onAgentTabChange: (id: AgentId) => void;
   taskTools: ToolDef[];
   financeTools: ToolDef[];
+  relationshipTools: ToolDef[];
   disabledTasks: Set<string>;
   disabledMoney: Set<string>;
+  disabledRelationship: Set<string>;
   onToggleTask: (name: string) => void;
   onToggleMoney: (name: string) => void;
+  onToggleRelationship: (name: string) => void;
   onSave: () => void;
   saving: boolean;
 }
@@ -780,16 +855,19 @@ function ToolsTab({
   onAgentTabChange,
   taskTools,
   financeTools,
+  relationshipTools,
   disabledTasks,
   disabledMoney,
+  disabledRelationship,
   onToggleTask,
   onToggleMoney,
+  onToggleRelationship,
   onSave,
   saving,
 }: ToolsTabProps) {
-  const tools = agentTab === 'tasks' ? taskTools : financeTools;
-  const disabled = agentTab === 'tasks' ? disabledTasks : disabledMoney;
-  const onToggle = agentTab === 'tasks' ? onToggleTask : onToggleMoney;
+  const tools = agentTab === 'tasks' ? taskTools : agentTab === 'money' ? financeTools : relationshipTools;
+  const disabled = agentTab === 'tasks' ? disabledTasks : agentTab === 'money' ? disabledMoney : disabledRelationship;
+  const onToggle = agentTab === 'tasks' ? onToggleTask : agentTab === 'money' ? onToggleMoney : onToggleRelationship;
   const meta = AGENTS_META[agentTab];
   const color = meta.color;
   const enabledCount = tools.filter((t) => !disabled.has(t.name)).length;
@@ -868,20 +946,28 @@ interface ConfigTabProps {
   onAgentTabChange: (id: AgentId) => void;
   modelTasks: string;
   modelMoney: string;
+  modelRelationship: string;
   onModelTasksChange: (v: string) => void;
   onModelMoneyChange: (v: string) => void;
+  onModelRelationshipChange: (v: string) => void;
   temperatureTasks: number;
   temperatureMoney: number;
+  temperatureRelationship: number;
   onTempTasksChange: (v: number) => void;
   onTempMoneyChange: (v: number) => void;
+  onTempRelationshipChange: (v: number) => void;
   maxRoundsTasks: number;
   maxRoundsMoney: number;
+  maxRoundsRelationship: number;
   onMaxRoundsTasksChange: (v: number) => void;
   onMaxRoundsMoneyChange: (v: number) => void;
+  onMaxRoundsRelationshipChange: (v: number) => void;
   maxRoundsStreamTasks: number;
   maxRoundsStreamMoney: number;
+  maxRoundsStreamRelationship: number;
   onMaxRoundsStreamTasksChange: (v: number) => void;
   onMaxRoundsStreamMoneyChange: (v: number) => void;
+  onMaxRoundsStreamRelationshipChange: (v: number) => void;
   apiKey: string;
   onApiKeyChange: (v: string) => void;
   showApiKey: boolean;
@@ -899,20 +985,28 @@ function ConfigTab({
   onAgentTabChange,
   modelTasks,
   modelMoney,
+  modelRelationship,
   onModelTasksChange,
   onModelMoneyChange,
+  onModelRelationshipChange,
   temperatureTasks,
   temperatureMoney,
+  temperatureRelationship,
   onTempTasksChange,
   onTempMoneyChange,
+  onTempRelationshipChange,
   maxRoundsTasks,
   maxRoundsMoney,
+  maxRoundsRelationship,
   onMaxRoundsTasksChange,
   onMaxRoundsMoneyChange,
+  onMaxRoundsRelationshipChange,
   maxRoundsStreamTasks,
   maxRoundsStreamMoney,
+  maxRoundsStreamRelationship,
   onMaxRoundsStreamTasksChange,
   onMaxRoundsStreamMoneyChange,
+  onMaxRoundsStreamRelationshipChange,
   apiKey,
   onApiKeyChange,
   showApiKey,
@@ -925,14 +1019,14 @@ function ConfigTab({
   isAdmin,
 }: ConfigTabProps) {
   const meta = AGENTS_META[agentTab];
-  const model = agentTab === 'tasks' ? modelTasks : modelMoney;
-  const onModelChange = agentTab === 'tasks' ? onModelTasksChange : onModelMoneyChange;
-  const temperature = agentTab === 'tasks' ? temperatureTasks : temperatureMoney;
-  const onTempChange = agentTab === 'tasks' ? onTempTasksChange : onTempMoneyChange;
-  const maxRounds = agentTab === 'tasks' ? maxRoundsTasks : maxRoundsMoney;
-  const onMaxRoundsChange = agentTab === 'tasks' ? onMaxRoundsTasksChange : onMaxRoundsMoneyChange;
-  const maxRoundsStream = agentTab === 'tasks' ? maxRoundsStreamTasks : maxRoundsStreamMoney;
-  const onMaxRoundsStreamChange = agentTab === 'tasks' ? onMaxRoundsStreamTasksChange : onMaxRoundsStreamMoneyChange;
+  const model = agentTab === 'tasks' ? modelTasks : agentTab === 'money' ? modelMoney : modelRelationship;
+  const onModelChange = agentTab === 'tasks' ? onModelTasksChange : agentTab === 'money' ? onModelMoneyChange : onModelRelationshipChange;
+  const temperature = agentTab === 'tasks' ? temperatureTasks : agentTab === 'money' ? temperatureMoney : temperatureRelationship;
+  const onTempChange = agentTab === 'tasks' ? onTempTasksChange : agentTab === 'money' ? onTempMoneyChange : onTempRelationshipChange;
+  const maxRounds = agentTab === 'tasks' ? maxRoundsTasks : agentTab === 'money' ? maxRoundsMoney : maxRoundsRelationship;
+  const onMaxRoundsChange = agentTab === 'tasks' ? onMaxRoundsTasksChange : agentTab === 'money' ? onMaxRoundsMoneyChange : onMaxRoundsRelationshipChange;
+  const maxRoundsStream = agentTab === 'tasks' ? maxRoundsStreamTasks : agentTab === 'money' ? maxRoundsStreamMoney : maxRoundsStreamRelationship;
+  const onMaxRoundsStreamChange = agentTab === 'tasks' ? onMaxRoundsStreamTasksChange : agentTab === 'money' ? onMaxRoundsStreamMoneyChange : onMaxRoundsStreamRelationshipChange;
   const accent = meta.color;
 
   return (
@@ -941,7 +1035,7 @@ function ConfigTab({
         className="rounded-xl p-4 border text-[12px] leading-relaxed"
         style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', borderColor: 'color-mix(in srgb, var(--primary) 18%, transparent)', color: 'var(--text-secondary)' }}
       >
-        <strong>OpenAI API key</strong> dùng chung cho cả hai agent. <strong>Model</strong>, <strong>temperature</strong> và <strong>max tool rounds</strong> chỉnh riêng theo tab Tasks / Money bên dưới.
+        <strong>OpenAI API key</strong> dùng chung cho cả ba agent. <strong>Model</strong>, <strong>temperature</strong> và <strong>max tool rounds</strong> chỉnh riêng theo tab agent bên dưới.
       </div>
 
       <div className="space-y-6">

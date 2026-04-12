@@ -1,9 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 import RelationshipAssistantChat from '@/components/RelationshipAssistantChat';
