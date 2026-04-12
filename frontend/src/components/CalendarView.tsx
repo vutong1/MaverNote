@@ -124,19 +124,18 @@ function effectiveEnd(task: Task): Date | null {
  */
 function buildSpans(
   tasks: Task[],
-  year: number,
-  month: number
+  startDate: Date,
+  endDate: Date
 ): Map<string, { spanRow: SpanRow; kind: 'single' | 'start' | 'middle' | 'end' }[]> {
-  const firstOfMonth = midnight(new Date(year, month, 1));
-  const daysInMonth = getDaysInMonth(year, month);
-  const lastOfMonth = midnight(new Date(year, month, daysInMonth));
+  const periodStart = midnight(startDate);
+  const periodEnd = midnight(endDate);
 
-  // For each task compute its visible range clipped to this month
+  // For each task compute its visible range clipped to this period
   type TaskRange = {
     task: Task;
     color: { bg: string; text: string };
-    start: Date; // clipped to month
-    end: Date;   // clipped to month
+    start: Date; // clipped
+    end: Date;   // clipped
     startRaw: Date;
     endRaw: Date;
   };
@@ -151,10 +150,10 @@ function buildSpans(
     const rawEnd = e;
     if (rawEnd < rawStart) continue;
 
-    // Clip to this month
-    const clippedStart = rawStart < firstOfMonth ? firstOfMonth : rawStart;
-    const clippedEnd = rawEnd > lastOfMonth ? lastOfMonth : rawEnd;
-    if (clippedStart > lastOfMonth || clippedEnd < firstOfMonth) continue;
+    // Clip to this period
+    const clippedStart = rawStart < periodStart ? periodStart : rawStart;
+    const clippedEnd = rawEnd > periodEnd ? periodEnd : rawEnd;
+    if (clippedStart > periodEnd || clippedEnd < periodStart) continue;
 
     ranges.push({
       task,
@@ -238,19 +237,68 @@ function buildSpans(
 export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: CalendarViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [dayPopup, setDayPopup] = useState<DayPopupState | null>(null);
+  const [viewMode, setViewMode] = useState<'day' | 'week' | 'month' | 'year'>('month');
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
-  const daysInMonth = getDaysInMonth(year, month);
-  const firstDay = getFirstDayOfWeek(year, month);
-
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const handlePrev = () => {
+    const d = new Date(currentDate);
+    if (viewMode === 'day') d.setDate(d.getDate() - 1);
+    else if (viewMode === 'week') d.setDate(d.getDate() - 7);
+    else if (viewMode === 'month') d.setMonth(d.getMonth() - 1);
+    else if (viewMode === 'year') d.setFullYear(d.getFullYear() - 1);
+    setCurrentDate(d);
+  };
+  const handleNext = () => {
+    const d = new Date(currentDate);
+    if (viewMode === 'day') d.setDate(d.getDate() + 1);
+    else if (viewMode === 'week') d.setDate(d.getDate() + 7);
+    else if (viewMode === 'month') d.setMonth(d.getMonth() + 1);
+    else if (viewMode === 'year') d.setFullYear(d.getFullYear() + 1);
+    setCurrentDate(d);
+  };
   const today = new Date();
 
+  // Period ranges for spans
+  const periodRange = useMemo(() => {
+    if (viewMode === 'day') {
+      return { start: currentDate, end: currentDate };
+    }
+    if (viewMode === 'week') {
+      const s = new Date(currentDate);
+      s.setDate(s.getDate() - s.getDay());
+      const e = new Date(s);
+      e.setDate(e.getDate() + 6);
+      return { start: s, end: e };
+    }
+    if (viewMode === 'month') {
+      return { start: new Date(year, month, 1), end: new Date(year, month + 1, 0) };
+    }
+    return { start: new Date(year, 0, 1), end: new Date(year, 11, 31) };
+  }, [currentDate, viewMode, year, month]);
+
   /** Multi-day and single-day span map */
-  const spanMap = useMemo(() => buildSpans(tasks, year, month), [tasks, year, month]);
+  const spanMap = useMemo(() => buildSpans(tasks, periodRange.start, periodRange.end), [tasks, periodRange]);
+
+  const renderHeaderTitle = () => {
+    if (viewMode === 'day') {
+      return currentDate.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    }
+    if (viewMode === 'week') {
+      const s = periodRange.start;
+      const e = periodRange.end;
+      if (s.getMonth() === e.getMonth()) return `${MONTHS[s.getMonth()]} ${s.getDate()} – ${e.getDate()}, ${s.getFullYear()}`;
+      if (s.getFullYear() === e.getFullYear()) return `${MONTHS[s.getMonth()]} ${s.getDate()} – ${MONTHS[e.getMonth()]} ${e.getDate()}, ${s.getFullYear()}`;
+      return `${MONTHS[s.getMonth()]} ${s.getDate()}, ${s.getFullYear()} – ${MONTHS[e.getMonth()]} ${e.getDate()}, ${e.getFullYear()}`;
+    }
+    if (viewMode === 'month') return `${MONTHS[month]} ${year}`;
+    if (viewMode === 'year') return `${year}`;
+  };
+
+  /** Multi-day and single-day span map */
+  const daysInMonth = getDaysInMonth(year, month);
+  const firstDay = getFirstDayOfWeek(year, month);
 
   const cells: (number | null)[] = [];
   for (let i = 0; i < firstDay; i++) cells.push(null);
@@ -281,25 +329,41 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
       {/* ── header ── */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 sm:gap-3">
-          <button type="button" onClick={prevMonth} className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <button type="button" onClick={handlePrev} className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors" style={{ color: 'var(--text-secondary)' }}>
             <ChevronLeft size={16} />
           </button>
-          <h2 className="text-base sm:text-lg font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>{MONTHS[month]} {year}</h2>
-          <button type="button" onClick={nextMonth} className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <h2 className="text-base sm:text-lg font-bold min-w-[120px] text-center" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+            {renderHeaderTitle()}
+          </h2>
+          <button type="button" onClick={handleNext} className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors" style={{ color: 'var(--text-secondary)' }}>
             <ChevronRight size={16} />
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setCurrentDate(new Date())}
-          className="text-[12px] px-3.5 py-[6px] rounded-lg font-medium transition-colors"
-          style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}
-        >
-          Today
-        </button>
+        <div className="flex items-center gap-2">
+          <select
+            value={viewMode}
+            onChange={(e) => setViewMode(e.target.value as any)}
+            className="text-[12px] px-3.5 py-[6px] rounded-lg font-medium transition-colors border border-[var(--border-color)] outline-none"
+            style={{ background: 'var(--card-bg-solid)', color: 'var(--text-primary)' }}
+          >
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+            <option value="year">Year</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setCurrentDate(new Date())}
+            className="text-[12px] px-3.5 py-[6px] rounded-lg font-medium transition-colors"
+            style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}
+          >
+            Today
+          </button>
+        </div>
       </div>
 
-      {/* ── grid ── */}
+      {/* ── render views ── */}
+      {viewMode === 'month' && (
       <div className="grid grid-cols-7 border border-[var(--border-color)] rounded-xl overflow-hidden">
         {/* day-of-week headers */}
         {DAYS.map((day, i) => (
@@ -392,6 +456,192 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
           );
         })}
       </div>
+      )}
+
+      {viewMode === 'week' && (
+        <div className="grid grid-cols-7 border border-[var(--border-color)] rounded-xl overflow-hidden h-[calc(100vh-220px)] min-h-[400px]">
+          {DAYS.map((day, i) => (
+            <div
+              key={day}
+              className="px-2 py-2.5 text-center text-[11px] font-semibold border-b border-[var(--border-color)]"
+              style={{ background: 'var(--sidebar-hover)', color: 'var(--text-tertiary)' }}
+            >
+              <span className="hidden sm:inline">{day}</span>
+              <span className="sm:hidden">{DAYS_SHORT[i]}</span>
+            </div>
+          ))}
+          {Array.from({ length: 7 }).map((_, i) => {
+            const d = new Date(periodRange.start);
+            d.setDate(d.getDate() + i);
+            const cy = d.getFullYear();
+            const cm = d.getMonth();
+            const cd = d.getDate();
+            const k = `${cy}-${cm}-${cd}`;
+            const daySpans = spanMap.get(k) ?? [];
+            const dayTasks = [...new Map(daySpans.map(s => [s.spanRow.task.id, s.spanRow.task])).values()];
+            const isToday = today.getFullYear() === cy && today.getMonth() === cm && today.getDate() === cd;
+
+            const sorted = [...daySpans].sort((a, b) => a.spanRow.lane - b.spanRow.lane);
+            const MAX_LANES = 12;
+            const shown = sorted.slice(0, MAX_LANES);
+            const hidden = sorted.length > MAX_LANES ? sorted.length - MAX_LANES : 0;
+
+            return (
+              <div
+                key={k}
+                className={`border-r border-[var(--border-color)] p-0.5 sm:p-1 cursor-pointer select-none transition-colors hover:bg-[var(--row-hover)] ${isToday ? 'ring-2 ring-inset ring-[var(--primary)]' : ''}`}
+                style={{ background: 'var(--card-bg-solid)' }}
+                onClick={() => openDayPopup(cd, dayTasks)}
+              >
+                <div className="text-[10px] sm:text-xs font-medium px-0.5 mb-0.5 sm:mb-1" style={{ color: isToday ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: isToday ? 700 : 500 }}>
+                  {cd} {MONTHS[cm].substring(0, 3)}
+                </div>
+                <div className="space-y-[2px]">
+                   {shown.map(({ spanRow, kind }) => {
+                       const { task, color } = spanRow;
+                       const isCompleted = task.status === 'Completed';
+                       const pill = kind === 'single' ? 'rounded mx-0.5' : kind === 'start' ? 'rounded-l ml-0.5 mr-0 pr-0' : kind === 'end' ? 'rounded-r ml-0 mr-0.5 pl-0' : 'ml-0 mr-0 rounded-none px-0';
+                       return (
+                         <div
+                           key={task.id + kind}
+                           className={`text-[9px] sm:text-[10px] px-1 sm:px-1.5 py-[2px] truncate leading-tight ${pill} ${isCompleted ? 'opacity-60 line-through' : ''}`}
+                           style={{ backgroundColor: color.bg, color: color.text }}
+                           title={task.title}
+                           onClick={(e) => { e.stopPropagation(); handleTaskClick(task.id); }}
+                         >
+                           {(kind === 'single' || kind === 'start') ? task.title : '\u00A0'}
+                         </div>
+                       );
+                   })}
+                   {hidden > 0 && (
+                     <button type="button" onClick={(e) => { e.stopPropagation(); openDayPopup(cd, dayTasks); }} className="text-[9px] sm:text-[10px] text-gray-500 hover:text-blue-600 px-1 py-[1px] rounded w-full text-left hover:bg-blue-50/80 transition-colors">
+                       +{hidden} more
+                     </button>
+                   )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {viewMode === 'day' && (() => {
+        const d = new Date(currentDate);
+        const cy = d.getFullYear();
+        const cm = d.getMonth();
+        const cd = d.getDate();
+        const k = `${cy}-${cm}-${cd}`;
+        const daySpans = spanMap.get(k) ?? [];
+        const dayTasks = [...new Map(daySpans.map(s => [s.spanRow.task.id, s.spanRow.task])).values()];
+
+        return (
+          <div className="border border-[var(--border-color)] rounded-xl p-4 sm:p-6 bg-[var(--card-bg-solid)] min-h-[400px]">
+            {dayTasks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center pt-20 pb-20 text-[var(--text-tertiary)] text-[14px]">
+                <p>No tasks scheduled for this day.</p>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {dayTasks.map((task) => {
+                  const live = tasks.find((t) => t.id === task.id) ?? task;
+                  const isCompleted = live.status === 'Completed';
+                  const col = taskColor(task.id);
+
+                  let timeInfo = '';
+                  if (live.start_date) timeInfo += live.start_date;
+                  if (live.start_time) timeInfo += (timeInfo ? ' ' : '') + live.start_time;
+                  if (live.end_time) timeInfo += ' – ' + live.end_time;
+                  if ((live.estimate_deadline || live.end_date) && (live.estimate_deadline || live.end_date) !== live.start_date) {
+                    timeInfo += (timeInfo ? ' · deadline ' : 'Deadline: ') + (live.estimate_deadline || live.end_date);
+                  }
+
+                  return (
+                    <li key={task.id}>
+                      <div className="flex gap-3 sm:gap-4 px-4 py-3 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ border: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }}>
+                        <div className="w-1.5 shrink-0 rounded-full self-stretch" style={{ backgroundColor: col.bg }} aria-hidden />
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); void handleToggleComplete(task); }}
+                          className="mt-1 h-5 w-5 shrink-0 rounded-md border-2 flex items-center justify-center transition-colors"
+                          style={isCompleted ? { background: 'var(--success)', borderColor: 'var(--success)', color: '#fff' } : { borderColor: 'var(--text-tertiary)' }}
+                        >
+                          {isCompleted && <Check size={12} strokeWidth={3} />}
+                        </button>
+                        <div className="min-w-0 flex-1 cursor-pointer" onClick={() => handleTaskClick(task.id)}>
+                          <div className="text-[14px] sm:text-[15px] font-semibold leading-snug transition-all" style={{ color: isCompleted ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: isCompleted ? 'line-through' : 'none' }}>
+                            {live.title}
+                          </div>
+                          {timeInfo && (
+                            <div className="flex items-center gap-1 mt-1.5 text-[11px] sm:text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                              <Clock size={12} className="shrink-0" />
+                              <span>{timeInfo}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            <span className={`inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium border ${STATUS_TEXT_COLORS[live.status] || 'text-gray-600 bg-gray-50 border-gray-200'}`}>
+                              {live.status}
+                            </span>
+                            {live.priority && (
+                              <span className={`inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium border ${PRIORITY_COLORS[live.priority] || 'text-gray-500 bg-gray-50 border-gray-200'}`}>
+                                {live.priority}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
+
+      {viewMode === 'year' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+          {Array.from({ length: 12 }).map((_, mIdx) => {
+            const mDays = getDaysInMonth(year, mIdx);
+            const mFirstDay = getFirstDayOfWeek(year, mIdx);
+            const mCells: (number | null)[] = [];
+            for (let i = 0; i < mFirstDay; i++) mCells.push(null);
+            for (let d = 1; d <= mDays; d++) mCells.push(d);
+
+            return (
+              <div key={mIdx} className="border border-[var(--border-color)] rounded-xl overflow-hidden bg-[var(--card-bg-solid)] p-3">
+                <div className="text-[14px] font-bold mb-2 ml-1" style={{ color: 'var(--primary)' }}>{MONTHS[mIdx]}</div>
+                <div className="grid grid-cols-7 gap-y-1">
+                  {DAYS_SHORT.map((day, i) => (
+                    <div key={'h'+i} className="text-center text-[10px] font-medium mb-1" style={{ color: 'var(--text-tertiary)' }}>{day}</div>
+                  ))}
+                  {mCells.map((day, i) => {
+                    if (!day) return <div key={`empty-${i}`} />;
+                    const k = `${year}-${mIdx}-${day}`;
+                    const daySpans = spanMap.get(k) ?? [];
+                    const hasTasks = daySpans.length > 0;
+                    const isToday = today.getFullYear() === year && today.getMonth() === mIdx && today.getDate() === day;
+                    return (
+                       <div key={day} className="flex justify-center items-center h-7 relative cursor-pointer" onClick={() => {
+                          setCurrentDate(new Date(year, mIdx, day));
+                          setViewMode('day');
+                       }}>
+                         <div className={`w-6 h-6 flex items-center justify-center rounded-full text-[11px] ${hasTasks ? 'font-bold' : ''} hover:bg-[var(--sidebar-hover)] transition-colors`}
+                              style={{ 
+                                color: isToday ? '#fff' : (hasTasks ? 'var(--text-primary)' : 'var(--text-secondary)'),
+                                background: isToday ? 'var(--primary)' : 'transparent'
+                              }}>
+                           {day}
+                         </div>
+                         {hasTasks && !isToday && <div className="absolute bottom-[2px] w-1 h-1 rounded-full bg-[var(--primary)]" />}
+                       </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── day popup ── */}
       {dayPopup && (
