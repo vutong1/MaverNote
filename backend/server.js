@@ -1134,7 +1134,7 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
     if (status_ne) { query += ` AND status != $${paramIdx++}`; params.push(status_ne); }
     if (deadline_within_days) {
       const days = Math.min(Math.max(parseInt(deadline_within_days, 10) || 7, 1), 365);
-      query += ` AND deadline_date IS NOT NULL AND deadline_date <= CURRENT_DATE + $${paramIdx++}::int`;
+      query += ` AND deadline_date IS NOT NULL AND deadline_date <= CURRENT_DATE + ($${paramIdx++} * INTERVAL '1 day')`;
       params.push(days);
     }
 

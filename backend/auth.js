@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -254,12 +254,22 @@ router.get('/ws-ticket', requireAuth, (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
     // token_version is already on req.user from requireAuth (no extra DB query needed)
-    const tv = Number(req.user.token_version ?? 0);
-    const ticket = jwt.sign(
-      { sub: req.user.id, email: req.user.email, role: req.user.role, tv },
-      JWT_SECRET,
-      { expiresIn: '5m' },
-    );
+    const tv = typeof req.user.token_version === 'number' ? req.user.token_version : Number(req.user.token_version ?? 0);
+    if (!Number.isFinite(tv)) {
+      console.error('GET /api/auth/ws-ticket: invalid token_version on req.user:', req.user.token_version);
+      return res.status(500).json({ error: 'Internal server error: invalid session state' });
+    }
+    let ticket;
+    try {
+      ticket = jwt.sign(
+        { sub: req.user.id, email: req.user.email, role: req.user.role, tv },
+        JWT_SECRET,
+        { expiresIn: '5m' },
+      );
+    } catch (signErr) {
+      console.error('GET /api/auth/ws-ticket jwt.sign error:', signErr);
+      return res.status(500).json({ error: 'Failed to create session ticket' });
+    }
     res.json({ ticket });
   } catch (err) {
     console.error('GET /api/auth/ws-ticket error:', err);

@@ -6,6 +6,8 @@
  * Node server and forwards cookies + streaming body to BACKEND_URL.
  *
  * When Nginx sends /api/* straight to the backend container, this handler is never hit.
+ *
+ * Fix (2026-04): Added proper SSE headers and error handling for ERR_HTTP2_PROTOCOL_ERROR.
  */
 
 import type { NextRequest } from 'next/server';
@@ -25,6 +27,8 @@ export async function GET(request: NextRequest) {
       method: 'GET',
       headers: {
         cookie: request.headers.get('cookie') || '',
+        accept: 'text/event-stream',
+        'cache-control': 'no-cache',
       },
       cache: 'no-store',
     });
@@ -36,14 +40,23 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const headers = new Headers();
-  const ct = res.headers.get('content-type');
-  if (ct) headers.set('Content-Type', ct);
-  headers.set('Cache-Control', 'no-cache, no-store, no-transform');
-  headers.set('X-Accel-Buffering', 'no');
+  if (res.status !== 200) {
+    const body = await res.text().catch(() => '');
+    return new Response(body || JSON.stringify({ error: 'Upstream error' }), {
+      status: res.status,
+      headers: { 'Content-Type': res.headers.get('content-type') || 'application/json' },
+    });
+  }
+
+  const responseHeaders = new Headers();
+  responseHeaders.set('Content-Type', 'text/event-stream; charset=utf-8');
+  responseHeaders.set('Cache-Control', 'no-cache, no-store, no-transform');
+  responseHeaders.set('X-Accel-Buffering', 'no');
+  responseHeaders.set('X-Content-Type-Options', 'nosniff');
+  // Do NOT set Transfer-Encoding or Connection — hop-by-hop headers are managed by the Node runtime.
 
   return new Response(res.body, {
-    status: res.status,
-    headers,
+    status: 200,
+    headers: responseHeaders,
   });
 }
