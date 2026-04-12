@@ -9,6 +9,27 @@ const { normalizeShareScope } = require('./share-scope');
 const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
 
+// Storage quota helpers (mirrors server.js logic, uses same DB)
+async function aiCheckStorageQuota(userId, estimatedBytes) {
+  if (!userId || userId === '__api_token__') return { allowed: true };
+  const row = await queryOne('SELECT storage_used_bytes, storage_limit_bytes FROM users WHERE id = $1', [userId]);
+  if (!row) return { allowed: true };
+  const used = Number(row.storage_used_bytes) || 0;
+  const limit = Number(row.storage_limit_bytes) || 0;
+  if (limit < 0) return { allowed: true };
+  if (limit === 0) return estimatedBytes > 0 ? { allowed: false, current: used, limit: 0 } : { allowed: true };
+  if (used + estimatedBytes > limit) return { allowed: false, current: used, limit };
+  return { allowed: true };
+}
+async function aiAddStorage(userId, bytes) {
+  if (!userId || userId === '__api_token__' || !(bytes > 0)) return;
+  await execute('UPDATE users SET storage_used_bytes = storage_used_bytes + $1 WHERE id = $2', [bytes, userId]);
+}
+async function aiFreeStorage(userId, bytes) {
+  if (!userId || userId === '__api_token__' || !(bytes > 0)) return;
+  await execute('UPDATE users SET storage_used_bytes = GREATEST(0, storage_used_bytes - $1) WHERE id = $2', [bytes, userId]);
+}
+
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
 // Module-level Vietnam timezone formatters
@@ -1455,13 +1476,19 @@ async function executeTool(name, rawArgs, context) {
           const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
           if (!catOk) return { error: 'Category not found or access denied' };
         }
+        const docTitle = args.title || 'Untitled';
+        const docContent = args.content || '';
+        const estimatedBytes = Buffer.byteLength(docTitle + docContent, 'utf8');
+        const quota = await aiCheckStorageQuota(context.user_id, estimatedBytes);
+        if (!quota.allowed) return { error: 'Storage quota exceeded' };
         const maxOrder = parent_id
           ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id = $1 AND workspace_id = $2', [parent_id, workspaceId])
           : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
         await execute(
           'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [id, args.title || 'Untitled', args.content || '', parent_id, args.category_id || null, maxOrder.next, workspaceId]
+          [id, docTitle, docContent, parent_id, args.category_id || null, maxOrder.next, workspaceId]
         );
+        await aiAddStorage(context.user_id, estimatedBytes);
         const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [id]);
         return { doc };
       }
@@ -1496,19 +1523,23 @@ async function executeTool(name, rawArgs, context) {
       case 'delete_doc': {
         const existing = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
         if (!existing || existing.workspace_id !== workspaceId) return { error: 'Document not found' };
-        const allDocIds = (await queryAll(
+        const allDocs = await queryAll(
           `WITH RECURSIVE tree(id) AS (
             SELECT id FROM docs WHERE id = $1
             UNION ALL
             SELECT d.id FROM docs d INNER JOIN tree t ON d.parent_id = t.id
           ) SELECT id FROM tree`,
           [args.doc_id]
-        )).map(r => r.id);
-
+        );
+        const allDocIds = allDocs.map(r => r.id);
+        // Compute total bytes to free before deletion
+        const docsToFree = await queryAll('SELECT title, content FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
+        const totalBytes = docsToFree.reduce((s, d) => s + Buffer.byteLength((d.title || '') + (d.content || ''), 'utf8'), 0);
         await transaction(async (client) => {
           await client.execute('DELETE FROM shares WHERE doc_id = ANY($1::text[])', [allDocIds]);
           await client.execute('DELETE FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
         });
+        await aiFreeStorage(context.user_id, totalBytes);
         return { ok: true, deleted: args.doc_id };
       }
       case 'list_shares': {

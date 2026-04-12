@@ -1,16 +1,17 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from '@/lib/api';
+import AuthGuard from '@/components/AuthGuard';
+import RelationshipAssistantChat from '@/components/RelationshipAssistantChat';
 import {
-  Users, Plus, Search, X, ChevronLeft, Edit3, Trash2, MessageSquare,
+  Users, Plus, Search, X, ChevronLeft, Edit3, Trash2,
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
-  Heart, TrendingUp, TrendingDown, AlertCircle, Send, RotateCcw,
-  Filter, BarChart2, Loader2, Bot, Sparkles, ChevronDown, ChevronUp,
+  Heart, TrendingUp, TrendingDown, AlertCircle,
+  Filter, BarChart2, Loader2, ChevronDown, ChevronUp,
   UserCheck, Award, Flame, Handshake,
 } from 'lucide-react';
 
@@ -80,7 +81,7 @@ interface Analytics {
   needs_attention: Relationship[];
 }
 
-type Tab = 'contacts' | 'analytics' | 'ai';
+type Tab = 'contacts' | 'analytics';
 type ViewMode = 'grid' | 'list';
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -130,8 +131,6 @@ const INTERACTION_TYPES: { value: InteractionType; label: string; emoji: string;
   { value: 'negative', label: 'Negative Event', emoji: '❌', defaultDelta: -20, color: '#ff3b30' },
   { value: 'resolved', label: 'Conflict Resolved', emoji: '🕊️', defaultDelta: 10, color: '#007aff' },
 ];
-
-const AI_ACCENT = '#a855f7';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -218,180 +217,6 @@ function Avatar({ name, avatar, size = 44, color }: { name: string; avatar?: str
       fontWeight: 700, fontSize: size * 0.33, color: bg, flexShrink: 0,
     }}>
       {getInitials(name)}
-    </div>
-  );
-}
-
-// ── AI Chat Component ─────────────────────────────────────────────────────────
-
-const MAX_AI_MESSAGES = 14;
-
-function RelationshipAIChat({ onRefresh }: { onRefresh: () => void }) {
-  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([]);
-  const [value, setValue] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [streaming, setStreaming] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
-
-  const send = useCallback(async () => {
-    const text = value.trim();
-    if (!text || loading || streaming) return;
-    const history = [...messages, { role: 'user' as const, content: text }].slice(-MAX_AI_MESSAGES);
-    setMessages(history);
-    setValue('');
-    if (inputRef.current) inputRef.current.style.height = '40px';
-    setLoading(true);
-    setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
-    let accumulated = '';
-    try {
-      await api.ai.chatStream(
-        { messages: history, context: { assistant_mode: 'relationship' } },
-        (token: string) => {
-          if (!accumulated) { setLoading(false); setStreaming(true); }
-          accumulated += token;
-          setMessages(prev => {
-            const upd = [...prev];
-            const last = upd.length - 1;
-            if (last >= 0 && upd[last].role === 'assistant') upd[last] = { role: 'assistant', content: accumulated };
-            return upd.slice(-MAX_AI_MESSAGES);
-          });
-        },
-        (err: string) => {
-          setLoading(false); setStreaming(false);
-          setMessages(prev => {
-            const upd = [...prev];
-            const last = upd.length - 1;
-            if (last >= 0 && upd[last].role === 'assistant') upd[last] = { role: 'assistant', content: `**Error:** ${err}` };
-            return upd;
-          });
-        },
-      );
-      setStreaming(false);
-      onRefresh();
-    } catch (e) {
-      setLoading(false); setStreaming(false);
-      const msg = e instanceof Error ? e.message : 'Request failed';
-      setMessages(prev => {
-        const upd = [...prev];
-        const last = upd.length - 1;
-        if (last >= 0 && upd[last].role === 'assistant') upd[last] = { role: 'assistant', content: `**Error:** ${msg}` };
-        return upd;
-      });
-    }
-  }, [value, messages, loading, streaming, onRefresh]);
-
-  const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-  };
-
-  const SUGGESTIONS = [
-    'Tóm tắt các mối quan hệ quan trọng nhất của tôi',
-    'Ai đã giúp tôi nhiều nhất? Tôi cần tri ân ai?',
-    'Tôi chưa liên lạc với ai lâu nhất? Nhắc tôi reconnect',
-    'Phân tích karma score của tôi và đưa ra lời khuyên',
-  ];
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* Header */}
-      <div style={{ padding: '16px 20px 12px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div style={{ width: 36, height: 36, borderRadius: '50%', background: `color-mix(in srgb, ${AI_ACCENT} 15%, transparent)`, border: `1.5px solid color-mix(in srgb, ${AI_ACCENT} 35%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Bot size={18} style={{ color: AI_ACCENT }} />
-        </div>
-        <div>
-          <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>Relationship Assistant</div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>AI-powered relationship coach</div>
-        </div>
-        {messages.length > 0 && (
-          <button onClick={() => setMessages([])} title="Clear chat" style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)', padding: 4, borderRadius: 6 }}>
-            <RotateCcw size={14} />
-          </button>
-        )}
-      </div>
-
-      {/* Messages */}
-      <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {messages.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '24px 0' }}>
-            <div style={{ width: 56, height: 56, borderRadius: '50%', background: `color-mix(in srgb, ${AI_ACCENT} 12%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
-              <Sparkles size={24} style={{ color: AI_ACCENT }} />
-            </div>
-            <div style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-primary)', marginBottom: 6 }}>Relationship Assistant</div>
-            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginBottom: 20, maxWidth: 280, margin: '0 auto 20px' }}>
-              Tôi có thể giúp bạn phân tích, quản lý và vun đắp các mối quan hệ quan trọng trong cuộc sống.
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {SUGGESTIONS.map((s, i) => (
-                <button key={i} onClick={() => { setValue(s); inputRef.current?.focus(); }}
-                  style={{ background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s' }}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} style={{ display: 'flex', flexDirection: m.role === 'user' ? 'row-reverse' : 'row', gap: 8 }}>
-            {m.role === 'assistant' && (
-              <div style={{ width: 28, height: 28, borderRadius: '50%', background: `color-mix(in srgb, ${AI_ACCENT} 15%, transparent)`, border: `1.5px solid color-mix(in srgb, ${AI_ACCENT} 30%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 2 }}>
-                <Bot size={13} style={{ color: AI_ACCENT }} />
-              </div>
-            )}
-            <div style={{
-              maxWidth: '80%',
-              padding: '8px 12px',
-              borderRadius: m.role === 'user' ? '12px 4px 12px 12px' : '4px 12px 12px 12px',
-              background: m.role === 'user'
-                ? `color-mix(in srgb, ${AI_ACCENT} 15%, transparent)`
-                : 'var(--card-bg)',
-              border: m.role === 'user'
-                ? `1px solid color-mix(in srgb, ${AI_ACCENT} 25%, transparent)`
-                : '1px solid var(--border-color)',
-              fontSize: 13, lineHeight: 1.5, color: 'var(--text-primary)',
-            }}>
-              {m.role === 'assistant' && m.content === '' && loading
-                ? <div style={{ display: 'flex', gap: 4, alignItems: 'center', padding: '4px 0' }}>
-                    {[0, 1, 2].map(j => <div key={j} style={{ width: 6, height: 6, borderRadius: '50%', background: AI_ACCENT, animation: `pulse 1s ${j * 0.2}s infinite` }} />)}
-                  </div>
-                : m.role === 'assistant'
-                  ? <div className="ai-chat-md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown></div>
-                  : <span>{m.content}</span>
-              }
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Input */}
-      <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-color)' }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', background: 'var(--sidebar-hover)', borderRadius: 12, border: '1px solid var(--border-color)', padding: '6px 8px 6px 12px' }}>
-          <textarea
-            ref={inputRef}
-            value={value}
-            onChange={e => { setValue(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
-            onKeyDown={handleKey}
-            placeholder="Hỏi về mối quan hệ của bạn..."
-            rows={1}
-            style={{ flex: 1, background: 'none', border: 'none', outline: 'none', resize: 'none', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5, minHeight: 28, maxHeight: 120 }}
-          />
-          <button
-            onClick={send}
-            disabled={!value.trim() || loading || streaming}
-            style={{
-              width: 32, height: 32, borderRadius: 8, border: 'none', cursor: !value.trim() || loading || streaming ? 'default' : 'pointer',
-              background: !value.trim() || loading || streaming ? 'var(--border-color)' : AI_ACCENT,
-              color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, transition: 'background 0.15s',
-            }}
-          >
-            {loading || streaming ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -771,7 +596,7 @@ function ContactDetail({ contact, interactions, onBack, onEdit, onLogInteraction
           {contact.phone && <InfoItem icon={<Phone size={13} />} label="Phone" value={contact.phone} />}
           {contact.email && <InfoItem icon={<Mail size={13} />} label="Email" value={contact.email} />}
           {contact.address && <InfoItem icon={<MapPin size={13} />} label="Address" value={contact.address} />}
-          {contact.age && <InfoItem icon={<Calendar size={13} />} label="Age" value={`${contact.age} years`} />}
+          {contact.age != null && <InfoItem icon={<Calendar size={13} />} label="Age" value={`${contact.age} years`} />}
           {contact.birthday && <InfoItem icon={<Calendar size={13} />} label="Birthday" value={contact.birthday} />}
           {contact.years_known > 0 && <InfoItem icon={<Clock size={13} />} label="Known for" value={`${contact.years_known} year${contact.years_known !== 1 ? 's' : ''}`} />}
         </div>
@@ -1015,8 +840,15 @@ function StatCard({ label, value, icon, color }: { label: string; value: string;
 type PanelMode = 'list' | 'detail' | 'add' | 'edit' | 'log_interaction';
 
 export default function RelationshipsPage() {
-  const { user, loading: authLoading } = useAuth();
-  const router = useRouter();
+  return (
+    <AuthGuard>
+      <RelationshipsInner />
+    </AuthGuard>
+  );
+}
+
+function RelationshipsInner() {
+  const { user } = useAuth();
 
   const [tab, setTab] = useState<Tab>('contacts');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -1035,10 +867,6 @@ export default function RelationshipsPage() {
   const [selectedContact, setSelectedContact] = useState<Relationship | null>(null);
   const [selectedInteractions, setSelectedInteractions] = useState<Interaction[]>([]);
   const [editingContact, setEditingContact] = useState<Relationship | null>(null);
-
-  useEffect(() => {
-    if (!authLoading && !user) { router.push('/login'); }
-  }, [user, authLoading, router]);
 
   const loadContacts = useCallback(async () => {
     try {
@@ -1086,7 +914,7 @@ export default function RelationshipsPage() {
     try {
       const body: Record<string, unknown> = {
         ...form,
-        age: form.age ? Number(form.age) : null,
+        age: form.age !== '' && form.age != null ? Number(form.age) : null,
         years_known: Number(form.years_known),
         tags: form.tags ? form.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
       };
@@ -1129,12 +957,6 @@ export default function RelationshipsPage() {
       await openDetail(selectedContact);
     } catch (e) { console.error(e); }
   };
-
-  if (authLoading) return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-      <Loader2 size={32} style={{ animation: 'spin 1s linear infinite', color: 'var(--primary)' }} />
-    </div>
-  );
 
   // API already filters by search/type/importance — use contacts directly
   const filteredContacts = contacts;
@@ -1184,12 +1006,11 @@ export default function RelationshipsPage() {
 
             {/* Tabs */}
             <div style={{ display: 'flex', gap: 2, marginBottom: 0 }}>
-              {(['contacts', 'analytics', 'ai'] as Tab[]).map(t => (
+              {(['contacts', 'analytics'] as Tab[]).map(t => (
                 <button key={t} onClick={() => setTab(t)}
                   style={{ padding: '8px 16px', border: 'none', background: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: tab === t ? 'var(--primary)' : 'var(--text-tertiary)', borderBottom: `2px solid ${tab === t ? 'var(--primary)' : 'transparent'}`, transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 6 }}>
                   {t === 'contacts' && <><Users size={14} /> Contacts</>}
                   {t === 'analytics' && <><BarChart2 size={14} /> Analytics</>}
-                  {t === 'ai' && <><Bot size={14} /> AI Assistant</>}
                 </button>
               ))}
             </div>
@@ -1197,9 +1018,6 @@ export default function RelationshipsPage() {
 
           {/* Content */}
           <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-            {tab === 'ai' && (
-              <RelationshipAIChat onRefresh={() => { loadContacts(); loadAnalytics(); }} />
-            )}
             {tab === 'analytics' && (
               <AnalyticsPanel analytics={analytics} />
             )}
@@ -1353,6 +1171,7 @@ export default function RelationshipsPage() {
           </div>
         )}
       </div>
+      <RelationshipAssistantChat onAfterAction={() => { void loadContacts(); void loadAnalytics(); }} />
     </>
   );
 }

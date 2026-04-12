@@ -547,6 +547,8 @@ app.delete('/api/workspaces/:id', requireAuth, async (req, res) => {
       await client.execute('DELETE FROM doc_comments WHERE workspace_id = $1', [req.params.id]);
       await client.execute('DELETE FROM time_entries WHERE workspace_id = $1', [req.params.id]);
       await client.execute('DELETE FROM activity_log WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM notifications WHERE workspace_id = $1', [req.params.id]);
+      await client.execute('DELETE FROM workspace_settings WHERE workspace_id = $1', [req.params.id]);
       await client.execute('DELETE FROM tags WHERE workspace_id = $1', [req.params.id]);
       await client.execute('DELETE FROM category_members WHERE category_id IN (SELECT id FROM categories WHERE workspace_id = $1)', [req.params.id]);
       await client.execute('DELETE FROM tasks WHERE workspace_id = $1', [req.params.id]);
@@ -4247,8 +4249,21 @@ app.post('/api/finance/transactions', requireAuth, writeLimiter, async (req, res
 
 app.delete('/api/finance/transactions/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const r = await db.execute('DELETE FROM finance_transactions WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
-    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    const tx = await db.queryOne('SELECT * FROM finance_transactions WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!tx) return res.status(404).json({ error: 'Not found' });
+    await db.transaction(async (client) => {
+      await client.execute('DELETE FROM finance_transactions WHERE id = $1', [req.params.id]);
+      if (tx.jar_id) {
+        const amt = Number(tx.amount);
+        if (tx.type === 'expense') {
+          // Reverse expense: add back the amount
+          await client.execute('UPDATE finance_jars SET balance = balance + $1, updated_at = NOW() WHERE id = $2 AND user_id = $3', [amt, tx.jar_id, req.user.id]);
+        } else if (tx.type === 'income') {
+          // Reverse income: subtract the amount (floor at 0)
+          await client.execute('UPDATE finance_jars SET balance = GREATEST(0, balance - $1), updated_at = NOW() WHERE id = $2 AND user_id = $3', [amt, tx.jar_id, req.user.id]);
+        }
+      }
+    });
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -4533,6 +4548,10 @@ app.post('/api/finance/money-flow', requireAuth, writeLimiter, async (req, res) 
   try {
     const { type, name, amount, expectedDate, recurrence, source, category, jarId, note, isConfirmed, emoji, color } = req.body;
     if (!name || !amount || !expectedDate) return res.status(400).json({ error: 'name, amount, expectedDate required' });
+    if (jarId) {
+      const jar = await db.queryOne('SELECT id FROM finance_jars WHERE id = $1 AND user_id = $2', [jarId, req.user.id]);
+      if (!jar) return res.status(404).json({ error: 'Jar not found' });
+    }
     const id = uuidv4();
     const row = await db.queryOne(
       `INSERT INTO finance_money_flow (id, user_id, type, name, amount, expected_date, recurrence, source, category, jar_id, note, is_confirmed, emoji, color)
@@ -4549,6 +4568,10 @@ app.put('/api/finance/money-flow/:id', requireAuth, writeLimiter, async (req, re
     const existing = await db.queryOne('SELECT * FROM finance_money_flow WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     if (!existing) return res.status(404).json({ error: 'Not found' });
     const { type, name, amount, expectedDate, recurrence, source, category, jarId, note, isConfirmed, isCompleted, emoji, color } = req.body;
+    if (jarId !== undefined && jarId) {
+      const jar = await db.queryOne('SELECT id FROM finance_jars WHERE id = $1 AND user_id = $2', [jarId, req.user.id]);
+      if (!jar) return res.status(404).json({ error: 'Jar not found' });
+    }
     const row = await db.queryOne(
       `UPDATE finance_money_flow SET type=$1, name=$2, amount=$3, expected_date=$4, recurrence=$5, source=$6,
        category=$7, jar_id=$8, note=$9, is_confirmed=$10, is_completed=$11, emoji=$12, color=$13, updated_at=NOW()
