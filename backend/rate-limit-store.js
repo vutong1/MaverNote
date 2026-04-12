@@ -21,7 +21,7 @@ function getClient() {
   const url = process.env.REDIS_URL || 'redis://redis:6379';
   client = new Redis(url, {
     maxRetriesPerRequest: 3,
-    enableOfflineQueue: false,
+    enableOfflineQueue: true,
     retryStrategy(times) {
       if (times > 8) return null;
       return Math.min(times * 200, 3000);

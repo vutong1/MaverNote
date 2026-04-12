@@ -53,6 +53,7 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, payloa
 }
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = 4000;
 
 function safeJsonParse(str, fallback) {
@@ -108,15 +109,15 @@ const rlWrite = rateLimitStore.createRedisStore('write');
 const rlAi = rateLimitStore.createRedisStore('ai');
 if (rlGeneral) console.log('[boot] Rate limits: Redis-backed (multi-instance / multi-worker safe)');
 const generalLimiter = rateLimit({
-  windowMs: 60 * 1000,      // 1 minute
-  max: 300,                  // 300 req/min per IP for general API
+  windowMs: 60 * 1000,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
-  skip: (req) => req.path === '/health', // health check always allowed (req.path under /api is /health)
+  skip: (req) => req.path === '/health',
+  validate: { trustProxy: false, xForwardedForHeader: false },
   ...(rlGeneral ? { store: rlGeneral, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR !== 'false' } : {}),
 });
-/** Per authenticated user (after requireAuth) — mitigates shared-NAT abuse of the IP bucket */
 const userApiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: USER_PER_MIN,
@@ -125,25 +126,27 @@ const userApiLimiter = rateLimit({
   message: { error: 'Too many requests for this account, please slow down.' },
   keyGenerator: (req) => `u:${req.user.id}`,
   skip: (req) => req.path === '/health' || !req.user || req.user.id === '__api_token__',
+  validate: { trustProxy: false, xForwardedForHeader: false },
   ...(rlUser ? { store: rlUser, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR !== 'false' } : {}),
 });
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 60,                   // 60 writes/min per user (falls back to IP for unauthenticated — should not occur on protected routes)
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many write requests, please slow down.' },
   keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `w:${req.user.id}` : `ip:${req.ip}`),
-  // When Redis is store, fail closed on store errors (set RATE_LIMIT_PASS_ON_STORE_ERROR=true to allow traffic if Redis is down)
+  validate: { trustProxy: false, xForwardedForHeader: false, keyGeneratorIpFallback: false },
   ...(rlWrite ? { store: rlWrite, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR === 'true' } : {}),
 });
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 10,                   // 10 AI requests/min per user (expensive operations)
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many AI requests, please slow down.' },
   keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `ai:${req.user.id}` : `ip:${req.ip}`),
+  validate: { trustProxy: false, xForwardedForHeader: false, keyGeneratorIpFallback: false },
   ...(rlAi ? { store: rlAi, passOnStoreError: process.env.RATE_LIMIT_PASS_ON_STORE_ERROR === 'true' } : {}),
 });
 app.use('/api', generalLimiter);
@@ -2570,10 +2573,16 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array required' });
     }
-    if (context?.workspace_id) {
-      await assertWorkspaceAccess(req.user.id, context.workspace_id);
+    const mergedContext = context && typeof context === 'object' ? { ...context } : {};
+    mergedContext.user_id = req.user.id;
+    if (mergedContext.assistant_mode === 'finance') {
+      if (req.user.id === '__api_token__') {
+        return res.status(403).json({ error: 'Money Assistant requires a logged-in user' });
+      }
+    } else if (mergedContext.workspace_id) {
+      await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance)' });
     }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -2582,7 +2591,7 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     if (normalized.length === 0) {
       return res.status(400).json({ error: 'No valid messages' });
     }
-    const result = await runAiChat(normalized, context && typeof context === 'object' ? context : {});
+    const result = await runAiChat(normalized, mergedContext);
     res.json(result);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2602,11 +2611,17 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'messages array required' });
   }
+  const mergedContext = context && typeof context === 'object' ? { ...context } : {};
+  mergedContext.user_id = req.user.id;
   try {
-    if (context?.workspace_id) {
-      await assertWorkspaceAccess(req.user.id, context.workspace_id);
+    if (mergedContext.assistant_mode === 'finance') {
+      if (req.user.id === '__api_token__') {
+        return res.status(403).json({ error: 'Money Assistant requires a logged-in user' });
+      }
+    } else if (mergedContext.workspace_id) {
+      await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance)' });
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2631,8 +2646,11 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   try {
     await runAiChatStream(
       normalized,
-      context && typeof context === 'object' ? context : {},
+      mergedContext,
       (token) => { safeWrite(`data: ${JSON.stringify({ token })}\n\n`); },
+      (evt) => {
+        if (evt && evt.finance_tab) safeWrite(`data: ${JSON.stringify({ finance_tab: evt.finance_tab })}\n\n`);
+      },
     );
     safeWrite(`data: ${JSON.stringify({ model: streamCfg.model })}\n\n`);
   } catch (err) {

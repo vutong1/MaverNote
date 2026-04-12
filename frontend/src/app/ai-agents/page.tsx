@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Banknote,
   Bot,
   Brain,
   Check,
@@ -14,6 +15,7 @@ import {
   EyeOff,
   FileText,
   KeyRound,
+  ListChecks,
   Play,
   RefreshCw,
   Save,
@@ -30,8 +32,6 @@ import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
-
-// â”€â”€ Types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 interface ToolDef {
   name: string;
@@ -51,20 +51,66 @@ interface AiConfig {
   all_tools?: ToolDef[];
 }
 
-type Tab = 'overview' | 'prompt' | 'tools' | 'config';
+type AgentId = 'tasks' | 'money';
+type Tab = 'agents' | 'prompt' | 'tools' | 'config';
 
 const AI_RESULT_PREFIX = 'AI Result:';
+
 const POPULAR_MODELS = [
   'gpt-4o-mini',
   'gpt-4o',
   'gpt-4-turbo',
   'gpt-4.1',
   'gpt-4.1-mini',
-  'gpt-5.4-mini',
   'gpt-3.5-turbo',
 ];
 
-// â”€â”€ Root â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+const AGENTS_META: Record<AgentId, {
+  name: string;
+  description: string;
+  scope: string;
+  icon: React.ReactNode;
+  gradient: string;
+  color: string;
+  badge: string;
+  toolPrefix: string;
+  examples: string[];
+}> = {
+  tasks: {
+    name: 'Tasks Assistant',
+    description: 'Quản lý task, category, document, sprint, share — toàn bộ workspace. Có thể tạo/sửa/xoá task, chạy "execute task" và viết báo cáo vào doc.',
+    scope: 'Workspace (tasks, categories, docs, shares, sprints)',
+    icon: <ListChecks size={22} className="text-white" />,
+    gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
+    color: '#007aff',
+    badge: 'Workspace',
+    toolPrefix: '',
+    examples: [
+      'Tạo 10 task cho dự án redesign website theo sprint Agile.',
+      'Execute task "Research competitors" và viết báo cáo chi tiết.',
+      'Chuyển tất cả task Stalled từ "Q1 Planning" sang "Backlog".',
+      'Tạo reminder 30 phút trước deadline cho tất cả task Important.',
+      'Hiển thị thống kê workspace và tóm tắt những gì cần chú ý.',
+    ],
+  },
+  money: {
+    name: 'Money Assistant',
+    description: 'Quản lý tài chính cá nhân — 7 lọ (jars), giao dịch, nợ, tài sản, mục tiêu tiết kiệm. Hoàn toàn độc lập, không truy cập workspace task/doc.',
+    scope: 'Finance (jars, transactions, debts, assets, goals)',
+    icon: <Banknote size={22} className="text-white" />,
+    gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
+    color: '#00c7be',
+    badge: 'Personal Finance',
+    toolPrefix: 'finance_',
+    examples: [
+      'Tổng quan tài chính của tôi: net worth, nợ, tài sản.',
+      'Phân phối 20 triệu thu nhập vào các lọ.',
+      'Tạo mục tiêu tiết kiệm "Mua nhà" target 500 triệu.',
+      'Thêm chi tiêu 150k cho "Ăn uống" từ lọ Necessities.',
+      'Thanh toán 5 triệu cho khoản nợ credit card.',
+    ],
+  },
+};
 
 export default function AiAgentsPage() {
   return (
@@ -74,13 +120,11 @@ export default function AiAgentsPage() {
   );
 }
 
-// â”€â”€ Main inner component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 function AiAgentsInner() {
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.id ?? '';
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>('agents');
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [execDocs, setExecDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,7 +132,6 @@ function AiAgentsInner() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // Per-tab controlled state
   const [extraInstructions, setExtraInstructions] = useState('');
   const [showBasePrompt, setShowBasePrompt] = useState(false);
   const [disabledTools, setDisabledTools] = useState<Set<string>>(new Set());
@@ -113,7 +156,7 @@ function AiAgentsInner() {
     setCfgMaxRoundsStream(cfg.max_rounds_stream ?? 8);
     setApiKeySet(!!cfg.openai_api_key_set);
     setApiKeyHint(cfg.openai_api_key_hint || '');
-    setCfgApiKey(''); // never pre-fill with real key
+    setCfgApiKey('');
   };
 
   const loadAll = useCallback(async () => {
@@ -169,7 +212,7 @@ function AiAgentsInner() {
   const enabledCount = allTools.length - disabledTools.size;
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-    { key: 'overview', label: 'Overview', icon: <Bot size={13} /> },
+    { key: 'agents', label: 'Agents', icon: <Bot size={13} /> },
     { key: 'prompt', label: 'System Prompt', icon: <MessageSquare size={13} /> },
     { key: 'tools', label: `Tools (${enabledCount}/${allTools.length})`, icon: <Wrench size={13} /> },
     { key: 'config', label: 'Config', icon: <Settings size={13} /> },
@@ -177,7 +220,6 @@ function AiAgentsInner() {
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-      {/* Sticky header + tabs */}
       <div
         className="sticky top-0 z-10 border-b border-[var(--border-color)]"
         style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}
@@ -195,6 +237,12 @@ function AiAgentsInner() {
           <h1 className="text-[15px] font-bold shrink-0" style={{ letterSpacing: '-0.02em' }}>
             AI Agents
           </h1>
+          <span
+            className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+            style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}
+          >
+            2 agents
+          </span>
           {savedMsg && (
             <span
               className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full animate-in fade-in duration-200"
@@ -206,7 +254,7 @@ function AiAgentsInner() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {saving && (
-              <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Savingâ€¦</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Saving...</span>
             )}
             <button
               type="button"
@@ -220,7 +268,6 @@ function AiAgentsInner() {
           </div>
         </div>
 
-        {/* Tab bar */}
         <div className="flex items-end px-6 gap-0.5 overflow-x-auto">
           {TABS.map(t => (
             <button
@@ -241,7 +288,6 @@ function AiAgentsInner() {
         </div>
       </div>
 
-      {/* Error banner */}
       {err && (
         <div
           className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-[13px]"
@@ -255,9 +301,7 @@ function AiAgentsInner() {
       )}
 
       <div className="max-w-4xl mx-auto px-6 py-8">
-        {tab === 'overview' && (
-          <OverviewTab execDocs={execDocs} loading={loading} />
-        )}
+        {tab === 'agents' && <AgentsTab execDocs={execDocs} loading={loading} />}
         {tab === 'prompt' && (
           <PromptTab
             basePrompt={config?.base_prompt_preview ?? ''}
@@ -318,15 +362,17 @@ function AiAgentsInner() {
   );
 }
 
-// â”€â”€ Overview tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- Agents tab (multi-agent overview) --
 
-function OverviewTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean }) {
+function AgentsTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean }) {
+  const [expandedAgent, setExpandedAgent] = useState<AgentId | null>(null);
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {/* Hero */}
       <div
         className="rounded-2xl p-6 flex items-start gap-4"
-        style={{ background: 'color-mix(in srgb, var(--primary) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)' }}
+        style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 18%, transparent)' }}
       >
         <div
           className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
@@ -335,27 +381,108 @@ function OverviewTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean 
           <Sparkles size={18} color="white" />
         </div>
         <div className="space-y-1.5">
-          <div className="text-[15px] font-bold">Autonomous AI Agent</div>
+          <div className="text-[15px] font-bold">Multi-Agent System</div>
           <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            The AI agent has full read/write access to your entire workspace â€” tasks, categories, docs, and
-            shares. Open the chat from the main workspace view and use natural language to execute tasks endâ€‘toâ€‘end.
-            Use the tabs above to customise the system prompt, enable/disable tools, and tune model settings.
+            MaverNote chay 2 AI agent doc lap. Moi agent co cong cu rieng va khong truy cap duoc vao du lieu cua agent kia.
+            Cau hinh chung (model, temperature, API key) duoc chia se o tab <strong>Config</strong>.
           </p>
         </div>
       </div>
 
-      {/* How to execute */}
+      {/* Agent cards */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {(Object.entries(AGENTS_META) as [AgentId, typeof AGENTS_META.tasks][]).map(([id, agent]) => (
+          <div
+            key={id}
+            className="rounded-2xl border overflow-hidden transition-all"
+            style={{
+              borderColor: expandedAgent === id ? agent.color : 'var(--border-color)',
+              background: 'var(--bg-secondary)',
+            }}
+          >
+            {/* Card header */}
+            <div className="p-5">
+              <div className="flex items-start gap-3 mb-3">
+                <div
+                  className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0"
+                  style={{ background: agent.gradient }}
+                >
+                  {agent.icon}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[14px] font-bold">{agent.name}</span>
+                    <span
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                      style={{ background: `color-mix(in srgb, ${agent.color} 12%, transparent)`, color: agent.color }}
+                    >
+                      {agent.badge}
+                    </span>
+                  </div>
+                  <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    {agent.description}
+                  </p>
+                </div>
+              </div>
+
+              {/* Status pills */}
+              <div className="flex items-center gap-2 flex-wrap mb-3">
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full"
+                  style={{ background: 'color-mix(in srgb, var(--success) 10%, transparent)', color: 'var(--success)' }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  Active
+                </span>
+                <span
+                  className="text-[11px] px-2.5 py-1 rounded-full border border-[var(--border-color)]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  {agent.scope}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setExpandedAgent(expandedAgent === id ? null : id)}
+                className="text-[12px] font-semibold flex items-center gap-1 transition-colors hover:opacity-80"
+                style={{ color: agent.color }}
+              >
+                {expandedAgent === id ? 'Thu gon' : 'Xem vi du'}
+                {expandedAgent === id ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            </div>
+
+            {/* Expanded examples */}
+            {expandedAgent === id && (
+              <div className="border-t border-[var(--border-color)] px-5 py-4 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>
+                  Vi du prompt
+                </div>
+                {agent.examples.map((ex, i) => (
+                  <div key={i} className="flex items-start gap-2.5">
+                    <ChevronRight size={12} style={{ color: agent.color }} className="shrink-0 mt-0.5" />
+                    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{ex}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* How it works */}
       <section className="space-y-4">
-        <SectionTitle icon={<Play size={14} />} title="How to execute a task autonomously" />
+        <SectionTitle icon={<Play size={14} />} title="Cach su dung" />
         <div className="rounded-xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--bg-secondary)' }}>
           {[
-            { step: '1', text: 'Open the AI chat (bottom bar â†’ press Enter or click the sparkle icon).' },
-            { step: '2', text: 'Say: "Execute task [name or ID]" â€” e.g. "Execute the market research task".' },
-            { step: '3', text: 'The agent finds the task, creates a result document, does the intellectual work, writes full Markdown findings, marks the task Completed, and gives you the doc link.' },
-            { step: '4', text: 'Open the linked document to see the complete execution report.' },
-          ].map(({ step, text }) => (
+            { step: '1', text: 'Tasks Assistant: Mo thanh chat (thanh duoi cung trang chinh), nhap lenh va nhan Enter.', color: '#007aff' },
+            { step: '2', text: 'Money Assistant: Vao trang /finance, bam nut "Money Assistant" o goc phai duoi.', color: '#00c7be' },
+            { step: '3', text: 'Moi agent chi truy cap du lieu trong pham vi cua no. Tasks Assistant khong the thay Finance va nguoc lai.', color: 'var(--text-secondary)' },
+            { step: '4', text: 'Cau hinh chung (model, temperature, API key) ap dung cho ca 2 agent. Tuy chinh o tab Config.', color: 'var(--text-secondary)' },
+          ].map(({ step, text, color }) => (
             <div key={step} className="flex items-start gap-4 px-5 py-4 border-b border-[var(--border-color)] last:border-0">
-              <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5" style={{ background: 'var(--primary)', color: 'white' }}>{step}</span>
+              <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 text-white" style={{ background: color }}>{step}</span>
               <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{text}</p>
             </div>
           ))}
@@ -364,13 +491,13 @@ function OverviewTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean 
 
       {/* Execution history */}
       <section className="space-y-4">
-        <SectionTitle icon={<FileText size={14} />} title={`Execution history${execDocs.length > 0 ? ` (${execDocs.length})` : ''}`} />
+        <SectionTitle icon={<FileText size={14} />} title={`Lich su thuc thi${execDocs.length > 0 ? ` (${execDocs.length})` : ''}`} />
         {loading ? (
-          <div className="text-[13px] animate-pulse" style={{ color: 'var(--text-tertiary)' }}>Loadingâ€¦</div>
+          <div className="text-[13px] animate-pulse" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>
         ) : execDocs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--border-color)] px-5 py-8 text-center" style={{ color: 'var(--text-tertiary)' }}>
             <FileText size={24} className="mx-auto mb-2 opacity-40" />
-            <p className="text-[13px]">No execution results yet. Ask the agent to "execute task [name]" to get started.</p>
+            <p className="text-[13px]">Chua co ket qua nao. Yeu cau agent "execute task [ten]" de bat dau.</p>
           </div>
         ) : (
           <div className="rounded-xl border border-[var(--border-color)] overflow-hidden divide-y divide-[var(--border-color)]" style={{ background: 'var(--bg-secondary)' }}>
@@ -391,31 +518,11 @@ function OverviewTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean 
           </div>
         )}
       </section>
-
-      {/* Example prompts */}
-      <section className="space-y-4">
-        <SectionTitle icon={<Sparkles size={14} />} title="Example prompts" />
-        <div className="rounded-xl border border-[var(--border-color)] overflow-hidden divide-y divide-[var(--border-color)]" style={{ background: 'var(--bg-secondary)' }}>
-          {[
-            'Execute the "Research competitors" task and write a detailed report.',
-            'Create 10 tasks for a website redesign project in Agile sprints.',
-            'Move all Stalled tasks from "Q1 Planning" to "Backlog" project.',
-            'Duplicate the "Weekly review template" task and schedule it for next Monday.',
-            'Set a reminder 30 minutes before the deadline for all Important tasks.',
-            'Show me the workspace stats and summarise what needs attention.',
-          ].map(p => (
-            <div key={p} className="flex items-start gap-3 px-5 py-3.5">
-              <ChevronRight size={13} style={{ color: 'var(--primary)' }} className="shrink-0 mt-0.5" />
-              <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>{p}</p>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
 
-// â”€â”€ System Prompt tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- System Prompt tab --
 
 interface PromptTabProps {
   basePrompt: string;
@@ -431,10 +538,16 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
   return (
     <div className="space-y-6">
       <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-        The base system prompt is autoâ€‘generated from the workspace context. Use the <strong>Additional Instructions</strong> field to append custom rules, persona, or behaviour guidelines. Changes take effect on the next chat message.
+        Base system prompt duoc tu dong tao tu workspace context. Dung o <strong>Additional Instructions</strong> de them quy tac, persona, hoac huong dan rieng. Thay doi co hieu luc ngay o tin nhan tiep theo.
       </p>
 
-      {/* Base prompt preview (collapsible) */}
+      <div
+        className="rounded-xl p-4 border text-[12px] leading-relaxed"
+        style={{ background: 'color-mix(in srgb, #00c7be 6%, transparent)', borderColor: 'color-mix(in srgb, #00c7be 20%, transparent)', color: 'var(--text-secondary)' }}
+      >
+        <strong style={{ color: '#00c7be' }}>Money Assistant</strong> dung system prompt rieng, tu dong tao cho Finance. Additional Instructions o day se duoc chia se cho ca 2 agent.
+      </div>
+
       <div className="rounded-xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--bg-secondary)' }}>
         <button
           type="button"
@@ -443,7 +556,7 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
         >
           <div className="flex items-center gap-2">
             <Brain size={14} style={{ color: 'var(--text-secondary)' }} />
-            <span className="text-[13px] font-semibold">Base prompt (auto-generated, read-only)</span>
+            <span className="text-[13px] font-semibold">Base prompt (Tasks Assistant, read-only)</span>
           </div>
           {showBase ? <ChevronUp size={14} style={{ color: 'var(--text-tertiary)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-tertiary)' }} />}
         </button>
@@ -453,19 +566,18 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
               className="text-[11px] leading-relaxed whitespace-pre-wrap break-words font-mono overflow-auto max-h-[400px]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              {basePrompt || '(Loadingâ€¦)'}
+              {basePrompt || '(Loading...)'}
             </pre>
           </div>
         )}
       </div>
 
-      {/* Additional instructions editor */}
       <div className="space-y-3">
         <label className="text-[13px] font-semibold flex items-center gap-2" htmlFor="extra-instructions">
           <MessageSquare size={14} style={{ color: 'var(--primary)' }} />
           Additional Instructions
           <span className="text-[11px] font-normal ml-1" style={{ color: 'var(--text-tertiary)' }}>
-            â€” appended to the base prompt
+            (ap dung cho ca 2 agent)
           </span>
         </label>
         <textarea
@@ -473,7 +585,7 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
           value={extra}
           onChange={e => onExtraChange(e.target.value)}
           rows={12}
-          placeholder={`Examples:\n- Always reply only in Vietnamese\n- When creating tasks, default status to "In process"\n- You are a senior software engineering assistant\n- Never delete tasks without explicit confirmation`}
+          placeholder={"Vi du:\n- Luon tra loi bang tieng Viet\n- Khi tao task, mac dinh status la \"In process\"\n- Ban la tro ly ky su phan mem cap cao\n- Khong bao gio xoa task khi chua xac nhan"}
           className="w-full rounded-xl px-4 py-3 text-[13px] font-mono leading-relaxed resize-y outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
           style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
         />
@@ -488,7 +600,7 @@ function PromptTab({ basePrompt, extra, onExtraChange, onSave, saving, showBase,
   );
 }
 
-// â”€â”€ Tools tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- Tools tab --
 
 interface ToolsTabProps {
   tools: ToolDef[];
@@ -503,65 +615,83 @@ function ToolsTab({ tools, disabled, onToggle, enabledCount, onSave, saving }: T
   const enableAll = () => tools.forEach(t => { if (disabled.has(t.name)) onToggle(t.name); });
   const disableAll = () => tools.forEach(t => { if (!disabled.has(t.name)) onToggle(t.name); });
 
+  const taskTools = tools.filter(t => !t.name.startsWith('finance_'));
+  const financeTools = tools.filter(t => t.name.startsWith('finance_'));
+
+  const renderToolGroup = (label: string, color: string, items: ToolDef[]) => (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="w-2 h-2 rounded-full" style={{ background: color }} />
+        <span className="text-[12px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>
+          {label} ({items.filter(t => !disabled.has(t.name)).length}/{items.length})
+        </span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {items.map(t => {
+          const on = !disabled.has(t.name);
+          return (
+            <button
+              key={t.name}
+              type="button"
+              onClick={() => onToggle(t.name)}
+              className="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left hover:border-[var(--primary)] transition-all"
+              style={{
+                background: on ? 'var(--bg-secondary)' : 'color-mix(in srgb, var(--border-color) 30%, transparent)',
+                border: `1px solid ${on ? 'var(--border-color)' : 'color-mix(in srgb, var(--border-color) 50%, transparent)'}`,
+                opacity: on ? 1 : 0.55,
+              }}
+            >
+              <span className="shrink-0 mt-0.5">
+                {on
+                  ? <ToggleRight size={18} style={{ color: 'var(--success)' }} />
+                  : <ToggleLeft size={18} style={{ color: 'var(--text-tertiary)' }} />
+                }
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <code className="text-[11px] font-mono font-bold break-all" style={{ color: on ? 'var(--primary)' : 'var(--text-tertiary)' }}>
+                  {t.name}
+                </code>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {t.description}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-          <strong>{enabledCount}</strong> of <strong>{tools.length}</strong> tools enabled. Disabled tools are hidden from the AI â€” it cannot call them.
+          <strong>{enabledCount}</strong> / <strong>{tools.length}</strong> tools dang bat. Tool bi tat se bi an khoi AI.
         </p>
         <div className="flex items-center gap-2">
           <button type="button" onClick={enableAll} className="text-[12px] px-3 py-1.5 rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
-            Enable all
+            Bat tat ca
           </button>
           <button type="button" onClick={disableAll} className="text-[12px] px-3 py-1.5 rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }}>
-            Disable all
+            Tat tat ca
           </button>
-          <SaveButton onClick={onSave} saving={saving} label="Save tools" />
+          <SaveButton onClick={onSave} saving={saving} label="Luu tools" />
         </div>
       </div>
 
       {tools.length === 0 ? (
-        <div className="text-[13px] animate-pulse" style={{ color: 'var(--text-tertiary)' }}>Loading toolsâ€¦</div>
+        <div className="text-[13px] animate-pulse" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {tools.map(t => {
-            const on = !disabled.has(t.name);
-            return (
-              <button
-                key={t.name}
-                type="button"
-                onClick={() => onToggle(t.name)}
-                className="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left hover:border-[var(--primary)] transition-all"
-                style={{
-                  background: on ? 'var(--bg-secondary)' : 'color-mix(in srgb, var(--border-color) 30%, transparent)',
-                  border: `1px solid ${on ? 'var(--border-color)' : 'color-mix(in srgb, var(--border-color) 50%, transparent)'}`,
-                  opacity: on ? 1 : 0.55,
-                }}
-              >
-                <span className="shrink-0 mt-0.5">
-                  {on
-                    ? <ToggleRight size={18} style={{ color: 'var(--success)' }} />
-                    : <ToggleLeft size={18} style={{ color: 'var(--text-tertiary)' }} />
-                  }
-                </span>
-                <div className="min-w-0 space-y-0.5">
-                  <code className="text-[11px] font-mono font-bold break-all" style={{ color: on ? 'var(--primary)' : 'var(--text-tertiary)' }}>
-                    {t.name}
-                  </code>
-                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    {t.description}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
+        <div className="space-y-8">
+          {taskTools.length > 0 && renderToolGroup('Tasks Assistant tools', '#007aff', taskTools)}
+          {financeTools.length > 0 && renderToolGroup('Money Assistant tools', '#00c7be', financeTools)}
         </div>
       )}
     </div>
   );
 }
 
-// â”€â”€ Config tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- Config tab --
 
 interface ConfigTabProps {
   model: string;
@@ -587,9 +717,13 @@ interface ConfigTabProps {
 function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds, onMaxRoundsChange, maxRoundsStream, onMaxRoundsStreamChange, apiKey, onApiKeyChange, showApiKey, onToggleShowApiKey, apiKeySet, apiKeyHint, onSave, onClearApiKey, saving, isAdmin }: ConfigTabProps) {
   return (
     <div className="space-y-8">
-      <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-        These settings override the server defaults. The values are persisted in the database and take effect immediately on the next request.
-      </p>
+      <div
+        className="rounded-xl p-4 border text-[12px] leading-relaxed"
+        style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', borderColor: 'color-mix(in srgb, var(--primary) 18%, transparent)', color: 'var(--text-secondary)' }}
+      >
+        Cau hinh nay duoc chia se cho <strong style={{ color: 'var(--primary)' }}>ca 2 agent</strong> (Tasks Assistant va Money Assistant).
+        Thay doi co hieu luc ngay o request tiep theo.
+      </div>
 
       <div className="space-y-6">
         {/* Model */}
@@ -622,7 +756,7 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
             ))}
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            The OPENAI_API_KEY env var must be valid for the selected model.
+            OPENAI_API_KEY phai hop le cho model duoc chon.
           </p>
         </div>
 
@@ -652,7 +786,7 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
               type={showApiKey ? 'text' : 'password'}
               value={apiKey}
               onChange={e => onApiKeyChange(e.target.value)}
-              placeholder={apiKeySet ? 'Enter new key to replace current' : 'sk-... (leave blank to use OPENAI_API_KEY env var)'}
+              placeholder={apiKeySet ? 'Nhap key moi de thay the' : 'sk-... (de trong de dung OPENAI_API_KEY env var)'}
               className="w-full rounded-xl px-4 py-2.5 pr-10 text-[13px] font-mono outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
               autoComplete="off"
@@ -669,7 +803,7 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
             </button>
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            Stored in the database. Takes precedence over the <code className="font-mono">OPENAI_API_KEY</code> environment variable. Leave blank to keep current setting.
+            Luu trong DB. Uu tien hon bien moi truong <code className="font-mono">OPENAI_API_KEY</code>. De trong de giu cau hinh hien tai.
           </p>
         </div>
 
@@ -692,8 +826,8 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
             className="w-full accent-[var(--primary)]"
           />
           <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            <span>0 â€” precise / deterministic</span>
-            <span>2 â€” creative / random</span>
+            <span>0 - chinh xac / deterministic</span>
+            <span>2 - sang tao / random</span>
           </div>
         </div>
 
@@ -711,7 +845,7 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
               className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
             />
-            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Max back-and-forth tool calls in one request (1â€“30)</p>
+            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Max luot goi tool trong 1 request (1-30)</p>
           </div>
           <div className="space-y-2">
             <label className="text-[13px] font-semibold" htmlFor="cfg-rounds-stream">Max tool rounds (streaming)</label>
@@ -725,26 +859,26 @@ function ConfigTab({ model, onModelChange, temperature, onTempChange, maxRounds,
               className="w-full rounded-xl px-4 py-2.5 text-[13px] outline-none border border-[var(--border-color)] focus:border-[var(--primary)] transition-colors"
               style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
             />
-            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Used by the streaming chat endpoint (1â€“20)</p>
+            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>Dung boi streaming chat endpoint (1-20)</p>
           </div>
         </div>
       </div>
 
       {isAdmin && (
         <div className="flex justify-end">
-          <SaveButton onClick={onSave} saving={saving} label="Save config" />
+          <SaveButton onClick={onSave} saving={saving} label="Luu config" />
         </div>
       )}
       {!isAdmin && (
-        <div className="text-center text-sm text-mav-tertiary py-4">
-          Only admins can modify AI configuration
+        <div className="text-center text-sm py-4" style={{ color: 'var(--text-tertiary)' }}>
+          Chi admin moi co the thay doi cau hinh AI
         </div>
       )}
     </div>
   );
 }
 
-// â”€â”€ Shared helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// -- Shared helpers --
 
 function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
@@ -766,7 +900,7 @@ function SaveButton({ onClick, saving, label }: { onClick: () => void; saving: b
       className="inline-flex items-center gap-1.5 btn-apple-primary text-[12px] px-4 py-[7px] disabled:opacity-50"
     >
       <Save size={13} />
-      {saving ? 'Savingâ€¦' : label}
+      {saving ? 'Saving...' : label}
     </button>
   );
 }
