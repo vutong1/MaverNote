@@ -490,11 +490,17 @@ function SettingsInner() {
                         Desktop OS notifications (Windows, macOS, Linux) and Android when this tab is open. The backend streams reminder events over SSE; your browser shows them with the system notification UI.
                       </p>
                       <p className="text-[11px] text-mav-tertiary leading-relaxed border-t border-[var(--border-color)] pt-2">
-                        <strong className="text-mav-secondary">iPhone / Safari:</strong> works when the site is open or added to Home Screen (Add to Home Screen). True background push on iOS requires Apple Push certificates and a service worker—not wired in this project yet.
+                        <span className="font-medium text-mav-secondary">Same place as the lock icon menu:</span> In Edge, Chrome, and similar browsers, click the{' '}
+                        <span className="font-medium text-mav-secondary">lock or site icon</span> left of the address bar →{' '}
+                        <span className="font-medium text-mav-secondary">Permissions for this site</span> → set{' '}
+                        <span className="font-medium text-mav-secondary">Notifications</span>. That panel is drawn by the browser; MaverNote cannot open it for you—it only matches what you see after allowing or changing permissions here.
+                      </p>
+                      <p className="text-[11px] text-mav-tertiary leading-relaxed mt-2">
+                        <span className="font-medium text-mav-secondary">iPhone / Safari:</span> works when the site is open or added to Home Screen (Add to Home Screen). True background push on iOS requires Apple Push certificates and a service worker—not wired in this project yet.
                       </p>
                       {browserPerm === 'denied' && (
                         <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-2">
-                          Notifications are blocked for this site. Enable them in your browser site settings, then turn this on again.
+                          Notifications are blocked for this site. Use the lock icon → Permissions for this site → Notifications → Allow, then turn the toggle above on again.
                         </p>
                       )}
                     </div>

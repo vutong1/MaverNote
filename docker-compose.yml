@@ -81,6 +81,10 @@ services:
       PGUSER: mavernote
       PGPASSWORD: ${POSTGRES_PASSWORD:-mavernote}
       PGDATABASE: mavernote
+      # Storage pool: caps sum of all users' storage_limit_bytes (default 50% of disk at MAVERNOTE_STORAGE_DISK_PATH, or set an explicit cap).
+      # MAVERNOTE_STORAGE_POOL_CAP_BYTES: "21474836480"
+      # MAVERNOTE_STORAGE_POOL_FRACTION: "0.5"
+      # MAVERNOTE_STORAGE_DISK_PATH: "/data"
     volumes:
       - backend_data:/data  # persists backups
     networks:

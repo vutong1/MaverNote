@@ -15,6 +15,7 @@ const { startAutoBackup, runBackup, BACKUP_DIR } = require('./backup-scheduler')
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
 const { attachWebSocket, broadcastEntityChange: _rawBroadcastEntityChange } = require('./websocket');
 const cache = require('./cache');
+const { logPoolConfigOnce } = require('./storage-pool');
 
 // Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
 if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
@@ -157,7 +158,12 @@ async function checkStorageQuota(userId, estimatedBytes) {
   // PostgreSQL BIGINT is returned as string by node-postgres — coerce to number
   const used = Number(row.storage_used_bytes) || 0;
   const limit = Number(row.storage_limit_bytes) || 0;
-  if (limit <= 0) return { allowed: true };
+  // 0 = no quota (block growth). Negative = unlimited (reserved / optional sentinel).
+  if (limit < 0) return { allowed: true };
+  if (limit === 0) {
+    if (estimatedBytes > 0) return { allowed: false, current: used, limit: 0 };
+    return { allowed: true };
+  }
   if (used + estimatedBytes > limit) {
     return { allowed: false, current: used, limit };
   }
@@ -3164,11 +3170,13 @@ app.post('/api/import/tasks', writeLimiter, async (req, res) => {
 
 app.get('/api/auth/profile/settings', async (req, res) => {
   try {
+    if (!req.user?.id) return res.status(401).json({ error: 'Authentication required' });
     if (req.user.id === '__api_token__') return res.json({ timezone: 'Asia/Ho_Chi_Minh', email_notify: '' });
     const user = await db.queryOne('SELECT timezone, email_notify FROM users WHERE id = $1', [req.user.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json(user);
   } catch (err) {
+    console.error('GET /api/auth/profile/settings:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -3248,6 +3256,7 @@ async function main() {
   // Only init schema on first worker or non-clustered to avoid migration races
   if (!cluster.isWorker || cluster.worker.id === 1) {
     await db.initSchema();
+    logPoolConfigOnce();
   } else {
     // Other workers wait briefly for schema init to complete
     await new Promise(r => setTimeout(r, 2000));

@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * One-time (per device) prompt to enable Web Notifications.
- * - Native permission dialog only appears after a user gesture (button click).
- * - If permission is already granted, nothing is shown.
- * - "Not now" stores a flag so we do not nag again.
+ * One-time (per device) in-page nudge for Web Notifications.
+ * The browser’s own “Allow / Block” dialog (often near the address bar / lock icon)
+ * cannot be positioned by us — it is drawn by Chrome/Safari/Edge after requestPermission().
+ * This UI only asks the user to click Allow so that native prompt can appear.
  */
 import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
@@ -105,42 +105,43 @@ export default function BrowserNotificationPrompt() {
 
   return (
     <div
-      className="fixed bottom-4 left-4 right-4 z-[100] flex justify-center pointer-events-none px-2 sm:px-0"
+      className="fixed top-0 left-0 right-0 z-[100] flex justify-center pointer-events-none px-2 pt-2 sm:px-4 sm:pt-3"
+      style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}
       role="dialog"
       aria-labelledby="notify-prompt-title"
       aria-describedby="notify-prompt-desc"
     >
       <div
-        className="pointer-events-auto relative max-w-lg w-full rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-4 shadow-lg"
-        style={{ boxShadow: '0 8px 32px rgba(0,0,0,0.12)' }}
+        className="pointer-events-auto relative max-w-3xl w-full min-w-0 overflow-hidden rounded-b-xl border border-t-0 border-[var(--border-color)] bg-[var(--card-bg-solid)] p-4 pt-10 shadow-md sm:rounded-xl sm:border-t sm:pt-4"
+        style={{ boxShadow: '0 8px 24px rgba(0,0,0,0.1)' }}
       >
         <button
           type="button"
           onClick={dismiss}
-          className="absolute right-2 top-2 rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--sidebar-hover)]"
+          className="absolute right-2 top-2 z-[1] rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--sidebar-hover)]"
           aria-label="Dismiss"
         >
           <X size={16} />
         </button>
-        <div className="flex flex-col gap-3 pr-8 sm:flex-row sm:items-center sm:gap-4">
-          <div className="flex shrink-0 items-start gap-3 sm:items-center">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--primary-light)] text-[var(--primary)]">
               <Bell size={20} aria-hidden />
             </div>
-            <div className="min-w-0 flex-1">
-              <p id="notify-prompt-title" className="text-[14px] font-semibold text-[var(--text-primary)]">
+            <div className="flex-1 min-w-0">
+              <p id="notify-prompt-title" className="text-sm font-semibold text-[var(--text-primary)]">
                 Enable desktop notifications?
               </p>
-              <p id="notify-prompt-desc" className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              <p id="notify-prompt-desc" className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 Get task reminders in your system notification area when this site is open. You can change this anytime in Settings.
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:flex-col sm:items-stretch">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={dismiss}
-              className="inline-flex items-center justify-center rounded-lg bg-[var(--sidebar-hover)] px-3 py-2 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--border-color)]"
+              className="inline-flex items-center justify-center rounded-lg bg-[var(--sidebar-hover)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--border-color)]"
             >
               Not now
             </button>
@@ -148,7 +149,7 @@ export default function BrowserNotificationPrompt() {
               type="button"
               disabled={busy}
               onClick={onAllow}
-              className="inline-flex items-center justify-center rounded-lg bg-[var(--primary)] px-4 py-2 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center justify-center rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {busy ? '…' : 'Allow notifications'}
             </button>

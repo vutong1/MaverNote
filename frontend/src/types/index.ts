@@ -173,6 +173,15 @@ export interface AdminStats {
   totalCategories: number;
   totalShares: number;
   totalStorageUsed: number;
+  /** Sum of per-user storage_limit_bytes; must stay ≤ poolCapBytes. */
+  poolCapBytes?: number;
+  poolAllocatedBytes?: number;
+  poolUsedBytes?: number;
+  diskTotalBytes?: number | null;
+  diskFreeBytes?: number | null;
+  diskPath?: string | null;
+  capSource?: 'env' | 'disk' | 'fallback';
+  poolFraction?: number | null;
   recentLogins: Array<{
     id: string;
     email: string;
