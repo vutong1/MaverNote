@@ -11,6 +11,7 @@ import {
   GripVertical,
   X,
   Calendar,
+  Search,
 } from 'lucide-react';
 import { Task } from '@/types';
 import { api } from '@/lib/api';
@@ -126,6 +127,7 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 
 /** Legacy localStorage key (migrated once to API per day). */
 const LEGACY_SCHED_PREFIX = 'tv_sched_';
+const AVAILABLE_TASKS_PAGE_SIZE = 10;
 
 function normalizeScheduleItems(raw: unknown): ScheduledTask[] {
   if (!Array.isArray(raw)) return [];
@@ -175,6 +177,13 @@ function statusColor(s: string): string {
   return 'var(--text-tertiary, #94a3b8)';
 }
 
+/** Hide from Available Tasks — DB uses "Completed"; tolerate casing/whitespace. */
+function isTaskCompletedStatus(status: string | undefined): boolean {
+  return String(status ?? '')
+    .trim()
+    .toLowerCase() === 'completed';
+}
+
 /* ═══════════════════ COMPONENT ═══════════════════ */
 
 interface Props {
@@ -190,6 +199,8 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
   const [dragOverSegment, setDragOverSegment] = useState<Segment | null>(null);
   const [hoveredSlot, setHoveredSlot] = useState<{ segment: Segment; item: ScheduledTask; taskData: Task } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [availableSearch, setAvailableSearch] = useState('');
+  const [availablePage, setAvailablePage] = useState(1);
   const saveGen = useRef(0);
   /** Prevents stale HTTP responses from overwriting state when the user changes day quickly. */
   const loadGen = useRef(0);
@@ -300,10 +311,31 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
     const scheduledIds = new Set(scheduled.map(s => s.taskId));
     return tasks.filter(t => {
       if (scheduledIds.has(t.id)) return false;
-      if (t.status === 'Completed') return false;
+      if (isTaskCompletedStatus(t.status)) return false;
       return true;
     });
   }, [tasks, scheduled]);
+
+  const filteredAvailableTasks = useMemo(() => {
+    const q = availableSearch.trim().toLowerCase();
+    if (!q) return unscheduledTasks;
+    return unscheduledTasks.filter((t) => t.title.toLowerCase().includes(q));
+  }, [unscheduledTasks, availableSearch]);
+
+  const availableTotalPages = Math.max(1, Math.ceil(filteredAvailableTasks.length / AVAILABLE_TASKS_PAGE_SIZE));
+
+  useEffect(() => {
+    setAvailablePage((p) => Math.min(Math.max(1, p), availableTotalPages));
+  }, [availableTotalPages]);
+
+  useEffect(() => {
+    setAvailablePage(1);
+  }, [availableSearch]);
+
+  const paginatedAvailableTasks = useMemo(() => {
+    const start = (availablePage - 1) * AVAILABLE_TASKS_PAGE_SIZE;
+    return filteredAvailableTasks.slice(start, start + AVAILABLE_TASKS_PAGE_SIZE);
+  }, [filteredAvailableTasks, availablePage]);
 
   const scheduledWithData = useMemo(() => {
     const taskMap = new Map(tasks.map(t => [t.id, t]));
@@ -347,27 +379,94 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
     persist(scheduled.filter(s => s.taskId !== taskId));
   }, [scheduled, persist]);
 
-  /* ───── SVG Clock ───── */
+  /* ───── SVG dual clocks: AM (0:00–12:00) · PM (12:00–24:00) — standard 12h face ───── */
+  // AM: 12 is at top (-90°). Each hour = 30°.
+  //   Sleep  0:00–8:00  → angles: -90° → 150°  (8h × 30° = 240°)
+  //   Work   8:00–12:00 → angles: 150° → 270°  (4h × 30° = 120°)
+  // PM: same face, 12 at top.
+  //   Work   12:00–16:00 → 0:00–4:00 positions: -90° → 30°  (4h × 30° = 120°)
+  //   Personal 16:00–24:00 → 4:00–12:00 positions: 30° → 270° (8h × 30° = 240°)
 
-  const CX = 200, CY = 200, R = 170, INNER_R = 100, TASK_R = 138;
+  const CX = 200,
+    CY = 200,
+    R = 170,
+    INNER_R = 100,
+    TASK_R = 138;
 
-  const nowAngle = useMemo(() => {
+  /** Hour H (0–12) → angle on 12h face. 12 = top = -90°. */
+  function hourToAngle12(h: number): number {
+    return (h / 12) * 360 - 90;
+  }
+
+  /** Wall time → AM hand angle (0:00–11:59). Null if 12:00–23:59. */
+  const nowAngleAM = useMemo(() => {
     const h = now.getHours();
     const m = now.getMinutes();
-    const totalMinutes = h * 60 + m;
-    return (totalMinutes / 1440) * 360 - 90;
+    if (h >= 12) return null;
+    return hourToAngle12(h + m / 60);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [now]);
 
-  // Compute task arcs
-  const taskArcs = useMemo(() => {
-    return scheduledWithData.map(item => {
-      const seg = SEGMENTS.find(s => s.id === item.segment)!;
-      const startFrac = item.startMinute / 480;
-      const durFrac = item.durationMinutes / 480;
-      const startAngle = seg.startAngle + startFrac * seg.sweepAngle;
-      const endAngle = startAngle + durFrac * seg.sweepAngle;
-      return { ...item, startAngle, endAngle };
-    });
+  /** Wall time → PM hand angle (12:00–23:59 mapped as 0:00–11:59 on face). Null if 0:00–11:59. */
+  const nowAnglePM = useMemo(() => {
+    const h = now.getHours();
+    const m = now.getMinutes();
+    if (h < 12) return null;
+    return hourToAngle12((h - 12) + m / 60);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now]);
+
+  /**
+   * Task arcs for AM clock.
+   * Sleep  segment: startMinute offset from 0:00 → maps to 12h face hour 0–8 (angles -90°→150°)
+   * Work   segment: only first 4h (0–239 min offset from 8:00) visible on AM; maps to hour 8–12 (150°→270°)
+   */
+  const taskArcsAM = useMemo(() => {
+    const arcs: Array<typeof scheduledWithData[0] & { startAngle: number; endAngle: number }> = [];
+    for (const item of scheduledWithData) {
+      if (item.segment === 'sleep') {
+        // offset 0–480 maps to 0:00–8:00 → angles -90°→150°
+        const startH = item.startMinute / 60;
+        const endH = (item.startMinute + item.durationMinutes) / 60;
+        arcs.push({ ...item, startAngle: hourToAngle12(startH), endAngle: hourToAngle12(Math.min(endH, 8)) });
+      } else if (item.segment === 'work') {
+        // work offset 0 = 8:00, max 480 = 16:00. AM shows 8:00–12:00 (offset 0–240)
+        const clampedStart = Math.min(item.startMinute, 240);
+        const clampedEnd = Math.min(item.startMinute + item.durationMinutes, 240);
+        if (clampedEnd <= clampedStart) continue;
+        const startH = 8 + clampedStart / 60;
+        const endH = 8 + clampedEnd / 60;
+        arcs.push({ ...item, startAngle: hourToAngle12(startH), endAngle: hourToAngle12(endH) });
+      }
+    }
+    return arcs;
+  }, [scheduledWithData]);
+
+  /**
+   * Task arcs for PM clock.
+   * Work   segment: second 4h (offset 240–480 from 8:00 = 12:00–16:00) → face hours 0–4 (-90°→30°)
+   * Personal segment: offset 0–480 = 16:00–24:00 → face hours 4–12 (30°→270°)
+   */
+  const taskArcsPM = useMemo(() => {
+    const arcs: Array<typeof scheduledWithData[0] & { startAngle: number; endAngle: number }> = [];
+    for (const item of scheduledWithData) {
+      if (item.segment === 'work') {
+        // PM shows 12:00–16:00 = work offset 240–480
+        const clampedStart = Math.max(item.startMinute, 240);
+        const clampedEnd = Math.min(item.startMinute + item.durationMinutes, 480);
+        if (clampedEnd <= clampedStart) continue;
+        // map to PM face: 12:00=0h on face, 16:00=4h on face
+        const startH = (clampedStart - 240) / 60;
+        const endH = (clampedEnd - 240) / 60;
+        arcs.push({ ...item, startAngle: hourToAngle12(startH), endAngle: hourToAngle12(endH) });
+      } else if (item.segment === 'personal') {
+        // personal offset 0 = 16:00 = 4h on PM face, offset 480 = 24:00 = 12h on PM face
+        const startH = 4 + item.startMinute / 60;
+        const endH = 4 + (item.startMinute + item.durationMinutes) / 60;
+        arcs.push({ ...item, startAngle: hourToAngle12(Math.min(startH, 12)), endAngle: hourToAngle12(Math.min(endH, 12)) });
+      }
+    }
+    return arcs;
   }, [scheduledWithData]);
 
   return (
@@ -424,187 +523,260 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
       </div>
 
       <div className="flex flex-col xl:flex-row gap-6 p-6 max-w-[1400px] mx-auto">
-        {/* ═══ LEFT: Clock ═══ */}
+        {/* ═══ LEFT: Dual clocks — Day (Work + Personal) · Night (Sleep) ═══ */}
         <div className="flex-1 flex flex-col items-center">
-          <div className="relative" style={{ width: 400, height: 400 }}>
-            <svg
-              viewBox="0 0 400 400"
-              width={400}
-              height={400}
-              className="time-visual-clock"
-            >
-              <defs>
-                {SEGMENTS.map(seg => (
-                  <linearGradient key={seg.id} id={`grad-${seg.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor={seg.color} stopOpacity={0.15} />
-                    <stop offset="100%" stopColor={seg.color} stopOpacity={0.05} />
-                  </linearGradient>
-                ))}
-                <filter id="clock-shadow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feDropShadow dx="0" dy="4" stdDeviation="12" floodOpacity="0.08" />
-                </filter>
-                <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="3" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              {/* Background circle */}
-              <circle cx={CX} cy={CY} r={R + 8} fill="var(--card-bg, #fff)" filter="url(#clock-shadow)" />
-              <circle cx={CX} cy={CY} r={R + 2} fill="none" stroke="var(--border-color)" strokeWidth={1} />
-
-              {/* Segment arcs */}
-              {SEGMENTS.map(seg => {
-                const isOver = dragOverSegment === seg.id;
-                return (
-                  <g key={seg.id}>
-                    {/* Filled segment */}
+          <div className="relative w-full max-w-[880px] flex flex-col items-center">
+            <div className="flex flex-col lg:flex-row items-start justify-center gap-8 lg:gap-10 w-full">
+              {/* ── Day dial: 8:00→24:00, Work 180° + Personal 180° ── */}
+              <div className="flex flex-col items-center mx-auto">
+                <div className="flex items-center gap-2 mb-1">
+                  <Sun size={14} style={{ color: '#f59e0b' }} aria-hidden />
+                  <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+                    Day · 8:00–24:00
+                  </span>
+                </div>
+                <p className="text-[10px] font-medium mb-2 text-center max-w-[280px]" style={{ color: 'var(--text-tertiary)' }}>
+                  Work + Personal — two 8h halves of your waking day
+                </p>
+                <div className="relative" style={{ width: 340, height: 340 }}>
+                  <svg viewBox="0 0 400 400" width={340} height={340} className="time-visual-clock">
+                    <defs>
+                      <linearGradient id="tv-grad-work" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.15} />
+                        <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.05} />
+                      </linearGradient>
+                      <linearGradient id="tv-grad-personal" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.15} />
+                        <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.05} />
+                      </linearGradient>
+                      <filter id="tv-day-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="4" stdDeviation="12" floodOpacity="0.08" />
+                      </filter>
+                      <filter id="tv-glow-day" x="-50%" y="-50%" width="200%" height="200%">
+                        <feGaussianBlur stdDeviation="3" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
+                    </defs>
+                    <circle cx={CX} cy={CY} r={R + 8} fill="var(--card-bg, #fff)" filter="url(#tv-day-shadow)" />
+                    <circle cx={CX} cy={CY} r={R + 2} fill="none" stroke="var(--border-color)" strokeWidth={1} />
                     <path
-                      d={describeArcWedge(CX, CY, INNER_R, R, seg.startAngle, seg.startAngle + seg.sweepAngle)}
-                      fill={`url(#grad-${seg.id})`}
-                      stroke={seg.color}
-                      strokeWidth={isOver ? 2.5 : 0.5}
-                      strokeOpacity={isOver ? 0.8 : 0.3}
+                      d={describeArcWedge(CX, CY, INNER_R, R, -90, 90)}
+                      fill="url(#tv-grad-work)"
+                      stroke="#3b82f6"
+                      strokeWidth={dragOverSegment === 'work' ? 2.5 : 0.5}
+                      strokeOpacity={dragOverSegment === 'work' ? 0.85 : 0.35}
                       className="transition-all duration-300"
-                      onDragOver={(e) => { e.preventDefault(); setDragOverSegment(seg.id); }}
+                      onDragOver={(e) => { e.preventDefault(); setDragOverSegment('work'); }}
                       onDragLeave={() => setDragOverSegment(null)}
-                      onDrop={(e) => handleSegmentDrop(e, seg.id)}
-                      style={{ cursor: 'default' }}
+                      onDrop={(e) => handleSegmentDrop(e, 'work')}
                     />
-                    {/* Segment icon + label at midpoint */}
-                    {(() => {
-                      const midAngle = seg.startAngle + seg.sweepAngle / 2;
-                      const labelR = INNER_R + (R - INNER_R) * 0.65;
-                      const pos = polarToCartesian(CX, CY, labelR, midAngle);
-                      const iconPos = polarToCartesian(CX, CY, INNER_R + 20, midAngle);
+                    <path
+                      d={describeArcWedge(CX, CY, INNER_R, R, 90, 270)}
+                      fill="url(#tv-grad-personal)"
+                      stroke="#f59e0b"
+                      strokeWidth={dragOverSegment === 'personal' ? 2.5 : 0.5}
+                      strokeOpacity={dragOverSegment === 'personal' ? 0.85 : 0.35}
+                      className="transition-all duration-300"
+                      onDragOver={(e) => { e.preventDefault(); setDragOverSegment('personal'); }}
+                      onDragLeave={() => setDragOverSegment(null)}
+                      onDrop={(e) => handleSegmentDrop(e, 'personal')}
+                    />
+                    <text x={CX} y={CY - 118} textAnchor="middle" fill="#3b82f6" fontSize={9} fontWeight={600} opacity={0.85}>Work</text>
+                    <text x={CX} y={CY + 128} textAnchor="middle" fill="#f59e0b" fontSize={9} fontWeight={600} opacity={0.85}>Personal</text>
+                    {Array.from({ length: 17 }, (_, i) => {
+                      // i=0 → 8:00 at top (-90°), i=16 → 24:00 same position (full circle)
+                      const angle = (i / 16) * 360 - 90;
+                      const outer = polarToCartesian(CX, CY, R, angle);
+                      const inner = polarToCartesian(CX, CY, i % 4 === 0 ? R - 14 : R - 8, angle);
+                      const labelPos = polarToCartesian(CX, CY, R - 22, angle);
+                      const label = i === 16 ? '24' : String(8 + i);
+                      // skip i=0 tick line (coincides with i=16/24 tick)
+                      if (i === 0) return null;
                       return (
-                        <g>
-                          <text
-                            x={pos.x}
-                            y={pos.y + 12}
-                            textAnchor="middle"
-                            fill={seg.color}
-                            fontSize={9}
-                            fontWeight={600}
-                            opacity={0.7}
-                          >
-                            {seg.label}
-                          </text>
+                        <g key={`d-${i}`}>
+                          <line x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="var(--text-tertiary)" strokeWidth={i % 4 === 0 ? 2 : 1} strokeOpacity={i % 4 === 0 ? 0.45 : 0.2} />
+                          {i % 2 === 0 && (
+                            <text x={labelPos.x} y={labelPos.y} textAnchor="middle" dominantBaseline="central" fill="var(--text-tertiary)" fontSize={10} fontWeight={i % 4 === 0 ? 700 : 500}>
+                              {label}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                    {taskArcsDay.map((arc) => {
+                      const isHovered = hoveredSlot?.item.taskId === arc.taskId;
+                      const task = arc.task!;
+                      return (
+                        <g
+                          key={`day-${arc.taskId}`}
+                          onMouseEnter={() => setHoveredSlot({ segment: arc.segment, item: arc, taskData: task })}
+                          onMouseLeave={() => setHoveredSlot(null)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <path
+                            d={describeArc(CX, CY, TASK_R, arc.startAngle, arc.endAngle)}
+                            fill="none"
+                            stroke={priorityColor(task.priority)}
+                            strokeWidth={isHovered ? 14 : 10}
+                            strokeLinecap="round"
+                            opacity={isHovered ? 1 : 0.85}
+                            filter={isHovered ? 'url(#tv-glow-day)' : undefined}
+                          />
+                          {(() => {
+                            const p = polarToCartesian(CX, CY, TASK_R, arc.startAngle);
+                            return <circle cx={p.x} cy={p.y} r={3} fill={priorityColor(task.priority)} />;
+                          })()}
+                        </g>
+                      );
+                    })}
+                    {isToday(currentDate) && nowAngleDay !== null && (() => {
+                      const handEnd = polarToCartesian(CX, CY, R - 28, nowAngleDay);
+                      const handTip = polarToCartesian(CX, CY, R - 14, nowAngleDay);
+                      return (
+                        <g className="time-visual-hand">
+                          <line x1={CX} y1={CY} x2={handEnd.x} y2={handEnd.y} stroke="var(--danger, #ef4444)" strokeWidth={2} strokeLinecap="round" />
+                          <circle cx={handTip.x} cy={handTip.y} r={4} fill="var(--danger, #ef4444)" />
+                          <circle cx={CX} cy={CY} r={5} fill="var(--danger, #ef4444)" />
+                          <circle cx={CX} cy={CY} r={2.5} fill="var(--card-bg, #fff)" />
                         </g>
                       );
                     })()}
-                  </g>
-                );
-              })}
+                    <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--card-bg, #fff)" />
+                    <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--background)" opacity={0.45} />
+                    <text x={CX} y={CY - 10} textAnchor="middle" fill="var(--text-primary)" fontSize={20} fontWeight={800} letterSpacing="-0.04em">
+                      {formatTime(now.getHours(), now.getMinutes())}
+                    </text>
+                    <text x={CX} y={CY + 10} textAnchor="middle" fill="var(--text-tertiary)" fontSize={9} fontWeight={500}>
+                      {scheduled.length} scheduled · day window
+                    </text>
+                  </svg>
+                </div>
+                <div className="flex items-center gap-4 mt-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: '#3b82f6' }}>
+                    <div className="w-2.5 h-2.5 rounded-full" style={{ background: '#3b82f6', opacity: 0.75 }} />
+                    Work 8h
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: '#f59e0b' }}>
+                    <div className="w-2.5 h-2.5 rounded-full" style={{ background: '#f59e0b', opacity: 0.75 }} />
+                    Personal 8h
+                  </div>
+                </div>
+              </div>
 
-              {/* Hour ticks */}
-              {Array.from({ length: 24 }, (_, i) => {
-                const angle = (i / 24) * 360 - 90;
-                const outer = polarToCartesian(CX, CY, R, angle);
-                const inner = polarToCartesian(CX, CY, i % 6 === 0 ? R - 14 : R - 8, angle);
-                const labelPos = polarToCartesian(CX, CY, R - 22, angle);
-                return (
-                  <g key={i}>
-                    <line
-                      x1={inner.x} y1={inner.y}
-                      x2={outer.x} y2={outer.y}
-                      stroke="var(--text-tertiary)"
-                      strokeWidth={i % 6 === 0 ? 2 : 1}
-                      strokeOpacity={i % 6 === 0 ? 0.5 : 0.25}
-                    />
-                    {i % 3 === 0 && (
-                      <text
-                        x={labelPos.x}
-                        y={labelPos.y}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fill="var(--text-tertiary)"
-                        fontSize={10}
-                        fontWeight={i % 6 === 0 ? 700 : 400}
-                      >
-                        {i === 0 ? '0' : i}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Scheduled task arcs */}
-              {taskArcs.map(arc => {
-                const isHovered = hoveredSlot?.item.taskId === arc.taskId;
-                const task = arc.task!;
-                return (
-                  <g
-                    key={arc.taskId}
-                    onMouseEnter={() => setHoveredSlot({ segment: arc.segment, item: arc, taskData: arc.task! })}
-                    onMouseLeave={() => setHoveredSlot(null)}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <path
-                      d={describeArc(CX, CY, TASK_R, arc.startAngle, arc.endAngle)}
-                      fill="none"
-                      stroke={priorityColor(task.priority)}
-                      strokeWidth={isHovered ? 14 : 10}
-                      strokeLinecap="round"
-                      opacity={isHovered ? 1 : 0.85}
-                      className="transition-all duration-200"
-                      filter={isHovered ? 'url(#glow)' : undefined}
-                    />
-                    {/* Small dot at start */}
-                    {(() => {
-                      const p = polarToCartesian(CX, CY, TASK_R, arc.startAngle);
-                      return <circle cx={p.x} cy={p.y} r={3} fill={priorityColor(task.priority)} />;
+              {/* ── Night dial: 0:00→8:00, Sleep full turn ── */}
+              <div className="flex flex-col items-center mx-auto">
+                <div className="flex items-center gap-2 mb-1">
+                  <Moon size={14} style={{ color: '#8b5cf6' }} aria-hidden />
+                  <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+                    Night · 0:00–8:00
+                  </span>
+                </div>
+                <p className="text-[10px] font-medium mb-2 text-center max-w-[280px]" style={{ color: 'var(--text-tertiary)' }}>
+                  Sleep — one full rotation = 8 hours
+                </p>
+                <div className="relative" style={{ width: 340, height: 340 }}>
+                  <svg viewBox="0 0 400 400" width={340} height={340} className="time-visual-clock">
+                    <defs>
+                      <linearGradient id="tv-grad-sleep" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.18} />
+                        <stop offset="100%" stopColor="#8b5cf6" stopOpacity={0.05} />
+                      </linearGradient>
+                      <filter id="tv-night-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="4" stdDeviation="12" floodOpacity="0.08" />
+                      </filter>
+                      <filter id="tv-glow-night" x="-50%" y="-50%" width="200%" height="200%">
+                        <feGaussianBlur stdDeviation="3" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
+                    </defs>
+                    <circle cx={CX} cy={CY} r={R + 8} fill="var(--card-bg, #fff)" filter="url(#tv-night-shadow)" />
+                    <circle cx={CX} cy={CY} r={R + 2} fill="none" stroke="var(--border-color)" strokeWidth={1} />
+                    {/* Full-ring donut for sleep — SVG arc can't close a 360° arc via path, so we use two concentric circles with clip */}
+                    <circle cx={CX} cy={CY} r={R} fill="url(#tv-grad-sleep)" stroke="#8b5cf6" strokeWidth={dragOverSegment === 'sleep' ? 2.5 : 0.5} strokeOpacity={dragOverSegment === 'sleep' ? 0.85 : 0.35} className="transition-all duration-300" onDragOver={(e) => { e.preventDefault(); setDragOverSegment('sleep'); }} onDragLeave={() => setDragOverSegment(null)} onDrop={(e) => handleSegmentDrop(e, 'sleep')} />
+                    <circle cx={CX} cy={CY} r={INNER_R} fill="var(--card-bg, #fff)" pointerEvents="none" />
+                    <text x={CX} y={CY + 132} textAnchor="middle" fill="#8b5cf6" fontSize={9} fontWeight={600} opacity={0.85}>Sleep</text>
+                    {Array.from({ length: 9 }, (_, i) => {
+                      const angle = (i / 8) * 360 - 90;
+                      const outer = polarToCartesian(CX, CY, R, angle);
+                      const inner = polarToCartesian(CX, CY, i % 2 === 0 ? R - 14 : R - 8, angle);
+                      const labelPos = polarToCartesian(CX, CY, R - 22, angle);
+                      // i=0 and i=8 share the same position (top, -90°); only render i=8 tick/label there
+                      if (i === 0) return null;
+                      return (
+                        <g key={`n-${i}`}>
+                          <line x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="var(--text-tertiary)" strokeWidth={i % 2 === 0 ? 2 : 1} strokeOpacity={i % 2 === 0 ? 0.45 : 0.2} />
+                          <text x={labelPos.x} y={labelPos.y} textAnchor="middle" dominantBaseline="central" fill="var(--text-tertiary)" fontSize={10} fontWeight={700}>
+                            {i === 8 ? '0/8' : String(i)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {taskArcsNight.map((arc) => {
+                      const isHovered = hoveredSlot?.item.taskId === arc.taskId;
+                      const task = arc.task!;
+                      return (
+                        <g
+                          key={`night-${arc.taskId}`}
+                          onMouseEnter={() => setHoveredSlot({ segment: arc.segment, item: arc, taskData: task })}
+                          onMouseLeave={() => setHoveredSlot(null)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <path
+                            d={describeArc(CX, CY, TASK_R, arc.startAngle, arc.endAngle)}
+                            fill="none"
+                            stroke={priorityColor(task.priority)}
+                            strokeWidth={isHovered ? 14 : 10}
+                            strokeLinecap="round"
+                            opacity={isHovered ? 1 : 0.85}
+                            filter={isHovered ? 'url(#tv-glow-night)' : undefined}
+                          />
+                          {(() => {
+                            const p = polarToCartesian(CX, CY, TASK_R, arc.startAngle);
+                            return <circle cx={p.x} cy={p.y} r={3} fill={priorityColor(task.priority)} />;
+                          })()}
+                        </g>
+                      );
+                    })}
+                    {isToday(currentDate) && nowAngleNight !== null && (() => {
+                      const handEnd = polarToCartesian(CX, CY, R - 28, nowAngleNight);
+                      const handTip = polarToCartesian(CX, CY, R - 14, nowAngleNight);
+                      return (
+                        <g className="time-visual-hand">
+                          <line x1={CX} y1={CY} x2={handEnd.x} y2={handEnd.y} stroke="var(--danger, #ef4444)" strokeWidth={2} strokeLinecap="round" />
+                          <circle cx={handTip.x} cy={handTip.y} r={4} fill="var(--danger, #ef4444)" />
+                          <circle cx={CX} cy={CY} r={5} fill="var(--danger, #ef4444)" />
+                          <circle cx={CX} cy={CY} r={2.5} fill="var(--card-bg, #fff)" />
+                        </g>
+                      );
                     })()}
-                  </g>
-                );
-              })}
-
-              {/* Current time hand */}
-              {isToday(currentDate) && (() => {
-                const handEnd = polarToCartesian(CX, CY, R - 30, nowAngle);
-                const handTip = polarToCartesian(CX, CY, R - 15, nowAngle);
-                return (
-                  <g className="time-visual-hand">
-                    <line
-                      x1={CX} y1={CY}
-                      x2={handEnd.x} y2={handEnd.y}
-                      stroke="var(--danger, #ef4444)"
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                    />
-                    <circle cx={handTip.x} cy={handTip.y} r={4} fill="var(--danger, #ef4444)" />
-                    <circle cx={CX} cy={CY} r={6} fill="var(--danger, #ef4444)" />
-                    <circle cx={CX} cy={CY} r={3} fill="var(--card-bg, #fff)" />
-                  </g>
-                );
-              })()}
-
-              {/* Center display */}
-              <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--card-bg, #fff)" />
-              <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--background)" opacity={0.5} />
-              <text x={CX} y={CY - 12} textAnchor="middle" fill="var(--text-primary)" fontSize={22} fontWeight={800} letterSpacing="-0.04em">
-                {formatTime(now.getHours(), now.getMinutes())}
-              </text>
-              <text x={CX} y={CY + 8} textAnchor="middle" fill="var(--text-tertiary)" fontSize={10} fontWeight={500}>
-                {scheduled.length} task{scheduled.length !== 1 ? 's' : ''} scheduled
-              </text>
-              <text x={CX} y={CY + 22} textAnchor="middle" fill="var(--primary)" fontSize={9} fontWeight={600}>
-                8 · 8 · 8
-              </text>
-            </svg>
+                    <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--card-bg, #fff)" />
+                    <circle cx={CX} cy={CY} r={INNER_R - 5} fill="var(--background)" opacity={0.45} />
+                    <text x={CX} y={CY - 10} textAnchor="middle" fill="var(--text-primary)" fontSize={20} fontWeight={800} letterSpacing="-0.04em">
+                      {formatTime(now.getHours(), now.getMinutes())}
+                    </text>
+                    <text x={CX} y={CY + 10} textAnchor="middle" fill="var(--text-tertiary)" fontSize={9} fontWeight={500}>
+                      8 · 8 · 8 · night
+                    </text>
+                  </svg>
+                </div>
+                <div className="flex items-center gap-1.5 mt-3 text-[11px] font-medium" style={{ color: '#8b5cf6' }}>
+                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: '#8b5cf6', opacity: 0.75 }} />
+                  Sleep 8h
+                </div>
+              </div>
+            </div>
 
             {/* Tooltip for hovered task */}
             {hoveredSlot && (
               <div
-                className="absolute z-20 pointer-events-none"
-                style={{
-                  left: '50%',
-                  top: -10,
-                  transform: 'translateX(-50%)',
-                }}
+                className="absolute z-20 pointer-events-none left-1/2 -translate-x-1/2 bottom-0"
+                style={{ marginBottom: 4 }}
               >
                 <div
                   className="px-3 py-2 rounded-xl shadow-lg text-[12px] max-w-[220px]"
@@ -629,9 +801,9 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
             )}
           </div>
 
-          {/* Legend */}
-          <div className="flex items-center gap-5 mt-4">
-            {SEGMENTS.map(seg => (
+          {/* Legend (all three blocks) */}
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 mt-6 max-w-lg">
+            {SEGMENTS.map((seg) => (
               <div key={seg.id} className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: seg.color }}>
                 <div className="w-3 h-3 rounded-full" style={{ background: seg.color, opacity: 0.7 }} />
                 {seg.label}
@@ -750,27 +922,58 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
             );
           })}
 
-          {/* Available tasks panel */}
+          {/* Available tasks — all non-completed, unscheduled tasks in this workspace (every project); paged + searchable */}
           <div
             className="rounded-2xl overflow-hidden"
             style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)' }}
           >
-            <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--border-color)]">
-              <Clock size={16} style={{ color: 'var(--text-secondary)' }} />
-              <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>
-                Available Tasks
-              </span>
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)' }}>
-                {unscheduledTasks.length}
-              </span>
+            <div className="px-4 py-3 border-b border-[var(--border-color)] space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Clock size={16} style={{ color: 'var(--text-secondary)' }} className="shrink-0" aria-hidden />
+                <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>
+                  Available Tasks
+                </span>
+                <span
+                  className="text-[10px] font-medium px-2 py-0.5 rounded-full tabular-nums"
+                  style={{ color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)' }}
+                  title={availableSearch.trim() ? `${filteredAvailableTasks.length} matching · ${unscheduledTasks.length} total unscheduled` : `${unscheduledTasks.length} unscheduled in workspace`}
+                >
+                  {availableSearch.trim() ? `${filteredAvailableTasks.length}/${unscheduledTasks.length}` : unscheduledTasks.length}
+                </span>
+              </div>
+              <p className="text-[10px] font-medium pl-0.5" style={{ color: 'var(--text-tertiary)' }}>
+                All projects in this workspace · {AVAILABLE_TASKS_PAGE_SIZE} per page
+              </p>
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: 'var(--text-tertiary)' }}
+                  aria-hidden
+                />
+                <input
+                  type="search"
+                  value={availableSearch}
+                  onChange={(e) => setAvailableSearch(e.target.value)}
+                  placeholder="Search by task name…"
+                  className="w-full rounded-xl border border-[var(--border-color)] py-2 pl-8 pr-3 text-[12px] font-medium outline-none focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)]"
+                  style={{ background: 'var(--background)', color: 'var(--text-primary)' }}
+                  aria-label="Search available tasks by name"
+                />
+              </div>
             </div>
-            <div className="p-2 max-h-[300px] overflow-auto flex flex-col gap-1">
+            <div className="p-2 max-h-[280px] overflow-auto flex flex-col gap-1 min-h-[120px]">
               {unscheduledTasks.length === 0 && (
                 <div className="py-6 text-center text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
                   All tasks are scheduled!
                 </div>
               )}
-              {unscheduledTasks.map(task => (
+              {unscheduledTasks.length > 0 && filteredAvailableTasks.length === 0 && (
+                <div className="py-6 text-center text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                  No tasks match your search.
+                </div>
+              )}
+              {paginatedAvailableTasks.map(task => (
                 <div
                   key={task.id}
                   draggable
@@ -797,6 +1000,35 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
                 </div>
               ))}
             </div>
+            {unscheduledTasks.length > 0 && filteredAvailableTasks.length > 0 && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-[var(--border-color)]" style={{ background: 'var(--sidebar-hover)' }}>
+                <button
+                  type="button"
+                  disabled={availablePage <= 1}
+                  onClick={() => setAvailablePage((p) => Math.max(1, p - 1))}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--border-color)] transition-colors"
+                  style={{ color: 'var(--text-secondary)' }}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft size={14} aria-hidden />
+                  Prev
+                </button>
+                <span className="text-[10px] font-medium tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
+                  Page {availablePage} / {availableTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={availablePage >= availableTotalPages}
+                  onClick={() => setAvailablePage((p) => Math.min(availableTotalPages, p + 1))}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--border-color)] transition-colors"
+                  style={{ color: 'var(--text-secondary)' }}
+                  aria-label="Next page"
+                >
+                  Next
+                  <ChevronRight size={14} aria-hidden />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

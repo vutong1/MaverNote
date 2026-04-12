@@ -555,6 +555,30 @@ export const api = {
       fetchJSON<{ success: boolean }>(`/sprints/${id}`, { method: 'DELETE' }),
   },
 
+  relationships: {
+    list: (params?: { search?: string; type?: string; importance?: string; archived?: boolean }) => {
+      const qp = new URLSearchParams();
+      if (params?.search) qp.set('search', params.search);
+      if (params?.type) qp.set('type', params.type);
+      if (params?.importance) qp.set('importance', params.importance);
+      if (params?.archived) qp.set('archived', 'true');
+      return fetchJSON<{ relationships: unknown[] }>(`/relationships?${qp.toString()}`);
+    },
+    analytics: () => fetchJSON<unknown>('/relationships/analytics'),
+    get: (id: string) => fetchJSON<unknown>(`/relationships/${id}`),
+    create: (data: Record<string, unknown>) =>
+      fetchJSON<unknown>('/relationships', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: Record<string, unknown>) =>
+      fetchJSON<unknown>(`/relationships/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/relationships/${id}`, { method: 'DELETE' }),
+    getInteractions: (id: string) => fetchJSON<unknown>(`/relationships/${id}/interactions`),
+    createInteraction: (id: string, data: Record<string, unknown>) =>
+      fetchJSON<unknown>(`/relationships/${id}/interactions`, { method: 'POST', body: JSON.stringify(data) }),
+    deleteInteraction: (id: string, iid: string) =>
+      fetchJSON<{ success: boolean }>(`/relationships/${id}/interactions/${iid}`, { method: 'DELETE' }),
+  },
+
   exportTasks: (workspaceId: string, format: 'json' | 'csv' = 'json') => {    const url = `${API_BASE}/export/tasks?workspace_id=${encodeURIComponent(workspaceId)}&format=${format}`;
     window.open(url, '_blank');
   },
