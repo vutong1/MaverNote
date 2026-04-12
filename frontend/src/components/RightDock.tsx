@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import {
   CalendarDays,
   Clock,
+  Home,
   LayoutDashboard,
   Settings,
   Bell,
@@ -84,6 +86,12 @@ const DOCK_ITEMS: DockItem[] = [
 
 export default function RightDock() {
   const pathname = usePathname();
+  const { currentWorkspace } = useWorkspace();
+  const homeHref = useMemo(
+    () => getWorkspaceUrl(currentWorkspace) || '/workspaces',
+    [currentWorkspace]
+  );
+  const isHomeActive = pathname.startsWith('/workspace/');
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('right_dock_collapsed') === 'true';
@@ -161,6 +169,53 @@ export default function RightDock() {
         }}
         aria-hidden={collapsed}
       >
+        {/* Home → current workspace (last selected) */}
+        <div className="relative flex items-center" style={{ width: '100%' }}>
+          <Link
+            href={homeHref}
+            className="flex items-center justify-center rounded-xl transition-all duration-150"
+            style={{
+              width: 42,
+              height: 42,
+              transform: `scale(${hoveredIndex === -1 ? 1.28 : 1})`,
+              transformOrigin: 'right center',
+              background: isHomeActive
+                ? 'color-mix(in srgb, var(--primary) 18%, transparent)'
+                : hoveredIndex === -1
+                ? 'var(--sidebar-hover)'
+                : 'transparent',
+              color: isHomeActive ? 'var(--primary)' : 'var(--text-secondary)',
+              boxShadow: isHomeActive
+                ? '0 0 0 1.5px color-mix(in srgb, var(--primary) 35%, transparent)'
+                : 'none',
+            }}
+            title="Home (workspace)"
+            aria-label="Home (workspace)"
+            onMouseEnter={(e) => {
+              setHoveredIndex(-1);
+              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setTooltipPos({ top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 10 });
+            }}
+            onMouseLeave={() => { setHoveredIndex(null); setTooltipPos(null); }}
+          >
+            <span style={{ color: isHomeActive ? 'var(--primary)' : hoveredIndex === -1 ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.15s' }}>
+              <Home size={20} strokeWidth={1.8} />
+            </span>
+          </Link>
+          {isHomeActive && (
+            <div
+              className="absolute left-0 rounded-full"
+              style={{
+                width: 3,
+                height: 18,
+                background: 'var(--primary)',
+                borderRadius: '0 2px 2px 0',
+                left: -8,
+              }}
+            />
+          )}
+        </div>
+
         {DOCK_ITEMS.map((item, i) => {
           const isActive = pathname === item.href;
           const isHovered = hoveredIndex === i;
@@ -239,7 +294,7 @@ export default function RightDock() {
             zIndex: 9999,
           }}
         >
-          {DOCK_ITEMS[hoveredIndex].label}
+          {hoveredIndex === -1 ? 'Home' : DOCK_ITEMS[hoveredIndex].label}
         </div>,
         document.body
       )}

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import {
   Sparkles, Plus, X, Check, Pencil, Trash2, ChevronLeft,
   CheckCircle2, Circle, Clock, Flag, Calendar, Loader2,
@@ -363,6 +364,7 @@ function GoalForm({ initial, onSave, onClose }: { initial?: Partial<Goal>; onSav
 export default function ManifestPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const { currentWorkspace } = useWorkspace();
 
   const [activeTab, setActiveTab] = useState<Tab>('bucket');
   const [buckets, setBuckets] = useState<BucketItem[]>([]);
@@ -517,8 +519,12 @@ export default function ManifestPage() {
       {/* Header */}
       <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 24px' }}>
         <div style={{ maxWidth: 960, margin: '0 auto', height: 56, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button onClick={() => router.back()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10 }}>
-            <ChevronLeft size={16} /> Back
+          <button
+            type="button"
+            onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10 }}
+          >
+            <ChevronLeft size={16} /> Home
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
             <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #ff2d55, #af52de)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

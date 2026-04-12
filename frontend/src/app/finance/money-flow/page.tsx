@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import {
   ArrowLeft, Plus, X, Pencil, Trash2, Calendar, ChevronRight,
   TrendingUp, TrendingDown, AlertTriangle, CheckCircle2, Clock,
@@ -746,6 +747,7 @@ function EventForm({ init, jars, onSave, onClose, saving }: {
 export default function MoneyFlowPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const { currentWorkspace } = useWorkspace();
 
   const [events, setEvents] = useState<MoneyFlowEvent[]>([]);
   const [jars, setJars] = useState<Jar[]>([]);
@@ -1008,8 +1010,12 @@ export default function MoneyFlowPage() {
       {/* Header */}
       <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 24px' }}>
         <div style={{ maxWidth: 1100, margin: '0 auto', height: 56, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button onClick={() => router.push('/finance')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10, fontSize: 13 }}>
-            <ArrowLeft size={16} /> Finance
+          <button
+            type="button"
+            onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10, fontSize: 13 }}
+          >
+            <ArrowLeft size={16} /> Home
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
             <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #007aff, #5856d6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

@@ -752,7 +752,12 @@ export default function LifeCalendarPage() {
                     key={task.id}
                     type="button"
                     className="w-full flex items-start gap-2.5 px-4 py-3 text-left hover:bg-[var(--bg-hover)] transition-colors"
-                    onClick={() => { setPopup(null); router.push(`/?task=${task.id}`); }}
+                    onClick={() => {
+                      setPopup(null);
+                      const base = getWorkspaceUrl(currentWorkspace) || '/workspaces';
+                      const url = base.includes('?') ? `${base}&task=${encodeURIComponent(task.id)}` : `${base}?task=${encodeURIComponent(task.id)}`;
+                      router.push(url);
+                    }}
                   >
                     <div className="mt-0.5 shrink-0">
                       <StatusIcon status={task.status} />
