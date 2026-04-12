@@ -3289,6 +3289,10 @@ app.put('/api/time-visual-schedule', requireAuth, writeLimiter, async (req, res)
       'SELECT items, updated_at FROM time_visual_schedules WHERE workspace_id = $1 AND user_id = $2 AND schedule_date = $3',
       [workspace_id, req.user.id, date]
     );
+    if (!row) {
+      console.error('PUT /api/time-visual-schedule: row missing after upsert');
+      return res.status(500).json({ error: 'Failed to read saved schedule' });
+    }
     broadcastEntityChange(workspace_id, 'time_visual_schedule', 'update', req.user.id, { date, user_id: req.user.id });
     res.json({ items: safeJsonParse(row.items, []), updated_at: row.updated_at });
   } catch (err) {

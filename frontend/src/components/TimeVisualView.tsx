@@ -204,6 +204,8 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
 
   const loadSchedule = useCallback(async () => {
     if (!workspaceId || !userId) {
+      // Invalidate any in-flight GET so a stale response cannot apply after workspace/user clears.
+      loadGen.current += 1;
       setScheduled([]);
       setScheduleLoading(false);
       return;
@@ -248,13 +250,20 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
     loadSchedule();
   }, [loadSchedule]);
 
+  useEffect(() => {
+    return () => {
+      loadGen.current += 1;
+    };
+  }, []);
+
   useEntityChangeListener(
     useCallback(
       (msg) => {
         if (msg.entity_type !== 'time_visual_schedule') return;
         if (msg.workspace_id !== workspaceId) return;
-        if (msg.data?.user_id && msg.data.user_id !== userId) return;
-        if (msg.data?.date && msg.data.date !== dateStr) return;
+        // Only react to this user's schedule (ignore teammates in the same workspace).
+        if (msg.data?.user_id != null && msg.data.user_id !== userId) return;
+        if (msg.data?.date != null && msg.data.date !== dateStr) return;
         loadSchedule();
       },
       [workspaceId, userId, dateStr, loadSchedule],
