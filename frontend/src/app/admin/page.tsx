@@ -37,6 +37,21 @@ function timeAgo(dateStr: string | null): string {
   return d.toLocaleDateString();
 }
 
+/** Visible bar width: avoids 0% when usage is tiny but non-zero. */
+function storageBarWidthPct(used: number, limit: number): number {
+  if (limit <= 0) return 0;
+  const raw = (used / limit) * 100;
+  if (used <= 0) return 0;
+  return Math.min(100, Math.max(raw, 0.5));
+}
+
+function maxStorageBytesForUser(stats: AdminStats | null, u: User): number {
+  if (stats?.poolCapBytes == null) return Number.MAX_SAFE_INTEGER;
+  const allocated = stats.poolAllocatedBytes ?? 0;
+  const others = allocated - u.storage_limit_bytes;
+  return Math.max(0, stats.poolCapBytes - others);
+}
+
 type Tab = 'overview' | 'users' | 'pending' | 'backups';
 
 export default function AdminPage() {
@@ -195,10 +210,24 @@ export default function AdminPage() {
       const body: Record<string, unknown> = { name: editName, role: editRole };
       if (editPassword) body.password = editPassword;
       const limitBytes = parseFloat(editStorageLimit) * 1024 * 1024 * 1024;
-      if (!isNaN(limitBytes) && limitBytes >= 0) body.storage_limit_bytes = Math.round(limitBytes);
+      if (!isNaN(limitBytes) && limitBytes >= 0) {
+        const maxB = maxStorageBytesForUser(stats, editUser);
+        const clamped = Math.min(Math.round(limitBytes), maxB);
+        if (clamped < Math.round(limitBytes)) {
+          alert(`Storage limit cannot exceed ${formatBytes(maxB)} for the current pool (sum of all user limits must stay within the instance cap).`);
+          setActionLoading(null);
+          return;
+        }
+        body.storage_limit_bytes = clamped;
+      }
       const updated = await api.admin.updateUser(editUser.id, body as Partial<User> & { password?: string });
       setUsers((prev) => prev.map((u) => (u.id === editUser.id ? updated : u)));
       setEditUser(null);
+      try {
+        setStats(await api.admin.stats());
+      } catch {
+        /* pool totals best-effort */
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -326,6 +355,53 @@ export default function AdminPage() {
               ))}
             </div>
 
+            {stats.poolCapBytes != null && (
+              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-5">
+                <h3 className="text-[14px] font-semibold mb-2 flex items-center gap-2">
+                  <HardDrive size={15} className="text-[var(--primary)]" /> Instance storage pool
+                </h3>
+                <p className="text-[12px] mb-3 leading-relaxed" style={{ color: 'var(--text-tertiary)' }}>
+                  Total quota users may be assigned is capped by this pool (default:{' '}
+                  {stats.capSource === 'disk'
+                    ? `${((stats.poolFraction ?? 0.5) * 100).toFixed(0)}% of VPS disk`
+                    : stats.capSource === 'env'
+                      ? 'MAVERNOTE_STORAGE_POOL_CAP_BYTES'
+                      : 'fallback when disk size is unavailable'}
+                  ). Sum of all per-user limits must not exceed the pool cap.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[13px]">
+                  <div className="rounded-lg border border-[var(--border-color)] px-3 py-2.5">
+                    <div style={{ color: 'var(--text-tertiary)' }} className="text-[11px] mb-0.5">Pool cap</div>
+                    <div className="font-semibold tabular-nums">{formatBytes(stats.poolCapBytes)}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-color)] px-3 py-2.5">
+                    <div style={{ color: 'var(--text-tertiary)' }} className="text-[11px] mb-0.5">Allocated (sum of limits)</div>
+                    <div className="font-semibold tabular-nums">{formatBytes(stats.poolAllocatedBytes ?? 0)}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-color)] px-3 py-2.5">
+                    <div style={{ color: 'var(--text-tertiary)' }} className="text-[11px] mb-0.5">Used (actual)</div>
+                    <div className="font-semibold tabular-nums">{formatBytes(stats.poolUsedBytes ?? stats.totalStorageUsed)}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-color)] px-3 py-2.5">
+                    <div style={{ color: 'var(--text-tertiary)' }} className="text-[11px] mb-0.5">VPS disk (read)</div>
+                    <div className="font-semibold tabular-nums">
+                      {stats.diskTotalBytes != null ? formatBytes(stats.diskTotalBytes) : '—'}
+                      {stats.diskFreeBytes != null && (
+                        <span className="block text-[11px] font-normal mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+                          {formatBytes(stats.diskFreeBytes)} free
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {stats.diskPath && (
+                  <p className="text-[11px] mt-2 font-mono truncate" style={{ color: 'var(--text-tertiary)' }} title={stats.diskPath}>
+                    Path: {stats.diskPath}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-5">
                 <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2">
@@ -425,7 +501,8 @@ export default function AdminPage() {
                   </thead>
                   <tbody className="divide-y divide-[var(--border-color)]">
                     {(tab === 'pending' ? pendingUsers : filteredUsers).map((u) => {
-                      const storagePct = u.storage_limit_bytes > 0 ? Math.round((u.storage_used_bytes / u.storage_limit_bytes) * 100) : 0;
+                      const storageRatio = u.storage_limit_bytes > 0 ? u.storage_used_bytes / u.storage_limit_bytes : 0;
+                      const barW = storageBarWidthPct(u.storage_used_bytes, u.storage_limit_bytes);
                       const isDisabled = actionLoading === u.id;
                       return (
                         <tr key={u.id} className="bg-[var(--card-bg-solid)] hover:bg-[var(--sidebar-hover)] transition-colors">
@@ -496,7 +573,10 @@ export default function AdminPage() {
                             <div className="w-20 h-1.5 rounded-full bg-[var(--border-color)] mt-1 overflow-hidden">
                               <div
                                 className="h-full rounded-full transition-all"
-                                style={{ width: `${Math.min(storagePct, 100)}%`, background: storagePct > 90 ? '#ff3b30' : storagePct > 70 ? '#ff9500' : 'var(--primary)' }}
+                                style={{
+                                  width: `${barW}%`,
+                                  background: storageRatio > 0.9 ? '#ff3b30' : storageRatio > 0.7 ? '#ff9500' : 'var(--primary)',
+                                }}
                               />
                             </div>
                           </td>
@@ -677,7 +757,25 @@ export default function AdminPage() {
 
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Storage Limit (GB)</label>
-              <input type="number" step="0.1" min="0" value={editStorageLimit} onChange={(e) => setEditStorageLimit(e.target.value)} className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]" style={{ color: 'var(--text-primary)' }} />
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max={editUser ? maxStorageBytesForUser(stats, editUser) / (1024 ** 3) : undefined}
+                value={editStorageLimit}
+                onChange={(e) => setEditStorageLimit(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              {editUser && stats?.poolCapBytes != null && (
+                <p className="text-[11px] mt-1.5 leading-relaxed" style={{ color: 'var(--text-tertiary)' }}>
+                  Max for this user:{' '}
+                  <span className="font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {formatBytes(maxStorageBytesForUser(stats, editUser))}
+                  </span>{' '}
+                  (pool {formatBytes(stats.poolCapBytes)} − limits assigned to other users). Applies to admins too.
+                </p>
+              )}
             </div>
 
             <div>

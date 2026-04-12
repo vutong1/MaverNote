@@ -396,6 +396,15 @@ async function initSchema() {
   console.log('[db] Schema created / verified');
   await pool.query(INDEXES_SQL);
   console.log('[db] Indexes created / verified');
+  // Existing deployments may predate users.timezone / users.email_notify — add if missing
+  try {
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notify TEXT NOT NULL DEFAULT '';
+    `);
+  } catch (err) {
+    console.error('[db] users timezone/email_notify migration:', err.message);
+  }
   // Backfill migrations — non-fatal, idempotent
   try {
     await pool.query("UPDATE shares SET scope = 'project' WHERE scope = 'table'");

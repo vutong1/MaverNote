@@ -7,6 +7,7 @@ const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute, transaction } = require('./database');
+const { validateUserStorageLimit, defaultStorageLimitForNewUser, getStoragePoolSnapshot } = require('./storage-pool');
 
 const router = express.Router();
 
@@ -98,9 +99,10 @@ router.post('/register', async (req, res) => {
 
     const id = uuidv4();
     const hash = bcrypt.hashSync(String(password), 12);
+    const storageLimitBytes = await defaultStorageLimitForNewUser();
     await execute(
-      'INSERT INTO users (id, email, password_hash, name, role, approved) VALUES ($1,$2,$3,$4,$5,$6)',
-      [id, emailStr, hash, (name || '').trim() || emailStr.split('@')[0], 'user', 0]
+      'INSERT INTO users (id, email, password_hash, name, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, emailStr, hash, (name || '').trim() || emailStr.split('@')[0], 'user', 0, storageLimitBytes]
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
     res.status(201).json({ user: sanitizeUser(user), message: 'Account created. Awaiting admin approval.' });
@@ -244,7 +246,13 @@ router.put('/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
     if (name !== undefined) { sets.push(`name = $${idx++}`); vals.push(String(name).trim()); }
     if (role !== undefined) { if (!['admin','user'].includes(role)) return res.status(400).json({ error: 'Invalid role' }); sets.push(`role = $${idx++}`); vals.push(role); }
     if (approved !== undefined) { sets.push(`approved = $${idx++}`); vals.push(approved ? 1 : 0); }
-    if (storage_limit_bytes !== undefined) { const limit = parseInt(storage_limit_bytes, 10); if (isNaN(limit) || limit < 0) return res.status(400).json({ error: 'Invalid storage limit' }); sets.push(`storage_limit_bytes = $${idx++}`); vals.push(limit); }
+    if (storage_limit_bytes !== undefined) {
+      const limit = parseInt(storage_limit_bytes, 10);
+      if (isNaN(limit) || limit < 0) return res.status(400).json({ error: 'Invalid storage limit' });
+      const poolCheck = await validateUserStorageLimit(req.params.id, limit);
+      if (!poolCheck.ok) return res.status(400).json({ error: poolCheck.error });
+      sets.push(`storage_limit_bytes = $${idx++}`); vals.push(limit);
+    }
     if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
     sets.push('updated_at = NOW()');
@@ -302,7 +310,27 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
     const totalShares = Number((await queryOne('SELECT COUNT(*) as count FROM shares')).count) || 0;
     const totalStorageUsed = Number((await queryOne('SELECT COALESCE(SUM(storage_used_bytes), 0) as total FROM users')).total) || 0;
     const recentLogins = await queryAll("SELECT id, email, name, role, last_login_at FROM users WHERE last_login_at IS NOT NULL ORDER BY last_login_at DESC LIMIT 10");
-    res.json({ totalUsers, approvedUsers, pendingUsers, adminCount, totalTasks, totalDocs, totalCategories, totalShares, totalStorageUsed, recentLogins });
+    const pool = await getStoragePoolSnapshot();
+    res.json({
+      totalUsers,
+      approvedUsers,
+      pendingUsers,
+      adminCount,
+      totalTasks,
+      totalDocs,
+      totalCategories,
+      totalShares,
+      totalStorageUsed,
+      recentLogins,
+      poolCapBytes: pool.poolCapBytes,
+      poolAllocatedBytes: pool.poolAllocatedBytes,
+      poolUsedBytes: pool.poolUsedBytes,
+      diskTotalBytes: pool.diskTotalBytes,
+      diskFreeBytes: pool.diskFreeBytes,
+      diskPath: pool.diskPath,
+      capSource: pool.capSource,
+      poolFraction: pool.poolFraction,
+    });
   } catch (err) { console.error('GET /api/admin/stats error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
