@@ -60,6 +60,7 @@ interface ProjectTaskTableProps {
   scrollMode?: 'fill' | 'content';
   onAddSubtask?: (parentTaskId: string) => void;
   onReorderTasks?: (orderedIds: string[]) => void;
+  workspaceId?: string;
 }
 
 type ColContextMenuState = {
@@ -1437,6 +1438,20 @@ function ContextMenu({
   );
 }
 
+const _PTT_API = (process.env.NEXT_PUBLIC_API_URL ? String(process.env.NEXT_PUBLIC_API_URL).replace(/\/$/, '') : '') + '/api';
+async function pttFetch<T>(path: string, opts?: RequestInit): Promise<T> {
+  const res = await fetch(`${_PTT_API}${path}`, { headers: { 'Content-Type': 'application/json' }, credentials: 'include', ...opts });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
+const DEFAULT_KANBAN_COLS = [
+  { key: 'Todo', label: 'Todo' },
+  { key: 'In process', label: 'In Process' },
+  { key: 'Stalled', label: 'Stalled' },
+  { key: 'Completed', label: 'Completed' },
+];
+
 export default function ProjectTaskTable({
   tasks,
   onUpdateTask,
@@ -1455,26 +1470,23 @@ export default function ProjectTaskTable({
   scrollMode = 'fill',
   onAddSubtask,
   onReorderTasks,
+  workspaceId,
 }: ProjectTaskTableProps) {
-  const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>([]);
+  const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>(DEFAULT_KANBAN_COLS);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mavernote_kanban_columns');
-      if (saved) {
-        setKanbanCols(JSON.parse(saved));
-      } else {
-        // Fallback to default columns if nothing saved
-        const defaults = [
-          { key: 'Todo', label: 'Todo' },
-          { key: 'In process', label: 'In Process' },
-          { key: 'Stalled', label: 'Stalled' },
-          { key: 'Completed', label: 'Completed' },
-        ];
-        setKanbanCols(defaults);
-      }
+    if (!workspaceId) {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+      if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
+      return;
     }
-  }, []);
+    pttFetch<{ value: typeof DEFAULT_KANBAN_COLS | null }>(`/workspaces/${workspaceId}/settings/kanban_columns`)
+      .then(r => { if (r.value && Array.isArray(r.value)) setKanbanCols(r.value); })
+      .catch(() => {
+        const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+        if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
+      });
+  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const statusOptions = kanbanCols.map(c => ({ value: c.key, label: c.label }));
   const getStatusLabel = (key: string) => kanbanCols.find(c => c.key === key)?.label || key;
@@ -1482,10 +1494,14 @@ export default function ProjectTaskTable({
   const handleAddStatus = () => {
     const name = prompt('Nhập tên trạng thái mới:');
     if (!name || !name.trim()) return;
-    const newCol = { key: `Custom-${Date.now()}`, label: name.trim(), dotColor: '#8e8e93' };
+    const newCol = { key: `Custom-${Date.now()}`, label: name.trim() };
     const nextCols = [...kanbanCols, newCol];
     setKanbanCols(nextCols);
-    localStorage.setItem('mavernote_kanban_columns', JSON.stringify(nextCols));
+    if (workspaceId) {
+      pttFetch(`/workspaces/${workspaceId}/settings/kanban_columns`, { method: 'PUT', body: JSON.stringify({ value: nextCols }) }).catch(() => {});
+    } else {
+      localStorage.setItem('mavernote_kanban_columns', JSON.stringify(nextCols));
+    }
   };
 
   const visibleCols = columns.filter((c) => c.visible);

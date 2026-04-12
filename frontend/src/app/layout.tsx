@@ -20,6 +20,9 @@ export const metadata: Metadata = {
   description: "AI-powered task & productivity management",
   manifest: '/manifest.json',
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'AIMaver' },
+  icons: {
+    icon: [{ url: '/globe.svg', type: 'image/svg+xml' }],
+  },
 };
 
 export const viewport: Viewport = {

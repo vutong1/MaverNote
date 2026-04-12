@@ -93,11 +93,13 @@ export function WsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const connectingRef = useRef(false);
+  const unmountedRef = useRef(false);
 
   const connect = useCallback(async () => {
     if (typeof window === 'undefined') return;
     if (!user) return;
     if (connectingRef.current) return;
+    if (unmountedRef.current) return;
     connectingRef.current = true;
     const baseUrl = getWsUrl();
     if (!baseUrl) { connectingRef.current = false; return; }
@@ -164,7 +166,9 @@ export function WsProvider({ children }: { children: ReactNode }) {
           reconnectAttempts.current = 0; // Reset on intentional close
           return;
         }
-        
+        // Don't reconnect if component is unmounted
+        if (unmountedRef.current) return;
+
         // Check max reconnection attempts
         if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
           console.error('[ws] Max reconnection attempts reached, giving up');
@@ -211,6 +215,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('mavernote:auth-refreshed', onAuthRefreshed);
 
     return () => {
+      unmountedRef.current = true;
       window.removeEventListener('mavernote:auth-refreshed', onAuthRefreshed);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       intentionalClose.current = true;

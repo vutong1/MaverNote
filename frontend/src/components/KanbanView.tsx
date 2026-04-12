@@ -6,6 +6,13 @@ import TaskDetailModal from '@/components/TaskDetailModal';
 
 import { Task } from '@/types';
 
+const _KV_API = (process.env.NEXT_PUBLIC_API_URL ? String(process.env.NEXT_PUBLIC_API_URL).replace(/\/$/, '') : '') + '/api';
+async function kvFetch<T>(path: string, opts?: RequestInit): Promise<T> {
+  const res = await fetch(`${_KV_API}${path}`, { headers: { 'Content-Type': 'application/json' }, credentials: 'include', ...opts });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
 interface KanbanViewProps {
   tasks: Task[];
   onUpdateTask: (id: string, data: Partial<Task>) => void;
@@ -13,6 +20,7 @@ interface KanbanViewProps {
   onDeleteTask?: (id: string) => void;
   onAddSubtask?: (parentTaskId: string) => void;
   onReorderTasks?: (orderedIds: string[]) => void;
+  workspaceId?: string;
 }
 
 interface Column {
@@ -247,14 +255,8 @@ function KanbanCard({
 }
 
 // ─── KanbanView ───────────────────────────────────────────────────────────────
-export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTask, onAddSubtask, onReorderTasks }: KanbanViewProps) {
-  const [columns, setColumns] = useState<Column[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mavernote_kanban_columns');
-      return saved ? JSON.parse(saved) : DEFAULT_COLUMNS;
-    }
-    return DEFAULT_COLUMNS;
-  });
+export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTask, onAddSubtask, onReorderTasks, workspaceId }: KanbanViewProps) {
+  const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
 
   const [dragging, setDragging] = useState<{ taskId: string; fromCol: string } | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
@@ -290,11 +292,34 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
     return map;
   }, [tasks, columns]);
 
+  // Load kanban columns from DB (workspace-scoped) on mount
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns));
+    if (!workspaceId) {
+      // fallback to localStorage if no workspace
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+      if (saved) { try { setColumns(JSON.parse(saved)); } catch {} }
+      return;
     }
-  }, [columns]);
+    kvFetch<{ value: Column[] | null }>(`/workspaces/${workspaceId}/settings/kanban_columns`)
+      .then(r => { if (r.value && Array.isArray(r.value)) setColumns(r.value); })
+      .catch(() => {
+        const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+        if (saved) { try { setColumns(JSON.parse(saved)); } catch {} }
+      });
+  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Persist kanban columns to DB whenever they change (debounced)
+  useEffect(() => {
+    if (!workspaceId) {
+      if (typeof window !== 'undefined') localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns));
+      return;
+    }
+    const timer = setTimeout(() => {
+      kvFetch(`/workspaces/${workspaceId}/settings/kanban_columns`, { method: 'PUT', body: JSON.stringify({ value: columns }) })
+        .catch(() => { if (typeof window !== 'undefined') localStorage.setItem('mavernote_kanban_columns', JSON.stringify(columns)); });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [columns, workspaceId]);
 
   const handleDragStart = useCallback((taskId: string, fromCol: string) => {
     setDragging({ taskId, fromCol });

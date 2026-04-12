@@ -180,7 +180,11 @@ export default function SmartReminder() {
   const runCheck = useCallback(async () => {
     if (!workspaceId) return;
     try {
-      const tasks = await api.tasks.list(workspaceId, { status_ne: 'Completed', deadline_within_days: '7' });
+      const tasks = await api.tasks.list(workspaceId, {
+        status_ne: 'Completed',
+        deadline_within_days: '7',
+        limit: '500',
+      });
       const next = buildAlerts(tasks);
       setAlerts(next);
 

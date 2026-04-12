@@ -42,6 +42,7 @@ export default function WorkspacesPage() {
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
+  const [inviteNotice, setInviteNotice] = useState('');
 
   useEffect(() => {
     if (!user) router.replace('/login');
@@ -112,8 +113,16 @@ export default function WorkspacesPage() {
     if (!membersWsId || !inviteEmail.trim()) return;
     setInviting(true);
     setInviteError('');
+    setInviteNotice('');
     try {
-      await api.workspaces.inviteMember(membersWsId, inviteEmail.trim(), inviteRole);
+      const result = await api.workspaces.inviteMember(membersWsId, inviteEmail.trim(), inviteRole);
+      if ('pending_invite' in result && result.pending_invite) {
+        setInviteEmail('');
+        setInviteNotice(
+          `${result.message} Copy the invite link for them: ${result.accept_url}`
+        );
+        return;
+      }
       setInviteEmail('');
       await loadMembers(membersWsId);
     } catch (e) {
@@ -213,7 +222,7 @@ export default function WorkspacesPage() {
                     <button
                       className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition"
                       title="Members"
-                      onClick={() => { setMembersWsId(ws.id); loadMembers(ws.id); }}
+                      onClick={() => { setMembersWsId(ws.id); setInviteNotice(''); loadMembers(ws.id); }}
                     >
                       <Users size={14} />
                     </button>
@@ -558,6 +567,11 @@ export default function WorkspacesPage() {
                     </button>
                   </div>
                   {inviteError && <p className="text-xs text-red-500 mt-1.5">{inviteError}</p>}
+                  {inviteNotice && (
+                    <p className="text-xs mt-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 px-2 py-2 text-emerald-900 dark:text-emerald-200 break-words">
+                      {inviteNotice}
+                    </p>
+                  )}
                 </div>
               )}
 

@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS users (
   storage_limit_bytes BIGINT NOT NULL DEFAULT 1073741824,
   timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh', email_notify TEXT NOT NULL DEFAULT '',
   totp_secret TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0,
+  token_version INTEGER NOT NULL DEFAULT 0,
   last_login_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -142,6 +143,18 @@ CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('owner','admin','member')),
   joined_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (workspace_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS workspace_invites (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  email_normalized TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('owner','admin','member')),
+  token_hash TEXT NOT NULL UNIQUE,
+  invited_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  accepted_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS category_members (
   category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
@@ -326,6 +339,7 @@ CREATE INDEX IF NOT EXISTS idx_shares_workspace ON shares(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_members_ws ON workspace_members(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_invites_pending ON workspace_invites(email_normalized) WHERE accepted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_category_members_cat ON category_members(category_id);
 CREATE INDEX IF NOT EXISTS idx_category_members_user ON category_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id);
@@ -344,6 +358,7 @@ CREATE INDEX IF NOT EXISTS idx_time_entries_ws ON time_entries(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_activity_ws ON activity_log(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_activity_entity ON activity_log(entity_id);
 CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_prt_token ON password_reset_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS idx_prt_user ON password_reset_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_task_deps_task ON task_dependencies(task_id);
@@ -375,9 +390,169 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_priority ON tasks(workspace_id, priority
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_deadline ON tasks(workspace_id, deadline_date) WHERE deadline_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_overdue ON tasks(workspace_id, deadline_date) WHERE status != 'Completed' AND deadline_date IS NOT NULL;
 
+-- ── User Settings (personal data per user, cross-device) ────────────────────
+CREATE TABLE IF NOT EXISTS user_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  life_calendar_birth_year INTEGER NOT NULL DEFAULT 1990,
+  life_calendar_birth_month INTEGER NOT NULL DEFAULT 0,
+  life_calendar_birth_day INTEGER NOT NULL DEFAULT 1,
+  life_calendar_expectancy INTEGER NOT NULL DEFAULT 90,
+  life_calendar_colors JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Workspace Settings (config per workspace) ──────────────────────────────
+CREATE TABLE IF NOT EXISTS workspace_settings (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(workspace_id, key)
+);
+
+-- ── Manifest: Bucket List ────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS manifest_bucket_items (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'adventure',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  completed INTEGER NOT NULL DEFAULT 0,
+  completed_at TIMESTAMPTZ,
+  target_date TEXT NOT NULL DEFAULT '',
+  emoji TEXT NOT NULL DEFAULT '🌟',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Manifest: Life Goals ──────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS manifest_life_goals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'personal',
+  status TEXT NOT NULL DEFAULT 'not_started',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  progress INTEGER NOT NULL DEFAULT 0,
+  milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
+  target_date TEXT NOT NULL DEFAULT '',
+  emoji TEXT NOT NULL DEFAULT '🎯',
+  completed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Manifest: Affirmations ────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS manifest_affirmations (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Jars ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_jars (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  emoji TEXT NOT NULL DEFAULT '🏺',
+  percentage NUMERIC(5,2) NOT NULL DEFAULT 10,
+  color TEXT NOT NULL DEFAULT '#007aff',
+  description TEXT NOT NULL DEFAULT '',
+  balance NUMERIC(15,2) NOT NULL DEFAULT 0,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Transactions ─────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_transactions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  jar_id TEXT REFERENCES finance_jars(id) ON DELETE SET NULL,
+  type TEXT NOT NULL DEFAULT 'expense' CHECK(type IN ('income','expense')),
+  amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  category TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Monthly Income setting ──────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  monthly_income NUMERIC(15,2) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Debts ────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_debts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  creditor TEXT NOT NULL DEFAULT '',
+  total_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  remaining_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  interest_rate NUMERIC(6,3) NOT NULL DEFAULT 0,
+  minimum_payment NUMERIC(15,2) NOT NULL DEFAULT 0,
+  due_date TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'loan',
+  emoji TEXT NOT NULL DEFAULT '💳',
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paid_off')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Assets ───────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_assets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'cash',
+  current_value NUMERIC(15,2) NOT NULL DEFAULT 0,
+  purchase_value NUMERIC(15,2),
+  purchase_date TEXT NOT NULL DEFAULT '',
+  emoji TEXT NOT NULL DEFAULT '💵',
+  description TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ── Finance: Goals ────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS finance_goals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  target_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  current_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+  target_date TEXT NOT NULL DEFAULT '',
+  emoji TEXT NOT NULL DEFAULT '🎯',
+  color TEXT NOT NULL DEFAULT '#ff9500',
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','completed','paused')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- BRIN indexes for time-range scans on billion-row tables (very small, very fast)
 CREATE INDEX IF NOT EXISTS idx_tasks_created_brin ON tasks USING BRIN(created_at) WITH (pages_per_range = 32);
 CREATE INDEX IF NOT EXISTS idx_tasks_updated_brin ON tasks USING BRIN(updated_at) WITH (pages_per_range = 32);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_settings_ws ON workspace_settings(workspace_id, key);
+CREATE INDEX IF NOT EXISTS idx_manifest_bucket_user ON manifest_bucket_items(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manifest_goals_user ON manifest_life_goals(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manifest_affirmations_user ON manifest_affirmations(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_finance_jars_user ON finance_jars(user_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_finance_tx_user ON finance_transactions(user_id, date DESC);
+CREATE INDEX IF NOT EXISTS idx_finance_tx_jar ON finance_transactions(jar_id);
+CREATE INDEX IF NOT EXISTS idx_finance_debts_user ON finance_debts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_finance_assets_user ON finance_assets(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_finance_goals_user ON finance_goals(user_id, created_at DESC);
 `;
 
 async function initSchema() {
@@ -401,28 +576,39 @@ async function initSchema() {
     await pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notify TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
     `);
   } catch (err) {
-    console.error('[db] users timezone/email_notify migration:', err.message);
+    console.error('[db] users timezone/email_notify/token_version migration:', err.message);
   }
-  // Backfill migrations — non-fatal, idempotent
+  // Backfill migrations — non-fatal, idempotent; each step runs independently
+  const backfillSteps = [
+    { name: 'shares scope project', sql: "UPDATE shares SET scope = 'project' WHERE scope = 'table'" },
+    { name: 'shares scope document', sql: "UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))" },
+    { name: 'tasks fts_vector backfill', sql: "UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL" },
+    { name: 'tasks deadline_date backfill', sql: `UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY') WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != '' AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'` },
+    { name: 'task_assignees backfill', sql: `INSERT INTO task_assignees (task_id, assignee_name, workspace_id) SELECT t.id, TRIM(token), t.workspace_id FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != '' ON CONFLICT DO NOTHING` },
+  ];
+  for (const step of backfillSteps) {
+    try {
+      await pool.query(step.sql);
+    } catch (err) {
+      console.error(`[db] Backfill step "${step.name}" failed (non-fatal):`, err.message);
+    }
+  }
+  // Manifest & Finance tables migration for existing deployments
   try {
-    await pool.query("UPDATE shares SET scope = 'project' WHERE scope = 'table'");
-    await pool.query("UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))");
-    await pool.query("UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL");
     await pool.query(`
-      UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY')
-      WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != ''
-        AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+      ALTER TABLE manifest_bucket_items ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE manifest_life_goals ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE finance_jars ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE finance_debts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE finance_assets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+      ALTER TABLE finance_goals ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
     `);
-    await pool.query(`
-      INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
-      SELECT t.id, TRIM(token), t.workspace_id
-      FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token
-      WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != ''
-      ON CONFLICT DO NOTHING
-    `);
-  } catch (err) { console.error('[db] Backfill error (non-fatal):', err.message); }
+  } catch (err) {
+    console.error('[db] manifest/finance migration (non-fatal):', err.message);
+  }
   await seedAdmin();
   await seedData();
   // Clean up expired, unused password reset tokens
@@ -432,13 +618,20 @@ async function initSchema() {
 
 async function seedAdmin() {
   try {
-    const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'tongnamtuanvu@gmail.com').toLowerCase();
-    const ADMIN_PASS = process.env.ADMIN_PASSWORD || '0Fjta2221@';
+    const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const ADMIN_PASS = process.env.ADMIN_PASSWORD != null ? String(process.env.ADMIN_PASSWORD) : '';
+    const isProd = process.env.NODE_ENV === 'production';
+    if (!ADMIN_EMAIL || !ADMIN_PASS) {
+      if (isProd) {
+        console.warn('[boot] Admin seed skipped: set ADMIN_EMAIL and ADMIN_PASSWORD to create the initial admin.');
+      }
+      return;
+    }
     const existing = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [ADMIN_EMAIL]);
     if (!existing) {
-      const hash = bcrypt.hashSync(ADMIN_PASS, 12);
+      const hash = await bcrypt.hash(ADMIN_PASS, 12);
       await execute("INSERT INTO users (id,email,password_hash,name,role,approved) VALUES ($1,$2,$3,$4,'admin',1)", [uuidv4(), ADMIN_EMAIL, hash, 'Admin']);
-      console.log('[boot] Admin account created: ' + ADMIN_EMAIL);
+      console.log('[boot] Admin account created:', ADMIN_EMAIL);
     }
   } catch (err) { console.error('[boot] Admin seed error:', err.message); }
 }

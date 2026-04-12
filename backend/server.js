@@ -13,9 +13,21 @@ const { attachNotificationRoutes, startReminderScheduler } = require('./notifica
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup, BACKUP_DIR } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
+
+function restrictApiTokenToAdminRoutes(req, res, next) {
+  if (req.user?.id !== '__api_token__') return next();
+  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN !== 'true') return next();
+  const p = req.path || '';
+  if (p.startsWith('/admin/') || p.startsWith('/system/')) return next();
+  return res.status(403).json({
+    error: 'Static API token is restricted to /api/admin/* and /api/system/* (set AUTH_TOKEN_RESTRICT_TO_ADMIN=false to allow all routes).',
+  });
+}
 const { attachWebSocket, broadcastEntityChange: _rawBroadcastEntityChange } = require('./websocket');
 const cache = require('./cache');
+const rateLimitStore = require('./rate-limit-store');
 const { logPoolConfigOnce } = require('./storage-pool');
+const workspaceInvites = require('./workspace-invites');
 
 // Warn prominently if JWT_SECRET is missing (publicly-known fallback is insecure)
 if (!process.env.JWT_SECRET && !process.env.AUTH_TOKEN) {
@@ -89,7 +101,13 @@ app.use(cors(corsOptions));
 app.options('/{*path}', cors(corsOptions));
 app.use(express.json({ limit: '2mb' }));
 
-// ── Rate limiting ──
+// ── Rate limiting (Redis store when REDIS_URL / REDIS_ENABLED — shared across instances) ──
+const USER_PER_MIN = Math.max(60, parseInt(process.env.RATE_LIMIT_USER_PER_MIN || '600', 10) || 600);
+const rlGeneral = rateLimitStore.createRedisStore('general');
+const rlUser = rateLimitStore.createRedisStore('user');
+const rlWrite = rateLimitStore.createRedisStore('write');
+const rlAi = rateLimitStore.createRedisStore('ai');
+if (rlGeneral) console.log('[boot] Rate limits: Redis-backed (multi-instance / multi-worker safe)');
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000,      // 1 minute
   max: 300,                  // 300 req/min per IP for general API
@@ -97,20 +115,36 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
   skip: (req) => req.path === '/health', // health check always allowed (req.path under /api is /health)
+  ...(rlGeneral ? { store: rlGeneral, passOnStoreError: true } : {}),
+});
+/** Per authenticated user (after requireAuth) — mitigates shared-NAT abuse of the IP bucket */
+const userApiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: USER_PER_MIN,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests for this account, please slow down.' },
+  keyGenerator: (req) => `u:${req.user.id}`,
+  skip: (req) => req.path === '/health' || !req.user || req.user.id === '__api_token__',
+  ...(rlUser ? { store: rlUser, passOnStoreError: true } : {}),
 });
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 60,                   // 60 writes/min per IP
+  max: 60,                   // 60 writes/min per user (falls back to IP for unauthenticated — should not occur on protected routes)
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many write requests, please slow down.' },
+  keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `w:${req.user.id}` : `ip:${req.ip}`),
+  ...(rlWrite ? { store: rlWrite, passOnStoreError: true } : {}),
 });
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 10,                   // 10 AI requests/min per IP (expensive operations)
+  max: 10,                   // 10 AI requests/min per user (expensive operations)
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many AI requests, please slow down.' },
+  keyGenerator: (req) => (req.user && req.user.id !== '__api_token__' ? `ai:${req.user.id}` : `ip:${req.ip}`),
+  ...(rlAi ? { store: rlAi, passOnStoreError: true } : {}),
 });
 app.use('/api', generalLimiter);
 
@@ -129,8 +163,10 @@ process.on('uncaughtException', (err) => {
   gracefulExit(1);
 });
 process.on('unhandledRejection', (reason) => {
-  console.error('[FATAL] Unhandled promise rejection:', reason);
-  gracefulExit(1);
+  console.error('[unhandledRejection]', reason);
+  if (process.env.EXIT_ON_UNHANDLED_REJECTION === 'true') {
+    gracefulExit(1);
+  }
 });
 process.on('SIGTERM', () => { console.log('[server] SIGTERM received'); gracefulExit(0); });
 process.on('SIGINT', () => { console.log('[server] SIGINT received'); gracefulExit(0); });
@@ -142,6 +178,7 @@ function isPublicPath(path) {
   if (path.startsWith('/auth/')) return true;      // login/register/logout
   if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
   if (path === '/health') return true;             // Docker health check (req.path under /api is /health)
+  if (path === '/workspaces/invites/preview' || path.startsWith('/workspaces/invites/preview')) return true;
   return false;
 }
 
@@ -150,8 +187,19 @@ app.use('/api', (req, res, next) => {
   if (isPublicPath(req.path)) return next();
   return requireAuth(req, res, next);
 });
+app.use('/api', (req, res, next) => {
+  if (isPublicPath(req.path)) return next();
+  return restrictApiTokenToAdminRoutes(req, res, next);
+});
+app.use('/api', (req, res, next) => {
+  if (isPublicPath(req.path)) return next();
+  return userApiLimiter(req, res, next);
+});
 if (AUTH_TOKEN) {
   console.log('[boot] Bearer token authentication enabled (JWT + API token)');
+  if (process.env.AUTH_TOKEN_RESTRICT_TO_ADMIN === 'true') {
+    console.log('[boot] AUTH_TOKEN_RESTRICT_TO_ADMIN=true — static token may only call /api/admin/* and /api/system/*');
+  }
 } else {
   console.log('[boot] JWT authentication enabled');
 }
@@ -282,6 +330,27 @@ async function assertDocReadAccess(userId, docId) {
   throw Object.assign(new Error('Access denied'), { httpStatus: 403 });
 }
 
+async function countWorkspaceMembers(workspaceId) {
+  const row = await db.queryOne(
+    'SELECT COUNT(*)::int AS c FROM workspace_members WHERE workspace_id = $1',
+    [workspaceId]
+  );
+  return row ? Number(row.c) : 0;
+}
+
+async function countWorkspaceOwners(workspaceId) {
+  const row = await db.queryOne(
+    "SELECT COUNT(*)::int AS c FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'",
+    [workspaceId]
+  );
+  return row ? Number(row.c) : 0;
+}
+
+/** Default cap when GET /api/tasks omits limit (avoids OOM on huge workspaces). */
+const DEFAULT_TASKS_LIST_LIMIT = 500;
+/** Hard cap for GET /api/docs and /api/docs/tree when listing a whole workspace. */
+const MAX_DOCS_LIST_ROWS = 10000;
+
 // ── Workspaces ──
 
 app.get('/api/workspaces', requireAuth, async (req, res) => {
@@ -320,6 +389,34 @@ app.post('/api/workspaces', requireAuth, writeLimiter, async (req, res) => {
     res.json({ ...ws, role: 'owner', member_count: 1 });
   } catch (err) {
     console.error('POST /api/workspaces error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/workspaces/invites/preview', async (req, res) => {
+  try {
+    const token = req.query.token;
+    if (!token || typeof token !== 'string') return res.status(400).json({ error: 'token query required' });
+    const preview = await workspaceInvites.getInvitePreview(token);
+    if (!preview) return res.status(404).json({ error: 'Invalid or expired invite' });
+    res.json(preview);
+  } catch (err) {
+    console.error('GET /api/workspaces/invites/preview', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/workspaces/invites/accept', writeLimiter, async (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (!token) return res.status(400).json({ error: 'token is required' });
+    if (!req.user || req.user.id === '__api_token__') return res.status(401).json({ error: 'Authentication required' });
+    const email = String(req.user.email || '').trim().toLowerCase();
+    const result = await workspaceInvites.acceptInviteWithToken(token, req.user.id, email);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ success: true, workspace_id: result.workspace_id });
+  } catch (err) {
+    console.error('POST /api/workspaces/invites/accept', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -427,8 +524,40 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
     if (!['owner', 'admin', 'member'].includes(newRole)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
-    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
-    if (!invitee) return res.status(404).json({ error: 'User not found with that email' });
+    // Only workspace owners can assign the owner role
+    if (newRole === 'owner' && role !== 'owner') {
+      return res.status(403).json({ error: 'Only workspace owners can assign the owner role' });
+    }
+    const emailNorm = String(email).trim().toLowerCase();
+    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [emailNorm]);
+    if (!invitee) {
+      try {
+        const { rawToken, expiresAt, id: inviteId } = await workspaceInvites.createPendingInvite({
+          workspaceId: req.params.id,
+          emailNormalized: emailNorm,
+          role: newRole,
+          invitedByUserId: req.user.id,
+        });
+        const wsRow = await db.queryOne('SELECT name FROM workspaces WHERE id = $1', [req.params.id]);
+        const frontend = process.env.FRONTEND_URL || 'http://localhost:3000';
+        const acceptUrl = `${String(frontend).replace(/\/$/, '')}/invite/workspace?token=${encodeURIComponent(rawToken)}`;
+        void workspaceInvites.sendInviteEmail(emailNorm, wsRow?.name || 'Workspace', acceptUrl);
+        return res.status(202).json({
+          pending_invite: true,
+          invite_id: inviteId,
+          expires_at: expiresAt,
+          accept_url: acceptUrl,
+          ttl_days: workspaceInvites.INVITE_TTL_DAYS,
+          message:
+            'No account for this email yet — an invite link was created. Share the link; if SMTP is configured, an email was sent.',
+        });
+      } catch (e) {
+        if (e.code === 'PENDING_EXISTS') {
+          return res.status(409).json({ error: 'An invite is already pending for this email' });
+        }
+        throw e;
+      }
+    }
     const existing = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, invitee.id]);
     if (existing) return res.status(409).json({ error: 'User is already a member of this workspace' });
     await db.execute("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)", [req.params.id, invitee.id, newRole]);
@@ -450,10 +579,22 @@ app.put('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) => 
     if (!['owner', 'admin', 'member'].includes(newRole)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
+    // Only workspace owners can assign or demote the owner role
+    if (newRole === 'owner' && callerRole !== 'owner') {
+      return res.status(403).json({ error: 'Only workspace owners can assign the owner role' });
+    }
     const target = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     if (!target) return res.status(404).json({ error: 'Member not found' });
     if (target.role === 'owner' && callerRole !== 'owner') {
       return res.status(403).json({ error: "Only owner can change another owner's role" });
+    }
+    if (target.role === 'owner' && newRole !== 'owner') {
+      const owners = await countWorkspaceOwners(req.params.id);
+      if (owners <= 1) {
+        return res.status(400).json({
+          error: 'Workspace must keep at least one owner. Promote another member to owner before changing this role.',
+        });
+      }
     }
     await db.execute('UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3', [newRole, req.params.id, req.params.userId]);
     res.json({ success: true });
@@ -475,6 +616,20 @@ app.delete('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) 
     if (!target) return res.status(404).json({ error: 'Member not found' });
     if (target.role === 'owner' && !isSelf) {
       return res.status(403).json({ error: 'Cannot remove the workspace owner' });
+    }
+    const totalMembers = await countWorkspaceMembers(req.params.id);
+    if (isSelf && totalMembers <= 1) {
+      return res.status(400).json({
+        error: 'You are the only workspace member. Delete the workspace or invite someone before leaving.',
+      });
+    }
+    if (isSelf && target.role === 'owner') {
+      const owners = await countWorkspaceOwners(req.params.id);
+      if (owners <= 1) {
+        return res.status(400).json({
+          error: 'Promote another member to owner before you leave, or delete the workspace.',
+        });
+      }
     }
     await db.execute('DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     res.json({ success: true });
@@ -904,11 +1059,17 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
 
     query += ' ORDER BY sort_order, task_number';
 
-    if (limit) {
-      const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
+    const hasExplicitLimit = limit != null && String(limit).trim() !== '';
+    const hasCursor = cursor != null && String(cursor).trim() !== '';
+
+    // Always bound result size: explicit limit/cursor, or default first page
+    if (hasExplicitLimit || hasCursor) {
+      const lim = hasExplicitLimit
+        ? Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500)
+        : DEFAULT_TASKS_LIST_LIMIT;
 
       // Cursor-based (keyset) pagination — O(1) seek vs O(N) OFFSET
-      if (cursor) {
+      if (hasCursor) {
         try {
           const decoded = Buffer.from(cursor, 'base64url').toString();
           const [curSortOrder, curId] = decoded.split('|');
@@ -937,8 +1098,16 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
       return res.json({ tasks, total: totalFiltered, page: pg, limit: lim, hasMore: offset + tasks.length < totalFiltered });
     }
 
+    // No limit param: return first page only (avoids loading entire workspace into memory)
+    query += ` LIMIT $${paramIdx++}`;
+    params.push(DEFAULT_TASKS_LIST_LIMIT);
     const tasks = (await db.queryAll(query, params)).map(parseTaskRow);
-    res.json(tasks);
+    return res.json({
+      tasks,
+      limit: DEFAULT_TASKS_LIST_LIMIT,
+      hasMore: tasks.length === DEFAULT_TASKS_LIST_LIMIT,
+      defaultLimited: true,
+    });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/tasks error:', err);
@@ -1268,6 +1437,8 @@ app.get('/api/docs', requireAuth, async (req, res) => {
       params.push(parent_id);
     }
     query += ' ORDER BY sort_order, created_at';
+    query += ` LIMIT $${paramIdx++}`;
+    params.push(MAX_DOCS_LIST_ROWS);
     res.json(await db.queryAll(query, params));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1309,6 +1480,8 @@ app.get('/api/docs/tree', requireAuth, async (req, res) => {
     }
     if (category_id) { query += ` AND category_id = $${paramIdx++}`; params.push(category_id); }
     query += ' ORDER BY sort_order, created_at';
+    query += ` LIMIT $${paramIdx++}`;
+    params.push(MAX_DOCS_LIST_ROWS);
     res.json(await db.queryAll(query, params));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1712,7 +1885,7 @@ async function loadTasksForCategory(categoryId, workspaceId, limit = 10000) {
   } else if (workspaceId) {
     tasks = (await db.queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number LIMIT $2', [workspaceId, safeLimit])).map(parseTaskRow);
   } else {
-    tasks = (await db.queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number LIMIT $1', [safeLimit])).map(parseTaskRow);
+    tasks = [];
   }
   return { tasks, categoryName };
 }
@@ -1726,11 +1899,20 @@ app.post('/api/shares', requireAuth, writeLimiter, async (req, res) => {
     const scopeVal = normalizeShareScope(scope, { hasDocument: hasDoc });
     const isPublicVal = is_public !== undefined ? (is_public ? 1 : 0) : 1;
 
+    if (doc_id) {
+      const docOwner = await db.queryOne('SELECT workspace_id FROM docs WHERE id = $1', [doc_id]);
+      if (!docOwner || docOwner.workspace_id !== workspace_id) return res.status(400).json({ error: 'Document does not belong to this workspace' });
+    }
+    if (category_id) {
+      const catOwner = await db.queryOne('SELECT workspace_id FROM categories WHERE id = $1', [category_id]);
+      if (!catOwner || catOwner.workspace_id !== workspace_id) return res.status(400).json({ error: 'Category does not belong to this workspace' });
+    }
+
     let existing;
     if (doc_id) {
-      existing = await db.queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3', [doc_id, modeVal, isPublicVal]);
+      existing = await db.queryOne('SELECT * FROM shares WHERE doc_id = $1 AND mode = $2 AND is_public = $3 AND workspace_id = $4', [doc_id, modeVal, isPublicVal, workspace_id]);
     } else {
-      existing = await db.queryOne('SELECT * FROM shares WHERE category_id IS NOT DISTINCT FROM $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3', [category_id || null, modeVal, isPublicVal]);
+      existing = await db.queryOne('SELECT * FROM shares WHERE category_id IS NOT DISTINCT FROM $1 AND doc_id IS NULL AND mode = $2 AND is_public = $3 AND workspace_id = $4', [category_id || null, modeVal, isPublicVal, workspace_id]);
     }
     if (existing) return res.json(existing);
 
@@ -3246,6 +3428,8 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
 
     const created = [];
     await db.transaction(async (client) => {
+      // Lock workspace row to serialise concurrent imports (prevents task_number race)
+      await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspace_id]);
       let nextNum = ((await client.queryOne('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
       let nextOrd = ((await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
 
@@ -3361,6 +3545,668 @@ app.post('/api/notifications/test-email', requireAuth, writeLimiter, async (req,
   } catch (err) {
     res.status(500).json({ error: 'Internal server error' });
   }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// USER SETTINGS — personal cross-device data (life calendar config, etc.)
+// ══════════════════════════════════════════════════════════════════════════════
+
+app.get('/api/user/settings', requireAuth, async (req, res) => {
+  try {
+    const row = await db.queryOne('SELECT * FROM user_settings WHERE user_id = $1', [req.user.id]);
+    res.json({
+      lifeCalendar: {
+        birthYear: row?.life_calendar_birth_year ?? 1990,
+        birthMonth: row?.life_calendar_birth_month ?? 0,
+        birthDay: row?.life_calendar_birth_day ?? 1,
+        expectancy: row?.life_calendar_expectancy ?? 90,
+        colors: safeJsonParse(row?.life_calendar_colors, {}),
+      },
+    });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/user/settings', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { lifeCalendar } = req.body;
+    if (!lifeCalendar) return res.status(400).json({ error: 'Nothing to update' });
+    // Ensure row exists first
+    await db.execute(
+      'INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
+      [req.user.id]
+    );
+    const updates = []; const params = []; let i = 1;
+    if (lifeCalendar.birthYear !== undefined) { updates.push(`life_calendar_birth_year = $${i++}`); params.push(Number(lifeCalendar.birthYear)); }
+    if (lifeCalendar.birthMonth !== undefined) { updates.push(`life_calendar_birth_month = $${i++}`); params.push(Number(lifeCalendar.birthMonth)); }
+    if (lifeCalendar.birthDay !== undefined) { updates.push(`life_calendar_birth_day = $${i++}`); params.push(Number(lifeCalendar.birthDay)); }
+    if (lifeCalendar.expectancy !== undefined) { updates.push(`life_calendar_expectancy = $${i++}`); params.push(Number(lifeCalendar.expectancy)); }
+    if (lifeCalendar.colors !== undefined) { updates.push(`life_calendar_colors = $${i++}`); params.push(JSON.stringify(lifeCalendar.colors)); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at = NOW()');
+    params.push(req.user.id);
+    await db.execute(`UPDATE user_settings SET ${updates.join(', ')} WHERE user_id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM user_settings WHERE user_id = $1', [req.user.id]);
+    res.json({
+      lifeCalendar: {
+        birthYear: row.life_calendar_birth_year,
+        birthMonth: row.life_calendar_birth_month,
+        birthDay: row.life_calendar_birth_day,
+        expectancy: row.life_calendar_expectancy,
+        colors: safeJsonParse(row.life_calendar_colors, {}),
+      },
+    });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Workspace Settings (kanban columns, etc.) ─────────────────────────────────
+
+app.get('/api/workspaces/:id/settings/:key', requireAuth, async (req, res) => {
+  try {
+    const { id: workspaceId, key } = req.params;
+    const member = await db.queryOne('SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [workspaceId, req.user.id]);
+    if (!member && req.user.role !== 'admin') return res.status(403).json({ error: 'Not a member' });
+    const row = await db.queryOne('SELECT value FROM workspace_settings WHERE workspace_id = $1 AND key = $2', [workspaceId, key]);
+    res.json({ value: row ? safeJsonParse(row.value, null) : null });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/workspaces/:id/settings/:key', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { id: workspaceId, key } = req.params;
+    const member = await db.queryOne('SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [workspaceId, req.user.id]);
+    if (!member && req.user.role !== 'admin') return res.status(403).json({ error: 'Not a member' });
+    const { value } = req.body;
+    if (value === undefined) return res.status(400).json({ error: 'value is required' });
+    await db.execute(
+      `INSERT INTO workspace_settings (id, workspace_id, key, value) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (workspace_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [uuidv4(), workspaceId, key, JSON.stringify(value)]
+    );
+    res.json({ ok: true, value });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MANIFEST ROUTES — per-user, no workspace scoping
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Bucket Items ──────────────────────────────────────────────────────────────
+
+app.get('/api/manifest/bucket', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll(
+      'SELECT * FROM manifest_bucket_items WHERE user_id = $1 ORDER BY created_at DESC',
+      [req.user.id]
+    );
+    res.json(rows.map(r => ({
+      id: r.id, title: r.title, description: r.description, category: r.category,
+      priority: r.priority, completed: r.completed === 1 || r.completed === true,
+      completedAt: r.completed_at, targetDate: r.target_date, emoji: r.emoji,
+      createdAt: r.created_at, updatedAt: r.updated_at,
+    })));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/manifest/bucket', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { title, description = '', category = 'adventure', priority = 'medium', emoji = '🌟', targetDate = '' } = req.body;
+    if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO manifest_bucket_items (id,user_id,title,description,category,priority,emoji,target_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, req.user.id, title.trim(), description, category, priority, emoji, targetDate]
+    );
+    const row = await db.queryOne('SELECT * FROM manifest_bucket_items WHERE id = $1', [id]);
+    res.status(201).json({ id: row.id, title: row.title, description: row.description, category: row.category, priority: row.priority, completed: false, completedAt: null, targetDate: row.target_date, emoji: row.emoji, createdAt: row.created_at });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/manifest/bucket/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM manifest_bucket_items WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { title, description, category, priority, emoji, completed, targetDate } = req.body;
+    const updates = []; const params = [];
+    let i = 1;
+    if (title !== undefined) { updates.push(`title = $${i++}`); params.push(title); }
+    if (description !== undefined) { updates.push(`description = $${i++}`); params.push(description); }
+    if (category !== undefined) { updates.push(`category = $${i++}`); params.push(category); }
+    if (priority !== undefined) { updates.push(`priority = $${i++}`); params.push(priority); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (targetDate !== undefined) { updates.push(`target_date = $${i++}`); params.push(targetDate); }
+    if (completed !== undefined) {
+      updates.push(`completed = $${i++}`); params.push(completed ? 1 : 0);
+      updates.push(`completed_at = $${i++}`); params.push(completed ? new Date().toISOString() : null);
+    }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push(`updated_at = NOW()`);
+    params.push(req.params.id);
+    await db.execute(`UPDATE manifest_bucket_items SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM manifest_bucket_items WHERE id = $1', [req.params.id]);
+    res.json({ id: row.id, title: row.title, description: row.description, category: row.category, priority: row.priority, completed: row.completed === 1 || row.completed === true, completedAt: row.completed_at, targetDate: row.target_date, emoji: row.emoji, createdAt: row.created_at });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/manifest/bucket/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM manifest_bucket_items WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Life Goals ────────────────────────────────────────────────────────────────
+
+app.get('/api/manifest/goals', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll(
+      'SELECT * FROM manifest_life_goals WHERE user_id = $1 ORDER BY created_at DESC',
+      [req.user.id]
+    );
+    res.json(rows.map(r => ({
+      id: r.id, title: r.title, description: r.description, category: r.category,
+      status: r.status, priority: r.priority, progress: r.progress,
+      milestones: safeJsonParse(r.milestones, []),
+      targetDate: r.target_date, emoji: r.emoji,
+      createdAt: r.created_at, completedAt: r.completed_at,
+    })));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/manifest/goals', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { title, description = '', category = 'personal', status = 'not_started', priority = 'medium', progress = 0, milestones = [], emoji = '🎯', targetDate = '' } = req.body;
+    if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO manifest_life_goals (id,user_id,title,description,category,status,priority,progress,milestones,emoji,target_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id, req.user.id, title.trim(), description, category, status, priority, Math.max(0, Math.min(100, Number(progress))), JSON.stringify(milestones), emoji, targetDate]
+    );
+    const row = await db.queryOne('SELECT * FROM manifest_life_goals WHERE id = $1', [id]);
+    res.status(201).json({ id: row.id, title: row.title, description: row.description, category: row.category, status: row.status, priority: row.priority, progress: row.progress, milestones: safeJsonParse(row.milestones, []), targetDate: row.target_date, emoji: row.emoji, createdAt: row.created_at });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/manifest/goals/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM manifest_life_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { title, description, category, status, priority, progress, milestones, emoji, targetDate } = req.body;
+    const updates = []; const params = []; let i = 1;
+    if (title !== undefined) { updates.push(`title = $${i++}`); params.push(title); }
+    if (description !== undefined) { updates.push(`description = $${i++}`); params.push(description); }
+    if (category !== undefined) { updates.push(`category = $${i++}`); params.push(category); }
+    if (status !== undefined) {
+      updates.push(`status = $${i++}`); params.push(status);
+      if (status === 'completed') { updates.push(`completed_at = $${i++}`); params.push(new Date().toISOString()); }
+    }
+    if (priority !== undefined) { updates.push(`priority = $${i++}`); params.push(priority); }
+    if (progress !== undefined) { updates.push(`progress = $${i++}`); params.push(Math.max(0, Math.min(100, Number(progress)))); }
+    if (milestones !== undefined) { updates.push(`milestones = $${i++}`); params.push(JSON.stringify(milestones)); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (targetDate !== undefined) { updates.push(`target_date = $${i++}`); params.push(targetDate); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push(`updated_at = NOW()`);
+    params.push(req.params.id);
+    await db.execute(`UPDATE manifest_life_goals SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM manifest_life_goals WHERE id = $1', [req.params.id]);
+    res.json({ id: row.id, title: row.title, description: row.description, category: row.category, status: row.status, priority: row.priority, progress: row.progress, milestones: safeJsonParse(row.milestones, []), targetDate: row.target_date, emoji: row.emoji, createdAt: row.created_at, completedAt: row.completed_at });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/manifest/goals/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM manifest_life_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Affirmations ──────────────────────────────────────────────────────────────
+
+app.get('/api/manifest/affirmations', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll('SELECT * FROM manifest_affirmations WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id]);
+    res.json(rows.map(r => ({ id: r.id, text: r.text, category: r.category, createdAt: r.created_at })));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/manifest/affirmations', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { text, category = 'general' } = req.body;
+    if (!text?.trim()) return res.status(400).json({ error: 'Text is required' });
+    const id = uuidv4();
+    await db.execute('INSERT INTO manifest_affirmations (id,user_id,text,category) VALUES ($1,$2,$3,$4)', [id, req.user.id, text.trim(), category]);
+    const row = await db.queryOne('SELECT * FROM manifest_affirmations WHERE id = $1', [id]);
+    res.status(201).json({ id: row.id, text: row.text, category: row.category, createdAt: row.created_at });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/manifest/affirmations/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM manifest_affirmations WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// FINANCE ROUTES — per-user, full isolation
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Finance Settings (monthly income) ────────────────────────────────────────
+
+app.get('/api/finance/settings', requireAuth, async (req, res) => {
+  try {
+    const row = await db.queryOne('SELECT * FROM finance_settings WHERE user_id = $1', [req.user.id]);
+    res.json({ monthlyIncome: row ? Number(row.monthly_income) : 0 });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/settings', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { monthlyIncome } = req.body;
+    const income = Math.max(0, Number(monthlyIncome) || 0);
+    await db.execute(
+      'INSERT INTO finance_settings (user_id, monthly_income) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET monthly_income = EXCLUDED.monthly_income, updated_at = NOW()',
+      [req.user.id, income]
+    );
+    res.json({ monthlyIncome: income });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Jars ──────────────────────────────────────────────────────────────────────
+
+const DEFAULT_JARS_DATA = [
+  { name: 'Necessities', emoji: '🏠', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', isDefault: true, sortOrder: 0 },
+  { name: 'Long-term Savings', emoji: '💰', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', isDefault: true, sortOrder: 1 },
+  { name: 'Education', emoji: '📚', percentage: 10, color: '#5856d6', description: 'Learning, courses, books, personal development', isDefault: true, sortOrder: 2 },
+  { name: 'Play', emoji: '🎉', percentage: 10, color: '#ff9500', description: 'Entertainment, hobbies, fun experiences', isDefault: true, sortOrder: 3 },
+  { name: 'Financial Freedom', emoji: '🚀', percentage: 10, color: '#ff2d55', description: 'Investments that generate passive income', isDefault: true, sortOrder: 4 },
+  { name: 'Give', emoji: '❤️', percentage: 5, color: '#af52de', description: 'Charity, gifts, helping others', isDefault: true, sortOrder: 5 },
+];
+
+async function ensureDefaultJars(userId) {
+  const existing = await db.queryOne('SELECT id FROM finance_jars WHERE user_id = $1 LIMIT 1', [userId]);
+  if (existing) return;
+  for (const j of DEFAULT_JARS_DATA) {
+    await db.execute(
+      'INSERT INTO finance_jars (id,user_id,name,emoji,percentage,color,description,is_default,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [uuidv4(), userId, j.name, j.emoji, j.percentage, j.color, j.description, j.isDefault ? 1 : 0, j.sortOrder]
+    );
+  }
+}
+
+function jarRow(r) {
+  return { id: r.id, name: r.name, emoji: r.emoji, percentage: Number(r.percentage), color: r.color, description: r.description, balance: Number(r.balance), isDefault: r.is_default === 1 || r.is_default === true, sortOrder: r.sort_order, createdAt: r.created_at };
+}
+
+app.get('/api/finance/jars', requireAuth, async (req, res) => {
+  try {
+    await ensureDefaultJars(req.user.id);
+    const rows = await db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1 ORDER BY sort_order, created_at', [req.user.id]);
+    res.json(rows.map(jarRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/jars', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { name, emoji = '🏺', percentage = 10, color = '#007aff', description = '' } = req.body;
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    const maxSort = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) as m FROM finance_jars WHERE user_id = $1', [req.user.id]);
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO finance_jars (id,user_id,name,emoji,percentage,color,description,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, req.user.id, name.trim(), emoji, Math.max(0, Number(percentage)), color, description, (Number(maxSort?.m) || 0) + 1]
+    );
+    const row = await db.queryOne('SELECT * FROM finance_jars WHERE id = $1', [id]);
+    res.status(201).json(jarRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/jars/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM finance_jars WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { name, emoji, percentage, color, description, balance } = req.body;
+    const updates = []; const params = []; let i = 1;
+    if (name !== undefined) { updates.push(`name = $${i++}`); params.push(name); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (percentage !== undefined) { updates.push(`percentage = $${i++}`); params.push(Math.max(0, Number(percentage))); }
+    if (color !== undefined) { updates.push(`color = $${i++}`); params.push(color); }
+    if (description !== undefined) { updates.push(`description = $${i++}`); params.push(description); }
+    if (balance !== undefined) { updates.push(`balance = $${i++}`); params.push(Math.max(0, Number(balance))); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at = NOW()');
+    params.push(req.params.id);
+    await db.execute(`UPDATE finance_jars SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM finance_jars WHERE id = $1', [req.params.id]);
+    res.json(jarRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/jars/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT is_default FROM finance_jars WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    if (existing.is_default === 1 || existing.is_default === true) return res.status(400).json({ error: 'Cannot delete default jars' });
+    await db.execute('DELETE FROM finance_jars WHERE id = $1', [req.params.id]);
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// Distribute income: add proportional amounts to each jar
+app.post('/api/finance/jars/distribute', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { amount } = req.body;
+    const income = Math.max(0, Number(amount) || 0);
+    if (!income) return res.status(400).json({ error: 'Amount must be > 0' });
+    const jars = await db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1', [req.user.id]);
+    await db.transaction(async (client) => {
+      for (const jar of jars) {
+        const add = (Number(jar.percentage) / 100) * income;
+        await client.execute('UPDATE finance_jars SET balance = balance + $1, updated_at = NOW() WHERE id = $2', [add, jar.id]);
+      }
+      await client.execute(
+        'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7)',
+        [uuidv4(), req.user.id, null, 'income', income, 'Monthly income distribution', 'income']
+      );
+    });
+    const updated = await db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1 ORDER BY sort_order', [req.user.id]);
+    res.json(updated.map(jarRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+function txRow(r) {
+  return { id: r.id, jarId: r.jar_id, type: r.type, amount: Number(r.amount), description: r.description, date: r.date, category: r.category, createdAt: r.created_at };
+}
+
+app.get('/api/finance/transactions', requireAuth, async (req, res) => {
+  try {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const rows = await db.queryAll(
+      'SELECT * FROM finance_transactions WHERE user_id = $1 ORDER BY date DESC, created_at DESC LIMIT $2 OFFSET $3',
+      [req.user.id, limit, offset]
+    );
+    res.json(rows.map(txRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/transactions', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { jarId, type = 'expense', amount, description = '', date, category = '' } = req.body;
+    const amt = Math.max(0, Number(amount) || 0);
+    if (!amt) return res.status(400).json({ error: 'Amount must be > 0' });
+    if (!['income', 'expense'].includes(type)) return res.status(400).json({ error: 'Invalid type' });
+    if (jarId) {
+      const jar = await db.queryOne('SELECT id FROM finance_jars WHERE id = $1 AND user_id = $2', [jarId, req.user.id]);
+      if (!jar) return res.status(404).json({ error: 'Jar not found' });
+    }
+    const id = uuidv4();
+    const txDate = date ? new Date(date).toISOString() : new Date().toISOString();
+    await db.transaction(async (client) => {
+      await client.execute(
+        'INSERT INTO finance_transactions (id,user_id,jar_id,type,amount,description,date,category) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [id, req.user.id, jarId || null, type, amt, description, txDate, category]
+      );
+      if (jarId && type === 'expense') {
+        await client.execute('UPDATE finance_jars SET balance = GREATEST(0, balance - $1), updated_at = NOW() WHERE id = $2', [amt, jarId]);
+      } else if (jarId && type === 'income') {
+        await client.execute('UPDATE finance_jars SET balance = balance + $1, updated_at = NOW() WHERE id = $2', [amt, jarId]);
+      }
+    });
+    const row = await db.queryOne('SELECT * FROM finance_transactions WHERE id = $1', [id]);
+    res.status(201).json(txRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/transactions/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM finance_transactions WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Debts ─────────────────────────────────────────────────────────────────────
+
+function debtRow(r) {
+  return { id: r.id, name: r.name, creditor: r.creditor, totalAmount: Number(r.total_amount), remainingAmount: Number(r.remaining_amount), interestRate: Number(r.interest_rate), minimumPayment: Number(r.minimum_payment), dueDate: r.due_date, type: r.type, emoji: r.emoji, status: r.status, createdAt: r.created_at };
+}
+
+app.get('/api/finance/debts', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll('SELECT * FROM finance_debts WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id]);
+    res.json(rows.map(debtRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/debts', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { name, creditor = '', totalAmount = 0, remainingAmount, interestRate = 0, minimumPayment = 0, dueDate = '', type = 'loan', emoji = '💳' } = req.body;
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    const id = uuidv4();
+    const remaining = remainingAmount !== undefined ? Number(remainingAmount) : Number(totalAmount);
+    await db.execute(
+      'INSERT INTO finance_debts (id,user_id,name,creditor,total_amount,remaining_amount,interest_rate,minimum_payment,due_date,type,emoji) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id, req.user.id, name.trim(), creditor, Number(totalAmount), remaining, Number(interestRate), Number(minimumPayment), dueDate, type, emoji]
+    );
+    const row = await db.queryOne('SELECT * FROM finance_debts WHERE id = $1', [id]);
+    res.status(201).json(debtRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/debts/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM finance_debts WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { name, creditor, totalAmount, remainingAmount, interestRate, minimumPayment, dueDate, type, emoji, status } = req.body;
+    const updates = []; const params = []; let i = 1;
+    if (name !== undefined) { updates.push(`name = $${i++}`); params.push(name); }
+    if (creditor !== undefined) { updates.push(`creditor = $${i++}`); params.push(creditor); }
+    if (totalAmount !== undefined) { updates.push(`total_amount = $${i++}`); params.push(Number(totalAmount)); }
+    if (remainingAmount !== undefined) {
+      const rem = Math.max(0, Number(remainingAmount));
+      updates.push(`remaining_amount = $${i++}`); params.push(rem);
+      if (rem === 0) { updates.push(`status = $${i++}`); params.push('paid_off'); }
+    }
+    if (interestRate !== undefined) { updates.push(`interest_rate = $${i++}`); params.push(Number(interestRate)); }
+    if (minimumPayment !== undefined) { updates.push(`minimum_payment = $${i++}`); params.push(Number(minimumPayment)); }
+    if (dueDate !== undefined) { updates.push(`due_date = $${i++}`); params.push(dueDate); }
+    if (type !== undefined) { updates.push(`type = $${i++}`); params.push(type); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (status !== undefined) { updates.push(`status = $${i++}`); params.push(status); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at = NOW()');
+    params.push(req.params.id);
+    await db.execute(`UPDATE finance_debts SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM finance_debts WHERE id = $1', [req.params.id]);
+    res.json(debtRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// Make a payment on a debt
+app.post('/api/finance/debts/:id/payment', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const debt = await db.queryOne('SELECT * FROM finance_debts WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!debt) return res.status(404).json({ error: 'Not found' });
+    const amount = Math.max(0, Number(req.body.amount) || 0);
+    if (!amount) return res.status(400).json({ error: 'Amount must be > 0' });
+    const newRemaining = Math.max(0, Number(debt.remaining_amount) - amount);
+    const newStatus = newRemaining === 0 ? 'paid_off' : 'active';
+    await db.execute('UPDATE finance_debts SET remaining_amount = $1, status = $2, updated_at = NOW() WHERE id = $3', [newRemaining, newStatus, req.params.id]);
+    const row = await db.queryOne('SELECT * FROM finance_debts WHERE id = $1', [req.params.id]);
+    res.json(debtRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/debts/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM finance_debts WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Assets ────────────────────────────────────────────────────────────────────
+
+function assetRow(r) {
+  return { id: r.id, name: r.name, type: r.type, currentValue: Number(r.current_value), purchaseValue: r.purchase_value !== null ? Number(r.purchase_value) : undefined, purchaseDate: r.purchase_date, emoji: r.emoji, description: r.description, createdAt: r.created_at };
+}
+
+app.get('/api/finance/assets', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll('SELECT * FROM finance_assets WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id]);
+    res.json(rows.map(assetRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/assets', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { name, type = 'cash', currentValue = 0, purchaseValue, purchaseDate = '', emoji = '💵', description = '' } = req.body;
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO finance_assets (id,user_id,name,type,current_value,purchase_value,purchase_date,emoji,description) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, req.user.id, name.trim(), type, Number(currentValue), purchaseValue !== undefined ? Number(purchaseValue) : null, purchaseDate, emoji, description]
+    );
+    const row = await db.queryOne('SELECT * FROM finance_assets WHERE id = $1', [id]);
+    res.status(201).json(assetRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/assets/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM finance_assets WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { name, type, currentValue, purchaseValue, purchaseDate, emoji, description } = req.body;
+    const updates = []; const params = []; let i = 1;
+    if (name !== undefined) { updates.push(`name = $${i++}`); params.push(name); }
+    if (type !== undefined) { updates.push(`type = $${i++}`); params.push(type); }
+    if (currentValue !== undefined) { updates.push(`current_value = $${i++}`); params.push(Number(currentValue)); }
+    if (purchaseValue !== undefined) { updates.push(`purchase_value = $${i++}`); params.push(purchaseValue !== null ? Number(purchaseValue) : null); }
+    if (purchaseDate !== undefined) { updates.push(`purchase_date = $${i++}`); params.push(purchaseDate); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (description !== undefined) { updates.push(`description = $${i++}`); params.push(description); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at = NOW()');
+    params.push(req.params.id);
+    await db.execute(`UPDATE finance_assets SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM finance_assets WHERE id = $1', [req.params.id]);
+    res.json(assetRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/assets/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM finance_assets WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Financial Goals ───────────────────────────────────────────────────────────
+
+function fGoalRow(r) {
+  return { id: r.id, name: r.name, targetAmount: Number(r.target_amount), currentAmount: Number(r.current_amount), targetDate: r.target_date, emoji: r.emoji, color: r.color, description: r.description, status: r.status, createdAt: r.created_at };
+}
+
+app.get('/api/finance/goals', requireAuth, async (req, res) => {
+  try {
+    const rows = await db.queryAll('SELECT * FROM finance_goals WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id]);
+    res.json(rows.map(fGoalRow));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/goals', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { name, targetAmount = 0, currentAmount = 0, targetDate = '', emoji = '🎯', color = '#ff9500', description = '' } = req.body;
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO finance_goals (id,user_id,name,target_amount,current_amount,target_date,emoji,color,description) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, req.user.id, name.trim(), Number(targetAmount), Math.max(0, Number(currentAmount)), targetDate, emoji, color, description]
+    );
+    const row = await db.queryOne('SELECT * FROM finance_goals WHERE id = $1', [id]);
+    res.status(201).json(fGoalRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/finance/goals/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const existing = await db.queryOne('SELECT id FROM finance_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+    const { name, targetAmount, currentAmount, targetDate, emoji, color, description, status } = req.body;
+    const updates = []; const params = []; let i = 1;
+    if (name !== undefined) { updates.push(`name = $${i++}`); params.push(name); }
+    if (targetAmount !== undefined) { updates.push(`target_amount = $${i++}`); params.push(Number(targetAmount)); }
+    if (currentAmount !== undefined) {
+      const cur = Math.max(0, Number(currentAmount));
+      updates.push(`current_amount = $${i++}`); params.push(cur);
+      const tgt = targetAmount !== undefined ? Number(targetAmount) : null;
+      if (tgt !== null && cur >= tgt) { updates.push(`status = $${i++}`); params.push('completed'); }
+    }
+    if (targetDate !== undefined) { updates.push(`target_date = $${i++}`); params.push(targetDate); }
+    if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
+    if (color !== undefined) { updates.push(`color = $${i++}`); params.push(color); }
+    if (description !== undefined) { updates.push(`description = $${i++}`); params.push(description); }
+    if (status !== undefined) { updates.push(`status = $${i++}`); params.push(status); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at = NOW()');
+    params.push(req.params.id);
+    await db.execute(`UPDATE finance_goals SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    const row = await db.queryOne('SELECT * FROM finance_goals WHERE id = $1', [req.params.id]);
+    res.json(fGoalRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/finance/goals/:id/add-funds', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const goal = await db.queryOne('SELECT * FROM finance_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!goal) return res.status(404).json({ error: 'Not found' });
+    const amount = Math.max(0, Number(req.body.amount) || 0);
+    if (!amount) return res.status(400).json({ error: 'Amount must be > 0' });
+    const newCurrent = Math.min(Number(goal.target_amount), Number(goal.current_amount) + amount);
+    const newStatus = newCurrent >= Number(goal.target_amount) ? 'completed' : goal.status;
+    await db.execute('UPDATE finance_goals SET current_amount = $1, status = $2, updated_at = NOW() WHERE id = $3', [newCurrent, newStatus, req.params.id]);
+    const row = await db.queryOne('SELECT * FROM finance_goals WHERE id = $1', [req.params.id]);
+    res.json(fGoalRow(row));
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/finance/goals/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const r = await db.execute('DELETE FROM finance_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Finance overview (aggregate) ──────────────────────────────────────────────
+
+app.get('/api/finance/overview', requireAuth, async (req, res) => {
+  try {
+    await ensureDefaultJars(req.user.id);
+    const [jars, debts, assets, goals, settings] = await Promise.all([
+      db.queryAll('SELECT * FROM finance_jars WHERE user_id = $1 ORDER BY sort_order', [req.user.id]),
+      db.queryAll('SELECT * FROM finance_debts WHERE user_id = $1', [req.user.id]),
+      db.queryAll('SELECT * FROM finance_assets WHERE user_id = $1', [req.user.id]),
+      db.queryAll('SELECT * FROM finance_goals WHERE user_id = $1', [req.user.id]),
+      db.queryOne('SELECT * FROM finance_settings WHERE user_id = $1', [req.user.id]),
+    ]);
+    const totalDebt = debts.filter(d => d.status === 'active').reduce((s, d) => s + Number(d.remaining_amount), 0);
+    const totalAssets = assets.reduce((s, a) => s + Number(a.current_value), 0);
+    res.json({
+      netWorth: totalAssets - totalDebt,
+      totalAssets,
+      totalDebt,
+      monthlyIncome: settings ? Number(settings.monthly_income) : 0,
+      jarBalance: jars.reduce((s, j) => s + Number(j.balance), 0),
+    });
+  } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
 app.use((req, res) => {

@@ -195,8 +195,8 @@ function SprintsInner() {
     setTasksLoading(true);
     try {
       const [inSprint, backlog] = await Promise.all([
-        api.tasks.list(workspaceId, { sprint_id: selectedSprint.id }),
-        api.tasks.list(workspaceId, { sprint_id: 'none' }),
+        api.tasks.list(workspaceId, { sprint_id: selectedSprint.id, limit: '500' }),
+        api.tasks.list(workspaceId, { sprint_id: 'none', limit: '500' }),
       ]);
       setSprintTasks(inSprint);
       setBacklogTasks(backlog);

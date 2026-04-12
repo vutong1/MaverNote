@@ -201,11 +201,10 @@ function HomeInner() {
       setCategories(catsData);
       setStats(statsData);
 
-      const extraParams: Record<string, string> = {};
+      const extraParams: Record<string, string> = { limit: '500' };
       if (searchQuery) extraParams.search = searchQuery;
 
       if (isAllTasks) {
-        extraParams.limit = '500';
         const allTasks = await api.tasks.list(workspaceId, extraParams);
         if (epoch !== loadEpoch.current) return;
         setTasks(allTasks);
@@ -532,7 +531,7 @@ function HomeInner() {
         return;
       }
 
-      const scoped = await api.tasks.list(workspaceId, listParams);
+      const scoped = await api.tasks.list(workspaceId, { limit: '500', ...listParams });
       const newTask = await api.tasks.create({ ...createPayload, workspace_id: workspaceId });
       const ids = scoped.map((t) => t.id);
       const idx = ids.indexOf(afterTaskId);
@@ -872,6 +871,7 @@ function HomeInner() {
                 assignableUsers={assignableUsers}
                 onAddSubtask={handleAddSubtask}
                 onReorderTasks={handleReorderTasks}
+                workspaceId={workspaceId}
               />
             )}
 
@@ -900,6 +900,7 @@ function HomeInner() {
                       assignableUsers={assignableUsers}
                       onAddSubtask={handleAddSubtask}
                       onReorderTasks={handleReorderTasks}
+                      workspaceId={workspaceId}
                     />
                   </div>
                 ))}
@@ -915,7 +916,7 @@ function HomeInner() {
             )}
 
             {viewMode === 'kanban' && (
-              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} onReorderTasks={handleReorderTasks} />
+              <KanbanView tasks={filteredTasks} onUpdateTask={handleUpdateTask} onDeleteTask={handleDeleteTask} onAddTask={handleQuickCapture} onAddSubtask={handleAddSubtask} onReorderTasks={handleReorderTasks} workspaceId={workspaceId} />
             )}
 
             {viewMode === 'matrix' && (

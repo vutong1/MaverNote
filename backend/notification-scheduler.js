@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
-const { requireAuth, requireAdmin } = require('./auth');
+const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
 
 const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -22,19 +22,21 @@ function parseCookieToken(cookieHeader) {
 }
 
 async function verifySseToken(token) {
-  if (!token) return false;
-  if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) return true;
+  if (!token) return null;
+  if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) return { id: '__api_token__', role: 'admin' };
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await queryOne('SELECT id, approved, role FROM users WHERE id = $1', [decoded.sub]);
-    if (!user) return false;
-    if (!user.approved && user.role !== 'admin') return false;
-    return true;
-  } catch { return false; }
+    const user = await queryOne('SELECT id, approved, role, token_version FROM users WHERE id = $1', [decoded.sub]);
+    if (!user) return null;
+    if (!user.approved && user.role !== 'admin') return null;
+    if (!jwtTokenVersionMatches(decoded, user)) return null;
+    return user;
+  } catch { return null; }
 }
 
 const VN_TZ = 'Asia/Ho_Chi_Minh';
-const sseClients = new Set();
+/** @type {Map<object, { userId: string, workspaceIds: Set<string> }>} */
+const sseClients = new Map();
 let reminderScheduleJob = null;
 let lastReminderTickAt = null;
 let lastReminderTickError = null;
@@ -56,10 +58,14 @@ async function setSetting(key, value) {
   );
 }
 
-function broadcastSse(payload) {
+function broadcastSse(payload, targetWorkspaceId) {
   const data = `data: ${JSON.stringify(payload)}\n\n`;
-  for (const res of sseClients) {
-    try { res.write(data); } catch (_) { sseClients.delete(res); }
+  for (const [res, meta] of sseClients) {
+    try {
+      if (!targetWorkspaceId || meta.workspaceIds.has(targetWorkspaceId)) {
+        res.write(data);
+      }
+    } catch (_) { sseClients.delete(res); }
   }
 }
 
@@ -158,14 +164,30 @@ async function evaluateReminder(task, rem, remIndex, nowKey, firedAtMs, maxNag) 
   return null;
 }
 
+/** Paginate DISTINCT workspace_id so >1000 workspaces are all processed. */
+const REMINDER_WS_BATCH = 500;
+async function forEachWorkspaceWithOpenReminders(fn) {
+  let offset = 0;
+  for (;;) {
+    const wsRows = await queryAll(
+      `SELECT DISTINCT workspace_id FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb ORDER BY workspace_id LIMIT $1 OFFSET $2`,
+      [REMINDER_WS_BATCH, offset]
+    );
+    if (!wsRows.length) break;
+    for (const ws of wsRows) {
+      await fn(ws.workspace_id);
+    }
+    offset += wsRows.length;
+    if (wsRows.length < REMINDER_WS_BATCH) break;
+  }
+}
+
 async function aggregateActiveReminderStats() {
-  // Process per-workspace to use indexed scans
-  const wsRows = await queryAll("SELECT DISTINCT workspace_id FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 1000");
   const byType = { absolute: 0, relative: 0, location: 0, nagging: 0, unknown: 0 };
   let totalActive = 0;
   let tasksWithReminders = 0;
-  for (const ws of wsRows) {
-    const rows = await queryAll("SELECT reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [ws.workspace_id]);
+  await forEachWorkspaceWithOpenReminders(async (wsId) => {
+    const rows = await queryAll("SELECT reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]);
     tasksWithReminders += rows.length;
     for (const row of rows) {
       const arr = parseRemindersJson(row.reminders);
@@ -177,7 +199,7 @@ async function aggregateActiveReminderStats() {
         else byType.unknown++;
       }
     }
-  }
+  });
   return { tasksWithReminders, totalActive, byType };
 }
 
@@ -193,8 +215,16 @@ function buildPayload(task, reminder, event) {
 }
 
 function isPrivateIP(ip) {
-  return /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|169\.254\.)/.test(ip) ||
-         /^(::1|::ffff:127\.|fe80:|fc00:|fd00:)/.test(ip);
+  // RFC1918 + loopback + link-local + CGNAT (100.64.0.0/10) + IPv6 private
+  if (/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|169\.254\.)/.test(ip)) return true;
+  if (/^(::1|::ffff:127\.|fe80:|fc00:|fd00:)/.test(ip)) return true;
+  // CGNAT range 100.64.0.0/10 (100.64.x.x – 100.127.x.x)
+  const m = ip.match(/^100\.(\d+)\./);
+  if (m) {
+    const second = parseInt(m[1], 10);
+    if (second >= 64 && second <= 127) return true;
+  }
+  return false;
 }
 
 async function postWebhook(url, secret, body) {
@@ -251,7 +281,12 @@ async function postWebhook(url, secret, body) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 12000);
   try {
-    const res = await fetch(url.trim(), { method: 'POST', headers, body: raw, signal: ac.signal });
+    // Use redirect: 'manual' to prevent SSRF via open-redirect chains
+    const res = await fetch(url.trim(), { method: 'POST', headers, body: raw, signal: ac.signal, redirect: 'manual' });
+    if (res.type === 'opaqueredirect') {
+      console.warn('[notifications] Webhook blocked: server returned a redirect (possible SSRF)');
+      return;
+    }
     await res.text(); // Consume response to release connection
   } catch (e) {
     console.error('[notifications] Webhook POST failed:', e.message || e);
@@ -272,25 +307,23 @@ async function runReminderTick() {
     const maxNag = Math.max(1, Math.min(100, Number(settings.max_nag_loops) || 10));
     const nowKey = currentVnMinuteKey();
     const firedAtMs = Date.now();
-    // Process per-workspace for indexed scans instead of global table scan
-    const wsRows = await queryAll("SELECT DISTINCT workspace_id FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 1000");
-    for (const ws of wsRows) {
-    const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [ws.workspace_id]);
-    for (const row of rows) {
-      const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
-      const reminders = parseRemindersJson(row.reminders);
-      if (reminders.length === 0) continue;
-      for (let index = 0; index < reminders.length; index++) {
-        const rem = reminders[index];
-        const plan = await evaluateReminder(task, rem, index, nowKey, firedAtMs, maxNag);
-        if (!plan) continue;
-        const payload = buildPayload(task, rem, 'reminder');
-        await execute('INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)', [uuidv4(), task.id, plan.rid, plan.dedupe, firedAtMs]);
-        broadcastSse({ type: 'reminder', title: 'Task reminder', body: task.title, taskId: task.id, reminderId: rem.id || plan.rid });
-        void postWebhook(url, secret, payload);
+    await forEachWorkspaceWithOpenReminders(async (wsId) => {
+      const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]);
+      for (const row of rows) {
+        const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
+        const reminders = parseRemindersJson(row.reminders);
+        if (reminders.length === 0) continue;
+        for (let index = 0; index < reminders.length; index++) {
+          const rem = reminders[index];
+          const plan = await evaluateReminder(task, rem, index, nowKey, firedAtMs, maxNag);
+          if (!plan) continue;
+          const payload = buildPayload(task, rem, 'reminder');
+          await execute('INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)', [uuidv4(), task.id, plan.rid, plan.dedupe, firedAtMs]);
+          broadcastSse({ type: 'reminder', title: 'Task reminder', body: task.title, taskId: task.id, reminderId: rem.id || plan.rid }, wsId);
+          void postWebhook(url, secret, payload);
+        }
       }
-    }
-    } // end per-workspace loop
+    });
     lastReminderTickAt = Date.now();
     lastReminderTickError = null;
   } catch (err) {
@@ -307,7 +340,12 @@ function attachNotificationRoutes(app) {
       const { workspace_id } = req.query;
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
       
-      // Only return tasks from workspaces the user has access to
+      const member = await queryOne(
+        'SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
+        [workspace_id, req.user.id]
+      );
+      if (!member && req.user.id !== '__api_token__') return res.status(403).json({ error: 'Workspace access denied' });
+      
       const rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [workspace_id]);
       
       const out = [];
@@ -320,15 +358,24 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('GET /api/reminders/location-feed', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
+  const MAX_SSE_CLIENTS = 500;
   app.get('/api/notifications/stream', async (req, res) => {
+    if (sseClients.size >= MAX_SSE_CLIENTS) {
+      return res.status(503).json({ error: 'SSE server at capacity, please try again later' });
+    }
     const token = parseCookieToken(req.headers.cookie) || req.query.token;
-    if (!(await verifySseToken(token))) return res.status(401).json({ error: 'Authentication required' });
+    const sseUser = await verifySseToken(token);
+    if (!sseUser) return res.status(401).json({ error: 'Authentication required' });
+    const userWorkspaces = await queryAll(
+      'SELECT workspace_id FROM workspace_members WHERE user_id = $1', [sseUser.id]
+    );
+    const workspaceIds = new Set(userWorkspaces.map(r => r.workspace_id));
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     if (typeof res.flushHeaders === 'function') res.flushHeaders();
-    sseClients.add(res);
+    sseClients.set(res, { userId: sseUser.id, workspaceIds });
     res.write(`data: ${JSON.stringify({ type: 'connected', t: Date.now() })}\n\n`);
     const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { clearInterval(keep); sseClients.delete(res); } }, 25000);
     req.on('close', () => { clearInterval(keep); sseClients.delete(res); });
@@ -417,13 +464,18 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('GET /api/notifications/delivery-log', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.get('/api/notifications/reminder-tasks', async (req, res) => {
+  app.get('/api/notifications/reminder-tasks', requireAuth, async (req, res) => {
     try {
       const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 100));
+      const userWorkspaces = await queryAll(
+        'SELECT workspace_id FROM workspace_members WHERE user_id = $1', [req.user.id]
+      );
+      const wsIds = userWorkspaces.map(r => r.workspace_id);
+      if (wsIds.length === 0) return res.json({ tasks: [], limit });
       const rows = await queryAll(
         `SELECT id, title, status, work_for, reminders, updated_at FROM tasks
-         WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb
-         ORDER BY updated_at DESC LIMIT $1`, [limit]);
+         WHERE workspace_id = ANY($1::text[]) AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb
+         ORDER BY updated_at DESC LIMIT $2`, [wsIds, limit]);
       const tasks = rows.map(row => {
         const reminders = parseRemindersJson(row.reminders);
         return { id: row.id, title: row.title, status: row.status, work_for: row.work_for, updated_at: row.updated_at,
@@ -472,22 +524,31 @@ function startReminderScheduler() {
         if (!shouldCreate) continue;
         const [yy, mmm, ddd] = vnNow.split('-');
         const todayDMY = `${ddd}/${mmm}/${yy}`;
-        const already = await queryOne('SELECT id FROM tasks WHERE parent_task_id = $1 AND start_date = $2', [task.id, todayDMY]);
-        if (already) continue;
-        const maxNum = await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next_num, COALESCE(MAX(sort_order), 0) + 1 as next_ord FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
+        // Use advisory lock to prevent duplicate spawn from multiple instances
+        const { transaction } = require('./database');
         const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-        await execute(
-          `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,reminders,workspace_id,parent_task_id,recurrence)
-           VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,$16,$17,'')`,
-          [uuidv4(), maxNum.next_num, task.title, task.priority, task.time_to_do || '', task.work_for || '',
-           task.assignees || '', task.notes || '', task.estimate_deadline || '',
-           task.description || '', task.category_id, maxNum.next_ord, todayDMY, vnTime,
-           '[]', task.workspace_id, task.id]);
-        console.log(`[recurring] Spawned copy of task "${task.title}" for ${todayDMY}`);
+        let spawned = false;
+        try {
+          await transaction(async (client) => {
+            await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [`recurring:${task.id}:${todayDMY}`]);
+            const already = await client.queryOne('SELECT id FROM tasks WHERE parent_task_id = $1 AND start_date = $2', [task.id, todayDMY]);
+            if (already) return;
+            const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next_num, COALESCE(MAX(sort_order), 0) + 1 as next_ord FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
+            await client.execute(
+              `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,reminders,workspace_id,parent_task_id,recurrence)
+               VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,$16,$17,'')`,
+              [uuidv4(), maxNum.next_num, task.title, task.priority, task.time_to_do || '', task.work_for || '',
+               task.assignees || '', task.notes || '', task.estimate_deadline || '',
+               task.description || '', task.category_id, maxNum.next_ord, todayDMY, vnTime,
+               '[]', task.workspace_id, task.id]);
+            spawned = true;
+          });
+        } catch (txErr) { console.error(`[recurring] Transaction error for task "${task.title}":`, txErr.message); continue; }
+        if (spawned) console.log(`[recurring] Spawned copy of task "${task.title}" for ${todayDMY}`);
       }
     } catch (e) { console.error('[recurring] scheduler error:', e); }
   });
   console.log(`[notifications] recurring task scheduler: daily midnight (${VN_TZ})`);
 }
 
-module.exports = { attachNotificationRoutes, startReminderScheduler, broadcastSse, getSetting, setSetting, getSseClientCount: () => sseClients.size };
+module.exports = { attachNotificationRoutes, startReminderScheduler, broadcastSse, getSetting, setSetting, getSseClientCount: () => sseClients.size, sseClients };
