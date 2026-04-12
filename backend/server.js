@@ -2150,7 +2150,7 @@ app.get('/api/system/backups', requireAdmin, (req, res) => {
   try {
     if (!fs.existsSync(BACKUP_DIR)) return res.json({ backups: [] });
     const files = fs.readdirSync(BACKUP_DIR)
-      .filter(f => /^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(f))
+      .filter(f => /^taskmanager_backup_[\w-]+\.(sql|sql\.enc|db|db\.enc)$/.test(f))
       .map(f => {
         const stat = fs.statSync(path.join(BACKUP_DIR, f));
         return { name: f, size: stat.size, created_at: stat.mtime.toISOString() };
@@ -2178,7 +2178,7 @@ app.post('/api/system/backup', requireAdmin, async (req, res) => {
 // Download a specific backup file
 app.get('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
   const { filename } = req.params;
-  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(filename)) {
+  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc|db|db\.enc)$/.test(filename)) {
     return res.status(400).json({ error: 'Invalid filename' });
   }
   const filePath = path.join(BACKUP_DIR, filename);
@@ -2191,7 +2191,7 @@ app.get('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
 // Delete a specific backup file
 app.delete('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
   const { filename } = req.params;
-  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc)$/.test(filename)) {
+  if (!/^taskmanager_backup_[\w-]+\.(sql|sql\.enc|db|db\.enc)$/.test(filename)) {
     return res.status(400).json({ error: 'Invalid filename' });
   }
   const filePath = path.join(BACKUP_DIR, filename);
