@@ -76,7 +76,7 @@ const generalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
-  skip: (req) => req.path === '/api/health', // health check always allowed
+  skip: (req) => req.path === '/health', // health check always allowed (req.path under /api is /health)
 });
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -114,7 +114,7 @@ function isPublicPath(path) {
   if (path.startsWith('/public/')) return true;   // share endpoints
   if (path.startsWith('/auth/')) return true;      // login/register/logout
   if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
-  if (path === '/health') return true;             // Docker health check
+  if (path === '/health') return true;             // Docker health check (req.path under /api is /health)
   return false;
 }
 
@@ -838,7 +838,7 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
       if (operators.status) { query += ` AND status = $${paramIdx++}`; params.push(operators.status); }
       if (operators.priority) { query += ` AND priority = $${paramIdx++}`; params.push(operators.priority); }
       if (operators.assignee) { query += ` AND work_for = $${paramIdx++}`; params.push(operators.assignee); }
-      if (operators.due) { query += ` AND due_date = $${paramIdx++}`; params.push(operators.due); }
+      if (operators.due) { query += ` AND (estimate_deadline = $${paramIdx++} OR deadline_date = $${paramIdx++})`; params.push(operators.due, operators.due); }
       if (operators.tag) {
         query += ` AND id IN (SELECT task_id FROM task_tags tt INNER JOIN tags tg ON tg.id = tt.tag_id WHERE tg.name = $${paramIdx++} AND tg.workspace_id = $${paramIdx++})`;
         params.push(operators.tag, workspace_id);
@@ -959,8 +959,8 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     if (!VALID_STATUSES.has(statusVal)) return res.status(400).json({ error: `Invalid status: ${statusVal}. Must be Completed, In process, Stalled, or Todo.` });
 
     if (category_id) {
-      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1', [category_id]);
-      if (!catExists) return res.status(400).json({ error: `Category ${category_id} not found` });
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [category_id, workspace_id]);
+      if (!catExists) return res.status(400).json({ error: `Category ${category_id} not found or not in this workspace` });
     }
     if (parent_task_id) {
       const parentTask = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [parent_task_id]);
@@ -1029,8 +1029,8 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
       return res.status(400).json({ error: `Invalid status: ${req.body.status}. Must be Completed, In process, Stalled, or Todo.` });
     }
     if (req.body.category_id !== undefined && req.body.category_id !== null) {
-      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1', [req.body.category_id]);
-      if (!catExists) return res.status(400).json({ error: `Category ${req.body.category_id} not found` });
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [req.body.category_id, existing.workspace_id]);
+      if (!catExists) return res.status(400).json({ error: `Category ${req.body.category_id} not found or not in this workspace` });
     }
     if (req.body.parent_task_id !== undefined && req.body.parent_task_id !== null) {
       if (req.body.parent_task_id === req.params.id) return res.status(400).json({ error: 'A task cannot be its own parent' });
@@ -1468,8 +1468,11 @@ app.put('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
       if (req.body.parent_id === req.params.id) {
         return res.status(400).json({ error: 'Document cannot be its own parent' });
       }
-      const parentExists = await db.queryOne('SELECT id, parent_id FROM docs WHERE id = $1', [req.body.parent_id]);
+      const parentExists = await db.queryOne('SELECT id, parent_id, workspace_id FROM docs WHERE id = $1', [req.body.parent_id]);
       if (!parentExists) return res.status(400).json({ error: 'Parent document not found' });
+      if (parentExists.workspace_id !== existing.workspace_id) {
+        return res.status(400).json({ error: 'Parent document must be in the same workspace' });
+      }
       let check = parentExists;
       let depth = 0;
       while (check && check.parent_id && depth < 50) {
@@ -1479,6 +1482,12 @@ app.put('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
         check = await db.queryOne('SELECT id, parent_id FROM docs WHERE id = $1', [check.parent_id]);
         depth++;
       }
+    }
+
+    // Validate category_id belongs to same workspace
+    if (req.body.category_id !== undefined && req.body.category_id !== null) {
+      const catExists = await db.queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [req.body.category_id, existing.workspace_id]);
+      if (!catExists) return res.status(400).json({ error: 'Category not found or not in this workspace' });
     }
 
     const fields = ['title', 'content', 'parent_id', 'category_id', 'sort_order'];
@@ -2459,7 +2468,7 @@ app.put('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
     const comment = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
     await assertWorkspaceAccess(req.user.id, comment.workspace_id);
-    if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
+    if (comment.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Can only edit your own comments' });
     }
     const { content, content_html } = req.body || {};
@@ -2560,7 +2569,7 @@ app.put('/api/doc-comments/:id', requireAuth, writeLimiter, async (req, res) => 
     const comment = await db.queryOne('SELECT * FROM doc_comments WHERE id = $1', [req.params.id]);
     if (!comment) return res.status(404).json({ error: 'Comment not found' });
     await assertWorkspaceAccess(req.user.id, comment.workspace_id);
-    if (comment.user_id !== req.user.id && req.user.id !== '__api_token__') {
+    if (comment.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Can only edit your own comments' });
     }
     const { content, content_html } = req.body || {};

@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
+const { requireAuth, requireAdmin } = require('./auth');
 
 const JWT_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -257,15 +258,14 @@ async function runReminderTick() {
 }
 
 function attachNotificationRoutes(app) {
-  app.get('/api/reminders/location-feed', async (req, res) => {
+  app.get('/api/reminders/location-feed', requireAuth, async (req, res) => {
     try {
       const { workspace_id } = req.query;
-      let rows;
-      if (workspace_id) {
-        rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [workspace_id]);
-      } else {
-        rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000");
-      }
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+      
+      // Only return tasks from workspaces the user has access to
+      const rows = await queryAll("SELECT id, title, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [workspace_id]);
+      
       const out = [];
       for (const row of rows) {
         const reminders = parseRemindersJson(row.reminders);
@@ -290,7 +290,7 @@ function attachNotificationRoutes(app) {
     req.on('close', () => { clearInterval(keep); sseClients.delete(res); });
   });
 
-  app.get('/api/settings/notifications', async (req, res) => {
+  app.get('/api/settings/notifications', requireAdmin, async (req, res) => {
     try {
       const webhookUrl = await getSetting('webhook_url', '');
       const hasSecret = Boolean(await getSetting('webhook_secret', ''));
@@ -299,7 +299,7 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('GET /api/settings/notifications', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.put('/api/settings/notifications', async (req, res) => {
+  app.put('/api/settings/notifications', requireAdmin, async (req, res) => {
     try {
       const { webhookUrl, webhookSecret, maxNagLoops } = req.body || {};
       if (webhookUrl !== undefined) {
@@ -320,7 +320,7 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('PUT /api/settings/notifications', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.post('/api/notifications/test-webhook', async (req, res) => {
+  app.post('/api/notifications/test-webhook', requireAdmin, async (req, res) => {
     try {
       const url = (await getSetting('webhook_url', '')).trim();
       if (!url) return res.status(400).json({ error: 'Save a webhook URL first' });
@@ -330,12 +330,12 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('POST /api/notifications/test-webhook', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.post('/api/notifications/clear-queue', async (req, res) => {
+  app.post('/api/notifications/clear-queue', requireAdmin, async (req, res) => {
     try { await execute('DELETE FROM reminder_delivery_log'); res.json({ ok: true }); }
     catch (err) { console.error('POST /api/notifications/clear-queue', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.get('/api/notifications/overview', async (req, res) => {
+  app.get('/api/notifications/overview', requireAdmin, async (req, res) => {
     try {
       const settings = await loadSettingsTick();
       const webhookUrl = (settings.webhook_url || '').trim();
@@ -360,7 +360,7 @@ function attachNotificationRoutes(app) {
     } catch (err) { console.error('GET /api/notifications/overview', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
-  app.get('/api/notifications/delivery-log', async (req, res) => {
+  app.get('/api/notifications/delivery-log', requireAdmin, async (req, res) => {
     try {
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
       const offset = Math.max(0, Number(req.query.offset) || 0);

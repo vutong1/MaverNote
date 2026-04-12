@@ -365,16 +365,30 @@ function EditableProjectView({ tasks: initialTasks, categoryName, shareId, metri
       if (resp.ok) {
         const updated = await resp.json();
         setTasks((list) => list.map((t) => (t.id === id ? updated : t)));
+      } else {
+        const error = await resp.json().catch(() => ({ error: 'Update failed' }));
+        alert(error.error || 'Failed to update task');
       }
-    } catch (err) { console.error('Update failed:', err); }
+    } catch (err) { 
+      console.error('Update failed:', err);
+      alert('Failed to update task');
+    }
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this task?')) return;
     try {
-      await fetch(`${API}/tasks/${id}`, { method: 'DELETE' });
+      const resp = await fetch(`${API}/tasks/${id}`, { method: 'DELETE' });
+      if (!resp.ok) {
+        const error = await resp.json().catch(() => ({ error: 'Delete failed' }));
+        alert(error.error || 'Failed to delete task');
+        return;
+      }
       setTasks((prev) => prev.filter((t) => t.id !== id));
-    } catch (err) { console.error('Delete failed:', err); }
+    } catch (err) { 
+      console.error('Delete failed:', err);
+      alert('Failed to delete task');
+    }
   };
 
   const handleAddTask = async () => {
@@ -455,8 +469,16 @@ function SharedDocView({ doc, mode }: { doc: DocData; mode: string }) {
   const save = useCallback(async (newTitle: string, newContent: string) => {
     setSaving(true);
     try {
-      await fetch(`${API}/docs/${doc.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle, content: newContent }) });
-    } catch { /* ignore */ } finally {
+      const resp = await fetch(`${API}/docs/${doc.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle, content: newContent }) });
+      if (!resp.ok) {
+        const error = await resp.json().catch(() => ({ error: 'Save failed' }));
+        console.error('Save failed:', error.error);
+        alert(error.error || 'Failed to save document');
+      }
+    } catch (err) { 
+      console.error('Save error:', err);
+      alert('Failed to save document');
+    } finally {
       setSaving(false);
     }
   }, [doc.id]);
