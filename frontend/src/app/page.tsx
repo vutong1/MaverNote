@@ -184,6 +184,13 @@ function HomeInner() {
   const loadEpoch = useRef(0);
 
   const loadData = useCallback(async () => {
+    if (!workspaceId) {
+      setLoading(false);
+      setCategories([]);
+      setStats({ total: 0, completed: 0, inProgress: 0, stalled: 0 });
+      setTasks([]);
+      return;
+    }
     const epoch = ++loadEpoch.current;
     try {
       const [catsData, statsData] = await Promise.all([

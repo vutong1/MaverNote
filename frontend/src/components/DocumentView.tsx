@@ -138,7 +138,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   const loadTree = useCallback(async () => {
     const docs = await api.docs.tree(workspaceId, categoryId);
     setAllDocs(docs);
-  }, [categoryId]);
+  }, [categoryId, workspaceId]);
 
   useEffect(() => {
     loadTree();

@@ -138,6 +138,12 @@ function DashboardInner() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!workspaceId) {
+      setLoading(false);
+      setMetrics(null);
+      setStats(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {

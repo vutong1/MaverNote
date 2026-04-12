@@ -41,7 +41,8 @@ function showBrowserReminder(title: string, body: string, tag?: string) {
 /** SSE (time-based reminders) + light geofence polling (location reminders with lat/lng). */
 export default function NotificationBridge() {
   const { user } = useAuth();
-  const { workspaceId } = useWorkspace();
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id;
   const locInsideRef = useRef<Record<string, boolean>>({});
   const locDedupeRef = useRef<Record<string, string>>({});
 
