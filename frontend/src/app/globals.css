@@ -180,16 +180,19 @@ body {
 
 /* ── Task hierarchy tree lines ── */
 /*
- * Geometry: each guide cell is 20px wide. The vertical spine sits at
- * left: 9px (center of 20px). The rounded corner has radius 6px.
- * The horizontal arm extends from (9 + 6 = 15px) to 20px where the
- * dot sits. All pieces share the same 1.5px stroke and color-mix.
+ * Single stroke width everywhere (--tree-line-w). Straight segments use border-left;
+ * bends use SVG so arc + segments share one uniform stroke (CSS box borders on a
+ * radius look thinner than straight edges due to anti-aliasing).
  */
 .tree-guide {
   position: relative;
   width: 20px;
   min-height: 100%;
+  align-self: stretch;
   flex-shrink: 0;
+  color: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  --tree-line-w: 2px;
+  --tree-stroke-dot: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
 }
 
 .tree-guide::before,
@@ -197,71 +200,71 @@ body {
   pointer-events: none;
 }
 
-/* │ Continuous vertical pass-through (ancestor still has siblings below) */
+/* Shared vertical stroke */
 .tree-vline {
   position: absolute;
   left: 9px;
   top: 0;
   bottom: 0;
-  width: 1.5px;
-  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  width: 0;
+  border-left: var(--tree-line-w) solid currentColor;
   pointer-events: none;
 }
 
-/* ├ Branch (tee): vertical spine top-to-bottom + rounded corner arm at center */
+/* ├ Branch (tee) */
 .tree-tee-top {
   position: absolute;
   left: 9px;
   top: 0;
-  height: calc(50% - 6px);
-  width: 1.5px;
-  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  height: calc(50% - 4px);
+  width: 0;
+  border-left: var(--tree-line-w) solid currentColor;
   pointer-events: none;
 }
-.tree-tee-bend {
-  position: absolute;
-  left: 9px;
-  top: calc(50% - 6px);
-  width: 7px;
-  height: 6px;
-  border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom-left-radius: 6px;
-  pointer-events: none;
-}
-.tree-tee-bottom {
-  position: absolute;
-  left: 9px;
-  top: 50%;
-  bottom: 0;
-  width: 1.5px;
-  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  pointer-events: none;
-}
-
-/* └ Last child (elbow): vertical spine from top to center + corner arm, no line below */
-.tree-elbow-top {
-  position: absolute;
-  left: 9px;
-  top: 0;
-  height: calc(50% - 6px);
-  width: 1.5px;
-  background: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  pointer-events: none;
-}
+/*
+ * Rounded corner: single SVG path with uniform stroke (CSS box borders on a radius
+ * anti-alias thinner than straight border-left). Mask = white stroke, fill = currentColor.
+ */
+.tree-tee-bend,
 .tree-elbow-bend {
   position: absolute;
   left: 9px;
   top: calc(50% - 6px);
   width: 7px;
   height: 6px;
-  border-left: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
-  border-bottom-left-radius: 6px;
+  border: none;
+  background-color: currentColor;
+  pointer-events: none;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6'%3E%3Cpath fill='none' stroke='white' stroke-width='2' stroke-linecap='butt' stroke-linejoin='round' d='M1 0L1 5Q1 6 2 6L7 6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6'%3E%3Cpath fill='none' stroke='white' stroke-width='2' stroke-linecap='butt' stroke-linejoin='round' d='M1 0L1 5Q1 6 2 6L7 6'/%3E%3C/svg%3E");
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.tree-tee-bottom {
+  position: absolute;
+  left: 9px;
+  top: calc(50% - 1px);
+  bottom: 0;
+  width: 0;
+  border-left: var(--tree-line-w) solid currentColor;
   pointer-events: none;
 }
 
-/* ● Small dot at the end of horizontal connector (left: 9 + 7 = 16, centered at 16 + 1.5 = ~17) */
+/* └ Last child (elbow) */
+.tree-elbow-top {
+  position: absolute;
+  left: 9px;
+  top: 0;
+  height: calc(50% - 4px);
+  width: 0;
+  border-left: var(--tree-line-w) solid currentColor;
+  pointer-events: none;
+}
+
 .tree-dot {
   position: absolute;
   left: 16px;
@@ -270,7 +273,7 @@ body {
   height: 3px;
   margin-top: -1.5px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
+  background: var(--tree-stroke-dot);
   pointer-events: none;
 }
 

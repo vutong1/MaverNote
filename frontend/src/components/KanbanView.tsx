@@ -474,7 +474,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
                         )}
                         <div
                           className="flex"
-                          style={{ paddingLeft: depth * 18 }}
+                          style={{ paddingLeft: depth * 20 }}
                           onDragOver={(e) => {
                             e.preventDefault();
                             if (!dragging) return;
