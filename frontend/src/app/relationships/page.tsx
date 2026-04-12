@@ -2,11 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useRouter } from 'next/navigation';
+import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 import RelationshipAssistantChat from '@/components/RelationshipAssistantChat';
 import {
-  Users, Plus, Search, X, ChevronLeft, Edit3, Trash2,
+  Users, Plus, Search, X, ChevronLeft, Home, Edit3, Trash2,
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
   Heart, TrendingUp, TrendingDown, AlertCircle,
   Filter, BarChart2, Loader2, ChevronDown, ChevronUp,
@@ -972,7 +974,9 @@ export default function RelationshipsPage() {
 }
 
 function RelationshipsInner() {
+  const router = useRouter();
   const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
 
   const [tab, setTab] = useState<Tab>('contacts');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -1115,6 +1119,18 @@ function RelationshipsInner() {
           {/* Top bar */}
           <div style={{ padding: '16px 24px 0', borderBottom: '1px solid var(--border-color)', flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+              <button
+                type="button"
+                onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
+                title="Home (workspace)"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10,
+                  border: '1px solid var(--border-color)', background: 'var(--sidebar-hover)', cursor: 'pointer',
+                  color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600,
+                }}
+              >
+                <Home size={14} /> Home
+              </button>
               <div style={{ width: 36, height: 36, borderRadius: 10, background: 'color-mix(in srgb, #ff6b35 15%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1.5px solid color-mix(in srgb, #ff6b35 30%, transparent)' }}>
                 <Users size={18} style={{ color: '#ff6b35' }} />
               </div>
