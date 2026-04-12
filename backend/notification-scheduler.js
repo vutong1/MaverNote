@@ -1,4 +1,4 @@
-﻿const schedule = require('node-schedule');
+const schedule = require('node-schedule');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
@@ -395,11 +395,19 @@ function attachNotificationRoutes(app) {
     res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // HTTP/2 doesn't support Transfer-Encoding but setting it causes nginx to downgrade to HTTP/1.1
+    // which is needed for proper SSE streaming. Only set if not HTTP/2.
+    if (req.httpVersion !== '2.0') {
+      res.setHeader('Transfer-Encoding', 'chunked');
+    }
     if (typeof res.flushHeaders === 'function') res.flushHeaders();
     sseClients.set(res, { userId: sseUser.id, workspaceIds });
     res.write(`data: ${JSON.stringify({ type: 'connected', t: Date.now() })}\n\n`);
     const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { clearInterval(keep); sseClients.delete(res); } }, 25000);
     req.on('close', () => { clearInterval(keep); sseClients.delete(res); });
+    req.socket?.on('error', () => { clearInterval(keep); sseClients.delete(res); });
+    res.on('error', () => { clearInterval(keep); sseClients.delete(res); });
   });
 
   app.get('/api/settings/notifications', requireAdmin, async (req, res) => {
