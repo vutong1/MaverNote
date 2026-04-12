@@ -12,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Bot,
+  Sparkles,
+  Wallet,
 } from 'lucide-react';
 
 interface DockItem {
@@ -39,6 +41,18 @@ const DOCK_ITEMS: DockItem[] = [
     label: 'AI Agents',
     href: '/ai-agents',
     color: '#34c759',
+  },
+  {
+    icon: <Sparkles size={20} strokeWidth={1.8} />,
+    label: 'Manifest',
+    href: '/manifest',
+    color: '#ff2d55',
+  },
+  {
+    icon: <Wallet size={20} strokeWidth={1.8} />,
+    label: 'Finance',
+    href: '/finance',
+    color: '#00c7be',
   },
   {
     icon: <Bell size={20} strokeWidth={1.8} />,

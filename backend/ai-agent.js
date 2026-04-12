@@ -17,12 +17,27 @@ const _vnTimeFmt = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false,
 });
 function vnDateStr() {
-  const parts = _vnDateFmt.formatToParts(new Date());
-  return `${parts.find(p => p.type === 'day').value}/${parts.find(p => p.type === 'month').value}/${parts.find(p => p.type === 'year').value}`;
+  try {
+    const parts = _vnDateFmt.formatToParts(new Date());
+    const day = parts.find(p => p.type === 'day')?.value ?? '01';
+    const month = parts.find(p => p.type === 'month')?.value ?? '01';
+    const year = parts.find(p => p.type === 'year')?.value ?? String(new Date().getFullYear());
+    return `${day}/${month}/${year}`;
+  } catch {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+  }
 }
 function vnTimeStr() {
-  const parts = _vnTimeFmt.formatToParts(new Date());
-  return `${parts.find(p => p.type === 'hour').value}:${parts.find(p => p.type === 'minute').value}`;
+  try {
+    const parts = _vnTimeFmt.formatToParts(new Date());
+    const hour = parts.find(p => p.type === 'hour')?.value ?? '00';
+    const minute = parts.find(p => p.type === 'minute')?.value ?? '00';
+    return `${hour}:${minute}`;
+  } catch {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
 }
 
 /** Same semantics as GET /api/public/share/:id (for agent verification / links). */
@@ -93,7 +108,7 @@ async function loadTasksForCategory(categoryId, workspaceId) {
   } else if (workspaceId) {
     tasks = (await queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number LIMIT 10000', [workspaceId])).map(parseTaskRow);
   } else {
-    tasks = (await queryAll('SELECT * FROM tasks ORDER BY sort_order, task_number LIMIT 10000')).map(parseTaskRow);
+    tasks = [];
   }
   return { tasks, categoryName };
 }
@@ -747,6 +762,7 @@ async function executeTool(name, rawArgs, context) {
         const autoStartTime = b.start_time || vnTimeStr();
 
         await transaction(async (client) => {
+          await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
           const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
           const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
           await client.execute(
@@ -1241,26 +1257,28 @@ async function executeTool(name, rawArgs, context) {
         if (!existingRow || existingRow.workspace_id !== workspaceId) return { error: `Task not found: ${task_id}` };
         const src = parseTaskRow(existingRow);
         const newId = uuidv4();
-        const num = (await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
-        const order = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
         const titleStr = new_title ? String(new_title).slice(0, 500) : `${src.title} (copy)`;
-        await execute(
-          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-          [
-            newId, num, titleStr,
-            src.priority ?? 'Normal', src.status ?? 'Todo',
-            src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
-            src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
-            src.overdue ?? null, src.documents ?? null, null, // clear result on duplicate
-            src.external_links ?? null, src.description ?? null, src.category_id ?? null,
-            order,
-            src.custom_fields ? JSON.stringify(src.custom_fields) : null,
-            src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
-            src.reminders ? JSON.stringify(src.reminders) : null,
-            workspaceId,
-          ]
-        );
+        await transaction(async (client) => {
+          const num = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          const order = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          await client.execute(
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            [
+              newId, num, titleStr,
+              src.priority ?? 'Normal', src.status ?? 'Todo',
+              src.time_to_do ?? null, src.work_for ?? null, src.assignees ?? null,
+              src.notes ?? null, src.estimate_deadline ?? null, src.end_date ?? null,
+              src.overdue ?? null, src.documents ?? null, null,
+              src.external_links ?? null, src.description ?? null, src.category_id ?? null,
+              order,
+              src.custom_fields ? JSON.stringify(src.custom_fields) : null,
+              src.start_date ?? null, src.start_time ?? null, src.end_time ?? null,
+              src.reminders ? JSON.stringify(src.reminders) : null,
+              workspaceId,
+            ]
+          );
+        });
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [newId]));
         return { task };
       }
@@ -1298,31 +1316,36 @@ async function executeTool(name, rawArgs, context) {
         const { tasks: inputTasks } = args;
         if (!Array.isArray(inputTasks) || inputTasks.length === 0) return { error: 'tasks array required' };
         const created = [];
-        for (const t of inputTasks) {
-          if (!t.title) continue;
-          const id = uuidv4();
-          const num = (await queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
-          const order = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
-          const defaults = applyCreateTaskDefaults(t, context);
-          await execute(
-            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-            [
-              id, num, String(t.title).slice(0, 500),
-              defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
-              t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
-              t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
-              t.overdue ?? null, t.documents ?? null, t.result ?? null,
-              t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
-              order,
-              t.custom_fields ? JSON.stringify(t.custom_fields) : null,
-              defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
-              t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null,
-              workspaceId,
-            ]
-          );
-          created.push({ id, title: t.title });
-        }
+        await transaction(async (client) => {
+          await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
+          const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          let offset = 0;
+          for (const t of inputTasks) {
+            if (!t.title) continue;
+            const id = uuidv4();
+            const defaults = applyCreateTaskDefaults(t, context);
+            await client.execute(
+              `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+              [
+                id, baseNum + offset, String(t.title).slice(0, 500),
+                defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
+                t.time_to_do ?? null, defaults.work_for ?? null, t.assignees ?? null,
+                t.notes ?? null, t.estimate_deadline ?? null, t.end_date ?? null,
+                t.overdue ?? null, t.documents ?? null, t.result ?? null,
+                t.external_links ?? null, t.description ?? null, defaults.category_id ?? null,
+                baseOrder + offset,
+                t.custom_fields ? JSON.stringify(t.custom_fields) : null,
+                defaults.start_date ?? null, defaults.start_time ?? null, t.end_time ?? null,
+                t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : null,
+                workspaceId,
+              ]
+            );
+            created.push({ id, title: t.title });
+            offset++;
+          }
+        });
         return { created: created.length, tasks: created };
       }
       case 'execute_task': {
@@ -1333,8 +1356,12 @@ async function executeTool(name, rawArgs, context) {
           taskRow = await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id_or_title]);
           if (taskRow && taskRow.workspace_id !== workspaceId) taskRow = null;
         } else {
-          const rows = await queryAll('SELECT * FROM tasks WHERE title LIKE $1 ORDER BY sort_order, task_number LIMIT 10', [`%${task_id_or_title}%`]);
-          taskRow = rows.find(r => r.workspace_id === workspaceId) ?? null;
+          const searchTerm = String(task_id_or_title).replace(/[%_\\]/g, ch => `\\${ch}`);
+          const rows = await queryAll(
+            "SELECT * FROM tasks WHERE workspace_id = $1 AND title LIKE $2 ESCAPE '\\' ORDER BY sort_order, task_number LIMIT 10",
+            [workspaceId, `%${searchTerm}%`]
+          );
+          taskRow = rows[0] ?? null;
         }
         if (!taskRow) return { error: `No task found matching: ${task_id_or_title}` };
         const task = parseTaskRow(taskRow);
@@ -1459,10 +1486,15 @@ async function openaiChat(messages, tools, { model: modelOpt, temperature: tempO
 async function runAiChat(history, context) {
   // Hard timeout to prevent runaway tool loops (max_rounds=14 × ~12s each ≈ 168s)
   const HARD_TIMEOUT = 180_000; // 3 minutes
-  return Promise.race([
-    _runAiChatInner(history, context),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('AI chat timed out after 3 minutes')), HARD_TIMEOUT)),
-  ]);
+  let timeoutHandle;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutHandle = setTimeout(() => reject(new Error('AI chat timed out after 3 minutes')), HARD_TIMEOUT);
+  });
+  try {
+    return await Promise.race([_runAiChatInner(history, context), timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 }
 
 async function _runAiChatInner(history, context) {
@@ -1567,10 +1599,15 @@ async function parseOpenAiStream(streamResponse, onToken) {
 async function runAiChatStream(history, context, onToken) {
   // Hard timeout for streaming variant (max_rounds_stream=8 × ~30s each ≈ 240s)
   const HARD_TIMEOUT = 300_000; // 5 minutes
-  return Promise.race([
-    _runAiChatStreamInner(history, context, onToken),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('AI streaming chat timed out after 5 minutes')), HARD_TIMEOUT)),
-  ]);
+  let timeoutHandle;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutHandle = setTimeout(() => reject(new Error('AI streaming chat timed out after 5 minutes')), HARD_TIMEOUT);
+  });
+  try {
+    return await Promise.race([_runAiChatStreamInner(history, context, onToken), timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 }
 
 async function _runAiChatStreamInner(history, context, onToken) {

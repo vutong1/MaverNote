@@ -1,6 +1,32 @@
-export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+function resolveApiOrigin(): string {
+  const raw = process.env.NEXT_PUBLIC_API_URL;
+  if (raw == null || String(raw).trim() === '') return '';
+  return String(raw).replace(/\/$/, '');
+}
 
-const API_BASE = `${API_ORIGIN}/api`;
+/** Empty string = same-origin `/api` (see next.config rewrites). Trims empty env so Docker `NEXT_PUBLIC_API_URL=` works. */
+export const API_ORIGIN = resolveApiOrigin();
+
+const API_BASE = API_ORIGIN ? `${API_ORIGIN}/api` : '/api';
+
+/** Result of POST /workspaces/:id/members — 200 adds member immediately; 202 creates a pending email invite. */
+export type WorkspaceInviteMemberResult =
+  | { success: true; user_id: string; role: string }
+  | {
+      pending_invite: true;
+      invite_id: string;
+      expires_at: string;
+      accept_url: string;
+      ttl_days: number;
+      message: string;
+    };
+
+export type WorkspaceInvitePreview = {
+  workspace_id: string;
+  workspace_name: string;
+  email_hint: string;
+  expires_at: string;
+};
 
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController();
@@ -28,6 +54,12 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
       (err as Error & { httpStatus: number }).httpStatus = res.status;
       throw err;
     }
+    // Guard against empty bodies (e.g. 204 No Content) to avoid JSON parse errors
+    const contentType = res.headers.get('content-type') || '';
+    const contentLength = res.headers.get('content-length');
+    if (contentLength === '0' || (!contentType.includes('application/json') && contentLength !== null && contentLength === '0')) {
+      return undefined as unknown as T;
+    }
     return res.json();
   } finally {
     clearTimeout(timeout);
@@ -45,8 +77,17 @@ export const api = {
     delete: (id: string) => fetchJSON<{ success: boolean }>(`/workspaces/${id}`, { method: 'DELETE' }),
     listMembers: (id: string) =>
       fetchJSON<import('@/types').WorkspaceMember[]>(`/workspaces/${id}/members`),
+    invitePreview: (token: string) =>
+      fetchJSON<WorkspaceInvitePreview>(
+        `/workspaces/invites/preview?token=${encodeURIComponent(token)}`
+      ),
+    acceptInvite: (token: string) =>
+      fetchJSON<{ success: boolean; workspace_id: string }>(`/workspaces/invites/accept`, {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      }),
     inviteMember: (id: string, email: string, role: string = 'member') =>
-      fetchJSON<{ success: boolean; user_id: string; role: string }>(`/workspaces/${id}/members`, {
+      fetchJSON<WorkspaceInviteMemberResult>(`/workspaces/${id}/members`, {
         method: 'POST', body: JSON.stringify({ email, role }),
       }),
     updateMember: (id: string, userId: string, role: string) =>

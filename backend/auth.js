@@ -7,6 +7,7 @@ const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute, transaction } = require('./database');
+const { claimWorkspaceInvitesForUser } = require('./workspace-invites');
 const { validateUserStorageLimit, defaultStorageLimitForNewUser, getStoragePoolSnapshot } = require('./storage-pool');
 
 const router = express.Router();
@@ -56,12 +57,23 @@ function recordFailedLogin(ip) {
   else entry.count++;
 }
 function clearLoginAttempts(ip) { loginAttempts.delete(ip); }
-setInterval(() => { const now = Date.now(); for (const [ip, e] of loginAttempts) { if (now > e.resetAt) loginAttempts.delete(ip); } }, 30 * 60 * 1000);
+const _loginCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of loginAttempts) { if (now > e.resetAt) loginAttempts.delete(ip); } }, 30 * 60 * 1000);
+if (_loginCleanupInterval.unref) _loginCleanupInterval.unref(); // Don't prevent process exit
 
 function signToken(user) {
-  return jwt.sign({ sub: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  const tv = Number(user.token_version ?? 0);
+  return jwt.sign({ sub: user.id, email: user.email, role: user.role, tv }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 }
-function sanitizeUser(u) { const { password_hash, ...safe } = u; return safe; }
+function sanitizeUser(u) {
+  const { password_hash, token_version, ...safe } = u;
+  return safe;
+}
+
+function jwtTokenVersionMatches(decoded, userRow) {
+  const jwtTv = decoded.tv !== undefined && decoded.tv !== null ? Number(decoded.tv) : 0;
+  const dbTv = Number(userRow.token_version ?? 0);
+  return jwtTv === dbTv;
+}
 
 // Rate limiting for register and forgot-password
 const registerAttempts = new Map();
@@ -84,7 +96,8 @@ function checkForgotRateLimit(ip) {
   entry.count++;
   return entry.count <= FORGOT_MAX_ATTEMPTS;
 }
-setInterval(() => { const now = Date.now(); for (const [ip, e] of registerAttempts) { if (now > e.resetAt) registerAttempts.delete(ip); } for (const [ip, e] of forgotAttempts) { if (now > e.resetAt) forgotAttempts.delete(ip); } }, 30 * 60 * 1000);
+const _registerForgotCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of registerAttempts) { if (now > e.resetAt) registerAttempts.delete(ip); } for (const [ip, e] of forgotAttempts) { if (now > e.resetAt) forgotAttempts.delete(ip); } }, 30 * 60 * 1000);
+if (_registerForgotCleanupInterval.unref) _registerForgotCleanupInterval.unref();
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
@@ -101,13 +114,14 @@ router.post('/register', async (req, res) => {
     if (existing) return res.status(409).json({ error: 'Email already registered' });
 
     const id = uuidv4();
-    const hash = bcrypt.hashSync(String(password), 12);
+    const hash = await bcrypt.hash(String(password), 12);
     const storageLimitBytes = await defaultStorageLimitForNewUser();
     await execute(
       'INSERT INTO users (id, email, password_hash, name, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [id, emailStr, hash, (name || '').trim() || emailStr.split('@')[0], 'user', 0, storageLimitBytes]
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
+    try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     res.status(201).json({ user: sanitizeUser(user), message: 'Account created. Awaiting admin approval.' });
   } catch (err) { console.error('POST /api/auth/register error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -120,7 +134,7 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
     const user = await queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [String(email).trim()]);
-    if (!user || !bcrypt.compareSync(String(password), user.password_hash)) { recordFailedLogin(ip); return res.status(401).json({ error: 'Invalid email or password' }); }
+    if (!user || !(await bcrypt.compare(String(password), user.password_hash))) { recordFailedLogin(ip); return res.status(401).json({ error: 'Invalid email or password' }); }
     if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval. Please wait for admin to approve your access.' });
     clearLoginAttempts(ip);
     if (user.totp_enabled) {
@@ -128,6 +142,7 @@ router.post('/login', async (req, res) => {
       return res.json({ requiresTOTP: true, temp_token: tempToken });
     }
     await execute('UPDATE users SET last_login_at = $1 WHERE id = $2', [new Date().toISOString(), user.id]);
+    try { await claimWorkspaceInvitesForUser(String(user.email).trim().toLowerCase(), user.id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     const token = signToken(user);
     const payload = jwt.decode(token);
     res.cookie(COOKIE_NAME, token, cookieOptions());
@@ -143,15 +158,22 @@ async function requireAuth(req, res, next) {
   else token = parseCookieToken(req.headers.cookie);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
   if (process.env.AUTH_TOKEN) {
-    const a = Buffer.from(token.padEnd(256, '\0'));
-    const b = Buffer.from(process.env.AUTH_TOKEN.padEnd(256, '\0'));
-    if (crypto.timingSafeEqual(a, b)) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
+    try {
+      const envToken = process.env.AUTH_TOKEN;
+      // timingSafeEqual requires same-length buffers — hash both sides to normalise length
+      const a = crypto.createHash('sha256').update(token).digest();
+      const b = crypto.createHash('sha256').update(envToken).digest();
+      if (crypto.timingSafeEqual(a, b)) { req.user = { id: '__api_token__', role: 'admin', email: 'api-token' }; return next(); }
+    } catch { /* ignore comparison errors */ }
   }
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [decoded.sub]);
     if (!user) return res.status(401).json({ error: 'User not found' });
     if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval' });
+    if (!jwtTokenVersionMatches(decoded, user)) {
+      return res.status(401).json({ error: 'Session invalidated — please sign in again' });
+    }
     req.user = sanitizeUser(user);
     next();
   } catch { return res.status(401).json({ error: 'Invalid or expired token' }); }
@@ -184,11 +206,13 @@ router.post('/refresh', requireAuth, async (req, res) => {
 });
 
 // GET /api/auth/ws-ticket — short-lived JWT for WebSocket authentication
-router.get('/ws-ticket', requireAuth, (req, res) => {
+router.get('/ws-ticket', requireAuth, async (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
+    const row = await queryOne('SELECT token_version FROM users WHERE id = $1', [req.user.id]);
+    const tv = Number(row?.token_version ?? 0);
     const ticket = jwt.sign(
-      { sub: req.user.id, email: req.user.email, role: req.user.role },
+      { sub: req.user.id, email: req.user.email, role: req.user.role, tv },
       JWT_SECRET,
       { expiresIn: '5m' },
     );
@@ -212,7 +236,12 @@ router.put('/profile', requireAuth, async (req, res) => {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Cannot update API token profile' });
     const sets = []; const vals = []; let idx = 1;
     if (name !== undefined) { const n = String(name).trim(); if (n.length > 100) return res.status(400).json({ error: 'Name too long' }); sets.push(`name = $${idx++}`); vals.push(n); }
-    if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
+    if (password) {
+      if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      sets.push(`password_hash = $${idx++}`);
+      vals.push(await bcrypt.hash(String(password), 12));
+      sets.push('token_version = COALESCE(token_version, 0) + 1');
+    }
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
     sets.push(`updated_at = NOW()`);
     vals.push(req.user.id);
@@ -256,7 +285,12 @@ router.put('/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
       if (!poolCheck.ok) return res.status(400).json({ error: poolCheck.error });
       sets.push(`storage_limit_bytes = $${idx++}`); vals.push(limit);
     }
-    if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' }); sets.push(`password_hash = $${idx++}`); vals.push(bcrypt.hashSync(String(password), 12)); }
+    if (password) {
+      if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      sets.push(`password_hash = $${idx++}`);
+      vals.push(await bcrypt.hash(String(password), 12));
+      sets.push('token_version = COALESCE(token_version, 0) + 1');
+    }
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
     sets.push('updated_at = NOW()');
     vals.push(req.params.id);
@@ -372,7 +406,7 @@ router.post('/forgot-password', async (req, res) => {
           from: mailer.from, to: user.email,
           subject: 'Reset your MaverNote password',
           text: `Hi ${user.name || user.email},\n\nClick the link below to reset your password (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, please ignore this email.`,
-          html: `<p>Hi ${user.name || user.email},</p><p>Click below to reset your password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
+          html: `<p>Hi ${(user.name || user.email).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')},</p><p>Click below to reset your password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
         });
       } catch (mailErr) { console.error('[Auth] Failed to send reset email:', mailErr); }
     } else {
@@ -392,9 +426,12 @@ router.post('/reset-password', async (req, res) => {
     const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
     const row = await queryOne('SELECT * FROM password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()', [tokenHash]);
     if (!row) return res.status(400).json({ error: 'Invalid or expired reset token' });
-    const newHash = bcrypt.hashSync(String(password), 12);
+    const newHash = await bcrypt.hash(String(password), 12);
     await transaction(async (client) => {
-      await client.execute('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [newHash, row.user_id]);
+      await client.execute(
+        'UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2',
+        [newHash, row.user_id]
+      );
       await client.execute('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1', [row.id]);
     });
     res.json({ success: true, message: 'Password updated successfully. Please log in.' });
@@ -436,7 +473,7 @@ router.post('/2fa/disable', requireAuth, async (req, res) => {
     if (!password) return res.status(400).json({ error: 'Current password is required to disable 2FA' });
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [req.user.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Incorrect password' });
+    if (!(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({ error: 'Incorrect password' });
     if (user.totp_enabled) {
       if (!code) return res.status(400).json({ error: 'TOTP code is required to disable 2FA' });
       const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
@@ -460,6 +497,7 @@ router.post('/2fa/verify', async (req, res) => {
     const token = signToken(user);
     const payload = jwt.decode(token);
     await execute('UPDATE users SET last_login_at = $1 WHERE id = $2', [new Date().toISOString(), user.id]);
+    try { await claimWorkspaceInvitesForUser(String(user.email).trim().toLowerCase(), user.id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     res.cookie(COOKIE_NAME, token, cookieOptions());
     res.json({ user: sanitizeUser(user), tokenExpiresAt: payload.exp });
   } catch (err) { console.error('POST /api/auth/2fa/verify error:', err); res.status(500).json({ error: 'Internal server error' }); }
@@ -492,7 +530,7 @@ router.delete('/me', requireAuth, async (req, res) => {
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [req.user.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     if (user.role === 'admin') return res.status(400).json({ error: 'Admins cannot self-delete. Ask another admin to remove this account.' });
-    if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Incorrect password' });
+    if (!(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({ error: 'Incorrect password' });
     const ownedWorkspaces = await queryAll("SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND role = 'owner'", [req.user.id]);
     await transaction(async (client) => {
       for (const { workspace_id } of ownedWorkspaces) await client.execute('DELETE FROM workspaces WHERE id = $1', [workspace_id]);
@@ -504,4 +542,11 @@ router.delete('/me', requireAuth, async (req, res) => {
   } catch (err) { console.error('DELETE /api/auth/me error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
-module.exports = { authRouter: router, requireAuth, requireAdmin, parseCookieToken, COOKIE_NAME };
+module.exports = {
+  authRouter: router,
+  requireAuth,
+  requireAdmin,
+  parseCookieToken,
+  COOKIE_NAME,
+  jwtTokenVersionMatches,
+};

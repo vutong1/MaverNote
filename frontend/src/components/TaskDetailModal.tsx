@@ -194,11 +194,20 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   }, [assignableUsers, onUpdateTask, task.id]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mavernote_kanban_columns');
-      if (saved) setKanbanCols(JSON.parse(saved));
+    if (!workspaceId) {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+      if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
+      return;
     }
-  }, []);
+    const base = (process.env.NEXT_PUBLIC_API_URL ? String(process.env.NEXT_PUBLIC_API_URL).replace(/\/$/, '') : '') + '/api';
+    fetch(`${base}/workspaces/${workspaceId}/settings/kanban_columns`, { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.value && Array.isArray(d.value)) setKanbanCols(d.value); })
+      .catch(() => {
+        const saved = typeof window !== 'undefined' ? localStorage.getItem('mavernote_kanban_columns') : null;
+        if (saved) { try { setKanbanCols(JSON.parse(saved)); } catch {} }
+      });
+  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load workspace tags + task's current tags on mount
   useEffect(() => {

@@ -12,6 +12,7 @@
 
 const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
+const Redis = require('ioredis');
 const Y = require('yjs');
 const {
   encodeStateAsUpdate,
@@ -59,6 +60,7 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 const PERSIST_DEBOUNCE_MS = 2_000;
 const GC_DELAY_MS = 30_000;
 const MAX_MESSAGES_PER_SECOND = 200;
+const AUTH_TIMEOUT_MS = 10_000;
 
 // ---------------------------------------------------------------------------
 // Types (JSDoc)
@@ -236,7 +238,7 @@ function broadcastPresence(docId) {
 // Message handlers
 // ---------------------------------------------------------------------------
 
-function handleAuth(ws, state, payload) {
+async function handleAuth(ws, state, payload) {
   const token = payload.token;
   if (!token) return send(ws, { type: 'auth-error', message: 'Missing token' });
   const decoded = verifyToken(token);
@@ -245,21 +247,58 @@ function handleAuth(ws, state, payload) {
     ws.close(4001, 'auth-error');
     return;
   }
-  authenticateClient(ws, state, decoded);
+  const ok = await authenticateClient(ws, state, decoded);
+  if (!ok) ws.close(4001, 'auth-error');
 }
 
-function authenticateClient(ws, state, decoded) {
-  state.userId = decoded.id || decoded.sub;
+async function authenticateClient(ws, state, decoded) {
+  const newUserId = decoded.id || decoded.sub;
+
+  const user = await queryOne('SELECT id, approved, role, token_version FROM users WHERE id = $1', [newUserId]);
+  if (!user) {
+    send(ws, { type: 'auth-error', message: 'User not found' });
+    return false;
+  }
+  if (!user.approved && user.role !== 'admin') {
+    send(ws, { type: 'auth-error', message: 'Account pending approval' });
+    return false;
+  }
+  const jwtTv = decoded.tv !== undefined && decoded.tv !== null ? Number(decoded.tv) : 0;
+  const dbTv = Number(user.token_version ?? 0);
+  if (jwtTv !== dbTv) {
+    send(ws, { type: 'auth-error', message: 'Session expired — please sign in again' });
+    return false;
+  }
+
+  if (state.authenticated && state.userId && state.userId !== newUserId) {
+    const oldConns = userConnections.get(state.userId);
+    if (oldConns) {
+      oldConns.delete(ws);
+      if (oldConns.size === 0) userConnections.delete(state.userId);
+    }
+    for (const wid of state.workspaces) {
+      const subs = workspaceSubscribers.get(wid);
+      if (subs) { subs.delete(ws); if (subs.size === 0) workspaceSubscribers.delete(wid); }
+    }
+    for (const docId of state.docs) {
+      const room = docRooms.get(docId);
+      if (room) { room.clients.delete(ws); broadcastPresence(docId); if (room.clients.size === 0) scheduleGC(docId); }
+    }
+    state.workspaces.clear();
+    state.docs.clear();
+  }
+
+  state.userId = newUserId;
   state.email = decoded.email || null;
   state.name = decoded.name || decoded.email || null;
-  state.role = decoded.role || null;
+  state.role = user.role || decoded.role || null;
   state.authenticated = true;
 
-  // Track per-user connections
   if (!userConnections.has(state.userId)) userConnections.set(state.userId, new Set());
   userConnections.get(state.userId).add(ws);
 
   send(ws, { type: 'auth-ok', user_id: state.userId, email: state.email });
+  return true;
 }
 
 async function handleWorkspaceSubscribe(ws, state, payload) {
@@ -339,17 +378,29 @@ function handleDocLeave(ws, state, payload) {
   removeFromDoc(ws, state, docId);
 }
 
+const MAX_YJS_UPDATE_BYTES = 5 * 1024 * 1024; // 5 MB per update
+
 function handleDocUpdate(ws, state, payload) {
   if (!state.authenticated) return;
   const docId = payload.doc_id;
   const updateB64 = payload.update;
   if (!docId || !updateB64) return;
 
+  // Guard against oversized Yjs updates (DoS protection)
+  if (typeof updateB64 !== 'string' || updateB64.length > MAX_YJS_UPDATE_BYTES * 1.4) {
+    send(ws, { type: 'error', message: 'Update payload too large' });
+    return;
+  }
+
   const room = docRooms.get(docId);
   if (!room || !room.clients.has(ws)) return;
 
   try {
     const update = Uint8Array.from(Buffer.from(updateB64, 'base64'));
+    if (update.byteLength > MAX_YJS_UPDATE_BYTES) {
+      send(ws, { type: 'error', message: 'Update payload too large' });
+      return;
+    }
     applyUpdate(room.ydoc, update);
 
     // Broadcast to all other clients in the room
@@ -443,9 +494,16 @@ function cleanupClient(ws) {
 
 // ---------------------------------------------------------------------------
 // Entity change broadcasting (called from server.js REST handlers)
+// When Redis is available, publish so every Node worker / container delivers to its local subscribers.
 // ---------------------------------------------------------------------------
 
-function broadcastEntityChange(workspaceId, entityType, action, entityId, data) {
+const ENTITY_REDIS_CHANNEL = 'maver:ws:entity';
+/** @type {Redis | null} */
+let redisEntityPub = null;
+/** @type {Redis | null} */
+let redisEntitySub = null;
+
+function deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data) {
   const subs = workspaceSubscribers.get(workspaceId);
   if (!subs || subs.size === 0) return;
   const msg = {
@@ -457,6 +515,72 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, data) 
     data: data || {},
   };
   for (const ws of subs) send(ws, msg);
+}
+
+function initEntityChangeRedisBridge() {
+  if (redisEntityPub) return;
+  if (!process.env.REDIS_URL && process.env.REDIS_ENABLED !== 'true') return;
+  const url = process.env.REDIS_URL || 'redis://redis:6379';
+  try {
+    redisEntityPub = new Redis(url, { maxRetriesPerRequest: 3, enableOfflineQueue: false });
+    redisEntitySub = redisEntityPub.duplicate();
+    redisEntitySub.on('message', (channel, message) => {
+      if (channel !== ENTITY_REDIS_CHANNEL) return;
+      try {
+        const o = JSON.parse(message);
+        deliverEntityChangeLocal(o.workspaceId, o.entityType, o.action, o.entityId, o.data);
+      } catch (e) {
+        console.error('[ws-redis] entity message parse error:', e.message);
+      }
+    });
+    redisEntitySub
+      .subscribe(ENTITY_REDIS_CHANNEL)
+      .then(() => console.log('[ws-redis] entity-change fan-out via Redis (multi-worker / multi-node)'))
+      .catch((err) => console.error('[ws-redis] subscribe failed:', err));
+    redisEntityPub.on('error', (e) => console.error('[ws-redis] pub:', e.message));
+    redisEntitySub.on('error', (e) => console.error('[ws-redis] sub:', e.message));
+  } catch (e) {
+    console.error('[ws-redis] bridge init failed:', e.message);
+    redisEntityPub = null;
+    redisEntitySub = null;
+  }
+}
+
+function broadcastEntityChange(workspaceId, entityType, action, entityId, data) {
+  const payload = JSON.stringify({
+    workspaceId,
+    entityType,
+    action,
+    entityId,
+    data: data || {},
+  });
+  if (redisEntityPub) {
+    redisEntityPub.publish(ENTITY_REDIS_CHANNEL, payload).catch(() => {
+      deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data);
+    });
+    return;
+  }
+  deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data);
+}
+
+async function closeEntityRedisBridge() {
+  if (redisEntitySub) {
+    try {
+      await redisEntitySub.unsubscribe(ENTITY_REDIS_CHANNEL);
+      await redisEntitySub.quit();
+    } catch {
+      /* ignore */
+    }
+    redisEntitySub = null;
+  }
+  if (redisEntityPub) {
+    try {
+      await redisEntityPub.quit();
+    } catch {
+      /* ignore */
+    }
+    redisEntityPub = null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -489,6 +613,7 @@ let wss = null;
 let heartbeatTimer = null;
 
 function attachWebSocket(server) {
+  initEntityChangeRedisBridge();
   wss = new WebSocket.Server({ server, path: '/ws' });
 
   console.log('[ws] WebSocket server attached on /ws');
@@ -509,31 +634,44 @@ function attachWebSocket(server) {
     };
     clients.set(ws, state);
 
-    // --- Try token from query string, then fall back to cookie ---
-    try {
-      const params = new URL(req.url, 'http://localhost').searchParams;
-      const token = params.get('token');
-      // Fallback: extract auth cookie from upgrade request headers
-      const cookieToken = !token ? parseCookieToken(req.headers.cookie) : null;
-      const authToken = token || cookieToken;
-      if (authToken) {
-        const decoded = verifyToken(authToken);
-        if (decoded) {
-          // Check per-user connection limit before authenticating
-          const uid = decoded.id || decoded.sub;
-          const existing = userConnections.get(uid);
-          if (existing && existing.size >= MAX_CONNECTIONS_PER_USER) {
-            send(ws, { type: 'auth-error', message: 'Too many connections' });
-            ws.close(4002, 'too-many-connections');
-            clients.delete(ws);
-            return;
-          }
-          authenticateClient(ws, state, decoded);
-        } else {
-          send(ws, { type: 'auth-error', message: 'Invalid token' });
-        }
+    // Disconnect unauthenticated clients after a grace period
+    // Declared before the IIFE so the async path can clear it on success
+    let authTimer = setTimeout(() => {
+      if (!state.authenticated) {
+        send(ws, { type: 'auth-error', message: 'Authentication timeout' });
+        ws.close(4003, 'auth-timeout');
       }
-    } catch { /* URL parse error — ignore, client can auth via message */ }
+    }, AUTH_TIMEOUT_MS);
+
+    // --- Try token from query string, then fall back to cookie ---
+    (async () => {
+      try {
+        const params = new URL(req.url, 'http://localhost').searchParams;
+        const token = params.get('token');
+        const cookieToken = !token ? parseCookieToken(req.headers.cookie) : null;
+        const authToken = token || cookieToken;
+        if (authToken) {
+          const decoded = verifyToken(authToken);
+          if (decoded) {
+            const uid = decoded.id || decoded.sub;
+            const existing = userConnections.get(uid);
+            if (existing && existing.size >= MAX_CONNECTIONS_PER_USER) {
+              send(ws, { type: 'auth-error', message: 'Too many connections' });
+              ws.close(4002, 'too-many-connections');
+              clients.delete(ws);
+              return;
+            }
+            // Check socket still open before DB round-trip (timer may have closed it)
+            if (ws.readyState !== WebSocket.OPEN) return;
+            const ok = await authenticateClient(ws, state, decoded);
+            // Cancel timeout if auth succeeded before it fired
+            if (ok) { clearTimeout(authTimer); authTimer = null; }
+          } else {
+            send(ws, { type: 'auth-error', message: 'Invalid token' });
+          }
+        }
+      } catch { /* URL parse error — ignore, client can auth via message */ }
+    })();
 
     // --- Heartbeat ---
     ws.on('pong', () => { state.alive = true; });
@@ -575,10 +713,10 @@ function attachWebSocket(server) {
                 }
               }
             }
-            handleAuth(ws, state, msg);
+            await handleAuth(ws, state, msg);
             break;
           case 'workspace-subscribe':
-            handleWorkspaceSubscribe(ws, state, msg);
+            await handleWorkspaceSubscribe(ws, state, msg);
             break;
           case 'workspace-unsubscribe':
             handleWorkspaceUnsubscribe(ws, state, msg);
@@ -608,8 +746,8 @@ function attachWebSocket(server) {
     });
 
     // --- Disconnect ---
-    ws.on('close', () => cleanupClient(ws));
-    ws.on('error', () => cleanupClient(ws));
+    ws.on('close', () => { clearTimeout(authTimer); cleanupClient(ws); });
+    ws.on('error', () => { clearTimeout(authTimer); cleanupClient(ws); });
   });
 
   // --- Heartbeat interval ---
@@ -626,23 +764,27 @@ function attachWebSocket(server) {
     }
   }, HEARTBEAT_INTERVAL_MS);
 
-  // --- Graceful shutdown hooks ---
-  let isShuttingDown = false;
-  const shutdown = async () => {
-    if (isShuttingDown) return;
-    isShuttingDown = true;
-    if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-    try { await persistAllDirty(); } catch (err) { console.error('[ws] Error persisting docs on shutdown:', err); }
-    if (wss) {
-      for (const ws of wss.clients) ws.terminate();
-      wss.close();
-      wss = null;
-    }
-  };
-
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  // --- Graceful shutdown hooks (registered once at module level) ---
 }
+
+// ---------------------------------------------------------------------------
+// Graceful shutdown — registered once at module level to avoid duplicate handlers
+// ---------------------------------------------------------------------------
+let _wsShuttingDown = false;
+async function _wsShutdown() {
+  if (_wsShuttingDown) return;
+  _wsShuttingDown = true;
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  try { await persistAllDirty(); } catch (err) { console.error('[ws] Error persisting docs on shutdown:', err); }
+  try { await closeEntityRedisBridge(); } catch (e) { console.error('[ws-redis] shutdown:', e.message); }
+  if (wss) {
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+    wss = null;
+  }
+}
+process.on('SIGTERM', _wsShutdown);
+process.on('SIGINT', _wsShutdown);
 
 // ---------------------------------------------------------------------------
 // Exports

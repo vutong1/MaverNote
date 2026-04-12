@@ -1,19 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff, UserPlus, CheckCircle } from 'lucide-react';
 
-export default function RegisterPage() {
+function safeReturnPath(raw: string | null): string | null {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}
+
+function RegisterForm() {
   const { register, user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const afterRegisterPath = safeReturnPath(searchParams.get('returnTo'));
 
-  // Already logged in → redirect to dashboard
+  // Already logged in → redirect to dashboard or returnTo
   useEffect(() => {
-    if (!authLoading && user) router.replace('/');
-  }, [user, authLoading, router]);
+    if (!authLoading && user) router.replace(afterRegisterPath || '/');
+  }, [user, authLoading, router, afterRegisterPath]);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -22,6 +29,10 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const loginHref = afterRegisterPath
+    ? `/login?returnTo=${encodeURIComponent(afterRegisterPath)}`
+    : '/login';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,7 +57,7 @@ export default function RegisterPage() {
             <CheckCircle size={48} className="mx-auto text-green-500" />
             <h2 className="text-[18px] font-semibold" style={{ color: 'var(--text-primary)' }}>Registration Successful</h2>
             <p className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>{success}</p>
-            <Link href="/login" className="inline-block mt-4 text-[14px] font-medium text-[var(--primary)] hover:underline">
+            <Link href={loginHref} className="inline-block mt-4 text-[14px] font-medium text-[var(--primary)] hover:underline">
               Go to login
             </Link>
           </div>
@@ -134,12 +145,26 @@ export default function RegisterPage() {
 
           <p className="text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
             Already have an account?{' '}
-            <Link href="/login" className="font-medium text-[var(--primary)] hover:underline">
+            <Link href={loginHref} className="font-medium text-[var(--primary)] hover:underline">
               Sign in
             </Link>
           </p>
         </form>
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={(
+        <div className="min-h-screen flex items-center justify-center bg-[var(--background)] px-4">
+          <p className="text-[14px]" style={{ color: 'var(--text-tertiary)' }}>Loading…</p>
+        </div>
+      )}
+    >
+      <RegisterForm />
+    </Suspense>
   );
 }

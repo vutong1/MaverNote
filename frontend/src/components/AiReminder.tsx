@@ -115,7 +115,11 @@ export default function AiReminder() {
   const check = useCallback(async () => {
     if (!workspaceId) return;
     try {
-      const tasks = await api.tasks.list(workspaceId, { status_ne: 'Completed', deadline_within_days: '7' });
+      const tasks = await api.tasks.list(workspaceId, {
+        status_ne: 'Completed',
+        deadline_within_days: '7',
+        limit: '500',
+      });
       setAlerts(buildAlerts(tasks));
     } catch {
       // Silent: don't surface polling errors to the user

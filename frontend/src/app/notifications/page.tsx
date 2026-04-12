@@ -18,6 +18,9 @@ import {
 import { api, API_ORIGIN } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
 
+/** Resolves the display origin for same-origin (rewrite) or external API mode. */
+const SSE_DISPLAY_ORIGIN = API_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
+
 function formatFireTime(ms: number) {
   try {
     return new Date(ms).toLocaleString('en-GB', {
@@ -46,7 +49,7 @@ function NotificationsInner() {
   const [err, setErr] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (signal?: AbortSignal) => {
     setErr(null);
     try {
       const [o, l, t] = await Promise.all([
@@ -54,25 +57,30 @@ function NotificationsInner() {
         api.notifications.deliveryLog({ limit: 40 }),
         api.notifications.reminderTasks({ limit: 80 }),
       ]);
+      if (signal?.aborted) return;
       setOverview(o);
       setLog(l);
       setTasks(t);
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(e instanceof Error ? e.message : 'Failed to load');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    const controller = new AbortController();
+    void loadAll(controller.signal);
+    return () => controller.abort();
   }, [loadAll]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const id = setInterval(() => {
-      void loadAll();
+      void loadAll(controller.signal);
     }, 20000);
-    return () => clearInterval(id);
+    return () => { clearInterval(id); controller.abort(); };
   }, [loadAll]);
 
   const clearLog = async () => {
@@ -200,7 +208,7 @@ function NotificationsInner() {
                   <div className="flex justify-between gap-2">
                     <dt className="text-mav-tertiary">SSE endpoint</dt>
                     <dd className="font-mono text-[10px] text-mav-secondary break-all text-right">
-                      {API_ORIGIN}/api/notifications/stream
+                      {SSE_DISPLAY_ORIGIN}/api/notifications/stream
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">

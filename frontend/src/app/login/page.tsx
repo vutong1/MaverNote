@@ -1,19 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff, LogIn, ShieldCheck } from 'lucide-react';
 
-export default function LoginPage() {
+function safeReturnPath(raw: string | null): string | null {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}
+
+function LoginForm() {
   const { login, completeTotpLogin, user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const afterLoginPath = safeReturnPath(searchParams.get('returnTo'));
 
-  // Already logged in → redirect to dashboard
+  // Already logged in → redirect to dashboard or returnTo
   useEffect(() => {
-    if (!authLoading && user) router.replace('/');
-  }, [user, authLoading, router]);
+    if (!authLoading && user) router.replace(afterLoginPath || '/');
+  }, [user, authLoading, router, afterLoginPath]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,7 +39,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login(email, password);
-      router.push('/');
+      router.push(afterLoginPath || '/');
     } catch (err) {
       if (err instanceof Error && err.message === '2FA_REQUIRED') {
         const t = (err as Error & { temp_token?: string }).temp_token ?? '';
@@ -52,7 +59,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await completeTotpLogin(tempToken, totpCode);
-      router.push('/');
+      router.push(afterLoginPath || '/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid code');
     } finally {
@@ -170,7 +177,10 @@ export default function LoginPage() {
 
             <p className="text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
               Don&apos;t have an account?{' '}
-              <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
+              <Link
+                href={afterLoginPath ? `/register?returnTo=${encodeURIComponent(afterLoginPath)}` : '/register'}
+                className="font-medium text-[var(--primary)] hover:underline"
+              >
                 Register
               </Link>
             </p>
@@ -178,5 +188,19 @@ export default function LoginPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={(
+        <div className="min-h-screen flex items-center justify-center bg-[var(--background)] px-4">
+          <p className="text-[14px]" style={{ color: 'var(--text-tertiary)' }}>Loading…</p>
+        </div>
+      )}
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

@@ -11,6 +11,13 @@ import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, Zoo
 // ── Config ───────────────────────────────────────────────────────────────────
 const LIFE_EXPECTANCY_DEFAULT = 90;
 const WEEKS_PER_YEAR = 52;
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ? String(process.env.NEXT_PUBLIC_API_URL).replace(/\/$/, '') : '') + '/api';
+
+async function userSettingsFetch<T>(path: string, opts?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, credentials: 'include', ...opts });
+  if (!res.ok) throw new Error(`API error ${res.status}`);
+  return res.json();
+}
 
 type CalView = 'week' | 'month' | 'year';
 
@@ -30,12 +37,6 @@ function hexWithOpacity(hex: string, alpha: number): string {
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);
   return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function getBirthYear(): number {
-  if (typeof window === 'undefined') return 1990;
-  const saved = localStorage.getItem('life_calendar_birth_year');
-  return saved ? parseInt(saved, 10) : 1990;
 }
 
 function parseTaskDate(d: string): Date | null {
@@ -104,31 +105,15 @@ export default function LifeCalendarPage() {
   const { currentWorkspace } = useWorkspace();
   const router = useRouter();
 
-  const [birthYear, setBirthYear] = useState<number>(getBirthYear);
-  const [birthMonth, setBirthMonth] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    return parseInt(localStorage.getItem('life_calendar_birth_month') || '0', 10);
-  });
-  const [birthDay, setBirthDay] = useState<number>(() => {
-    if (typeof window === 'undefined') return 1;
-    return parseInt(localStorage.getItem('life_calendar_birth_day') || '1', 10);
-  });
-  const [lifeExpectancy, setLifeExpectancy] = useState<number>(() => {
-    if (typeof window === 'undefined') return LIFE_EXPECTANCY_DEFAULT;
-    return parseInt(localStorage.getItem('life_calendar_expectancy') || String(LIFE_EXPECTANCY_DEFAULT), 10);
-  });
+  const [birthYear, setBirthYear] = useState<number>(1990);
+  const [birthMonth, setBirthMonth] = useState<number>(0);
+  const [birthDay, setBirthDay] = useState<number>(1);
+  const [lifeExpectancy, setLifeExpectancy] = useState<number>(LIFE_EXPECTANCY_DEFAULT);
   const [calView, setCalView] = useState<CalView>(() => {
     if (typeof window === 'undefined') return 'week';
     return (localStorage.getItem('life_calendar_view') as CalView) || 'week';
   });
-  const [colors, setColors] = useState<typeof DEFAULT_COLORS>(() => {
-    if (typeof window === 'undefined') return DEFAULT_COLORS;
-    try {
-      const saved = localStorage.getItem('life_calendar_colors');
-      return saved ? { ...DEFAULT_COLORS, ...JSON.parse(saved) } : DEFAULT_COLORS;
-    } catch { return DEFAULT_COLORS; }
-  });
-
+  const [colors, setColors] = useState<typeof DEFAULT_COLORS>(DEFAULT_COLORS);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -140,6 +125,22 @@ export default function LifeCalendarPage() {
   const [windowSize, setWindowSize] = useState({ w: 1280, h: 720 });
 
   useEffect(() => { if (!user) router.replace('/login'); }, [user, router]);
+
+  // Load personal settings from DB
+  useEffect(() => {
+    if (!user) return;
+    userSettingsFetch<{ lifeCalendar: { birthYear: number; birthMonth: number; birthDay: number; expectancy: number; colors: Partial<typeof DEFAULT_COLORS> } }>('/user/settings')
+      .then(s => {
+        setBirthYear(s.lifeCalendar.birthYear ?? 1990);
+        setBirthMonth(s.lifeCalendar.birthMonth ?? 0);
+        setBirthDay(s.lifeCalendar.birthDay ?? 1);
+        setLifeExpectancy(s.lifeCalendar.expectancy ?? LIFE_EXPECTANCY_DEFAULT);
+        if (s.lifeCalendar.colors && Object.keys(s.lifeCalendar.colors).length > 0) {
+          setColors(prev => ({ ...prev, ...s.lifeCalendar.colors }));
+        }
+      })
+      .catch(() => {});
+  }, [user]);
 
   useEffect(() => {
     if (!currentWorkspace?.id) return;
@@ -272,12 +273,13 @@ export default function LifeCalendarPage() {
     return { cellSize: Math.max(2, Math.floor(Math.min(ch, cw))), gapPx: gap };
   }, [effectiveZoomMode, calView, lifeExpectancy, windowSize, isMobile, labelW]);
 
-  const saveSettings = useCallback(() => {
-    localStorage.setItem('life_calendar_birth_year', String(birthYear));
-    localStorage.setItem('life_calendar_birth_month', String(birthMonth));
-    localStorage.setItem('life_calendar_birth_day', String(birthDay));
-    localStorage.setItem('life_calendar_expectancy', String(lifeExpectancy));
-    localStorage.setItem('life_calendar_colors', JSON.stringify(colors));
+  const saveSettings = useCallback(async () => {
+    try {
+      await userSettingsFetch('/user/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ lifeCalendar: { birthYear, birthMonth, birthDay, expectancy: lifeExpectancy, colors } }),
+      });
+    } catch { /* non-fatal — settings saved locally via calView/zoomMode still */ }
     setSettingsOpen(false);
   }, [birthYear, birthMonth, birthDay, lifeExpectancy, colors]);
 
