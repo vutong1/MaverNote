@@ -583,12 +583,12 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
       <div className="flex-1 overflow-auto p-4 lg:p-6 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 max-w-[1800px] mx-auto min-h-full items-start">
           
-          {/* ═══ LEFT: Clocks ═══ */}
-          <div className="flex flex-col sm:flex-row lg:flex-col gap-8 xl:col-span-1 items-center justify-center lg:order-1 order-1 w-full overflow-x-auto pb-4 lg:pb-0">
+          {/* Clocks container */}
+          <div className="flex flex-col sm:flex-row lg:flex-col gap-12 xl:col-span-1 items-center justify-center lg:order-1 order-1 w-full overflow-x-auto pb-4 lg:pb-0">
             {/* AM Clock */}
-            <div className="relative shrink-0" style={{ width: 340, height: 340 }}>
-              <div className="absolute -top-6 xl:-top-8 left-0 right-0 text-center">
-                <div className="flex items-center justify-center gap-2 mb-1">
+            <div className="relative shrink-0 pt-8" style={{ width: 340 }}>
+              <div className="text-center mb-2">
+                <div className="flex items-center justify-center gap-2">
                   <Moon size={14} style={{ color: '#8b5cf6' }} />
                   <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>AM · 0:00–12:00</span>
                 </div>
@@ -646,9 +646,9 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
             </div>
 
             {/* PM Clock */}
-            <div className="relative mt-8" style={{ width: 340, height: 340 }}>
-              <div className="absolute -top-8 left-0 right-0 text-center">
-                <div className="flex items-center justify-center gap-2 mb-1">
+            <div className="relative shrink-0 pt-8" style={{ width: 340 }}>
+              <div className="text-center mb-2">
+                <div className="flex items-center justify-center gap-2">
                   <Sun size={14} style={{ color: '#f59e0b' }} />
                   <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>PM · 12:00–24:00</span>
                 </div>
