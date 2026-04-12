@@ -32,11 +32,12 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
+    const { headers: customHeaders, ...restOptions } = options || {};
     const res = await fetch(`${API_BASE}${url}`, {
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(customHeaders as Record<string, string>) },
       credentials: 'include', // send httpOnly auth cookie automatically
       signal: controller.signal,
-      ...options,
+      ...restOptions,
     });
     if (!res.ok) {
       let detail = '';

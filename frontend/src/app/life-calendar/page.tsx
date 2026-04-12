@@ -143,6 +143,7 @@ export default function LifeCalendarPage() {
   }, [user]);
 
   useEffect(() => {
+    setTasks([]);
     if (!currentWorkspace?.id) return;
     setLoading(true);
     api.tasks.list(currentWorkspace.id, { limit: '500', page: '1' })
@@ -173,7 +174,12 @@ export default function LifeCalendarPage() {
   }, [birthYear, birthMonth, birthDay]);
 
   const totalWeeks = lifeExpectancy * WEEKS_PER_YEAR;
-  const now = useMemo(() => new Date(), []);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const msUntilMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
+    const t = setTimeout(() => setNow(new Date()), msUntilMidnight + 1000);
+    return () => clearTimeout(t);
+  }, [now]);
   const currentWeekIndex = useMemo(() => weekIndexForDate(birthDate, now), [birthDate, now]);
   const currentMonthIndex = useMemo(
     () => (now.getFullYear() - birthDate.getFullYear()) * 12 + (now.getMonth() - birthDate.getMonth()),
@@ -841,7 +847,7 @@ export default function LifeCalendarPage() {
 
               <div className="p-5 space-y-5 overflow-y-auto">
                 <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                  Your data stays local — birth date is stored in your browser only.
+                  Your settings are synced to your account and available across devices.
                 </p>
 
                 {/* Birth date */}

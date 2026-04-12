@@ -255,6 +255,10 @@ async function authenticateClient(ws, state, decoded) {
   const newUserId = decoded.id || decoded.sub;
 
   const user = await queryOne('SELECT id, approved, role, token_version FROM users WHERE id = $1', [newUserId]);
+
+  // Guard: if socket closed while we were awaiting the DB query, bail out
+  if (ws.readyState !== 1 /* WebSocket.OPEN */) return false;
+
   if (!user) {
     send(ws, { type: 'auth-error', message: 'User not found' });
     return false;
@@ -420,6 +424,7 @@ function handleAwarenessUpdate(ws, state, payload) {
   const docId = payload.doc_id;
   const updateB64 = payload.update;
   if (!docId || !updateB64) return;
+  if (typeof updateB64 === 'string' && updateB64.length > 512 * 1024) return; // 512 KB max
 
   const room = docRooms.get(docId);
   if (!room || !room.clients.has(ws)) return;
@@ -434,6 +439,7 @@ function handleCursorUpdate(ws, state, payload) {
   if (!state.authenticated) return;
   const docId = payload.doc_id;
   if (!docId) return;
+  if (payload.cursor && JSON.stringify(payload.cursor).length > 4096) return;
 
   const room = docRooms.get(docId);
   if (!room || !room.clients.has(ws)) return;
@@ -678,6 +684,12 @@ function attachWebSocket(server) {
 
     // --- Message handling ---
     ws.on('message', async (raw) => {
+      const MAX_WS_MESSAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+      if (raw.length > MAX_WS_MESSAGE_BYTES) {
+        send(ws, { type: 'error', message: 'Message too large' });
+        return;
+      }
+
       // Rate limit
       if (!rateLimitOk(state)) {
         send(ws, { type: 'error', message: 'Rate limit exceeded' });

@@ -146,6 +146,42 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [depType, setDepType] = useState<'blocks' | 'relates_to'>('blocks');
   const [depAdding, setDepAdding] = useState(false);
 
+  // Reset ALL tab/loaded state when switching to a different task (without unmounting)
+  const prevTaskIdRef = useRef(task.id);
+  useEffect(() => {
+    if (prevTaskIdRef.current === task.id) return;
+    prevTaskIdRef.current = task.id;
+    setDescription(task.description || '');
+    setIsEditingDesc(false);
+    setActiveTab('details');
+    setTaskTagIds(task.tags?.map(t => t.id) ?? []);
+    setTagsLoaded(false);
+    setTagsError(false);
+    setComments([]);
+    setCommentsLoaded(false);
+    setCommentsError(false);
+    setCommentDraft('');
+    setCommentSending(false);
+    setTimeEntries([]);
+    setTimeTotalMins(0);
+    setTimeLoaded(false);
+    setTimeError(false);
+    setTimerRunning(false);
+    setTimerStarted(null);
+    setTimeNote('');
+    setSubtasks([]);
+    setSubtasksLoaded(false);
+    setSubtasksError(false);
+    setAddingSubtask(false);
+    setSubtaskTitle('');
+    setDeps(null);
+    setDepsLoaded(false);
+    setDepsError(false);
+    setDepSearch('');
+    setDepType('blocks');
+    setDepAdding(false);
+  }, [task.id, task.description, task.tags]);
+
   // Assignee picker state
   const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
   const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(task.assigned_user_ids ?? []);
