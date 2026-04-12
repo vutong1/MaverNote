@@ -205,6 +205,16 @@ function DashboardInner() {
     [metrics?.priorityByStatusHeatmap],
   );
 
+  const bp = metrics?.byProject ?? [];
+  const topProjectByOverdueRate = useMemo(() => {
+    const eligible = bp.filter((p) => p.total >= 2 && p.overdueRatePct > 0);
+    return eligible.length > 0 ? eligible.reduce((a, b) => (b.overdueRatePct > a.overdueRatePct ? b : a)) : null;
+  }, [bp]);
+  const overloadedProject = useMemo(() => {
+    const active = bp.filter((p) => p.active > 0);
+    return active.length > 0 ? active.reduce((a, b) => (b.active > a.active ? b : a)) : null;
+  }, [bp]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
@@ -235,17 +245,6 @@ function DashboardInner() {
   }
 
   const ex = metrics?.executive ?? { totalTasks: 0, activeTasks: 0, overdueCount: 0, completedCount: 0, completionPct: 0, importantOpen: 0, projectsAtRisk: 0, topProjectByTasks: null };
-
-  // Derived from byProject (server-computed)
-  const bp = metrics?.byProject ?? [];
-  const topProjectByOverdueRate = useMemo(() => {
-    const eligible = bp.filter(p => p.total >= 2 && p.overdueRatePct > 0);
-    return eligible.length > 0 ? eligible.reduce((a, b) => b.overdueRatePct > a.overdueRatePct ? b : a) : null;
-  }, [bp]);
-  const overloadedProject = useMemo(() => {
-    const active = bp.filter(p => p.active > 0);
-    return active.length > 0 ? active.reduce((a, b) => b.active > a.active ? b : a) : null;
-  }, [bp]);
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-mav-primary">
