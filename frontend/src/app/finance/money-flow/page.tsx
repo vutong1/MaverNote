@@ -1005,148 +1005,206 @@ export default function MoneyFlowPage() {
   if (authLoading) return null;
   if (!user) return null;
 
+  if (authLoading) return null;
+  if (!user) return null;
+
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--text-primary)' }}>
+    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
       {/* Header */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 24px' }}>
-        <div style={{ maxWidth: 1100, margin: '0 auto', height: 56, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button
-            type="button"
-            onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10, fontSize: 13 }}
-          >
-            <ArrowLeft size={16} /> Home
-          </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #007aff, #5856d6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <TrendingUp size={16} color="#fff" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Money Flow</h1>
-                {alerts.filter(a => a.level === 'critical').length > 0 && (
-                  <span style={{ fontSize: 10, fontWeight: 700, background: '#ff3b30', color: '#fff', borderRadius: 20, padding: '2px 7px', lineHeight: 1.4 }}>
-                    {alerts.filter(a => a.level === 'critical').length} Alert{alerts.filter(a => a.level === 'critical').length > 1 ? 's' : ''}
-                  </span>
-                )}
+      <div className="sticky top-0 z-50 border-b border-[var(--border-color)] px-6" style={{ background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}>
+        <div className="max-w-[1700px] mx-auto h-[60px] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 flex-1">
+            <button
+              onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-[var(--sidebar-hover)] text-[13px] font-semibold text-[var(--text-secondary)] transition-all"
+            >
+              <ArrowLeft size={16} /> Home
+            </button>
+            <div className="h-5 w-[1px] bg-[var(--border-color)]" />
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#007aff] to-[#5856d6] flex items-center justify-center shadow-sm">
+                <TrendingUp size={16} color="#fff" />
               </div>
-              <p style={{ margin: 0, fontSize: 11, color: 'var(--text-secondary)' }}>Incoming · Outgoing · Smart Alerts</p>
+              <div className="flex flex-col">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-[16px] font-bold tracking-tight">Money Flow</h1>
+                  {alerts.filter(a => a.level === 'critical').length > 0 && (
+                    <span className="text-[10px] font-bold bg-[#ff3b30] text-white px-2 py-0.5 rounded-full">
+                      {alerts.filter(a => a.level === 'critical').length} Alerts
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-medium text-[var(--text-tertiary)]">Incoming · Outgoing · Forecast</span>
+              </div>
             </div>
           </div>
-          <button onClick={exportCSV}
-            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 12px', borderRadius: 12, border: '1.5px solid var(--border-color)', background: 'var(--card-bg)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
-            title="Export CSV">
-            <TrendingDown size={14} /> Export
-          </button>
-          <button onClick={openAdd}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 12, border: 'none', background: '#007aff', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
-            <Plus size={15} /> Add Event
-          </button>
+          <div className="flex items-center gap-3">
+            <button onClick={exportCSV} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--sidebar-hover)] text-[12px] font-bold text-[var(--text-secondary)] transition-all">
+              <TrendingDown size={14} /> Export CSV
+            </button>
+            <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#007aff] hover:bg-[#0062cc] text-white text-[13px] font-bold shadow-sm transition-all">
+              <Plus size={16} /> Add Event
+            </button>
+          </div>
         </div>
       </div>
 
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 24px 80px' }}>
-
-        {/* Top KPI strip */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, marginBottom: 20 }}>
-          {[
-            { label: 'Net Worth', value: fmt(summary?.netWorth ?? 0), color: (summary?.netWorth ?? 0) >= 0 ? '#34c759' : '#ff3b30', icon: <DollarSign size={18} /> },
-            { label: 'Jar Balance', value: fmt(summary?.jarBalance ?? 0), color: '#007aff', icon: <PiggyBank size={18} /> },
-            { label: 'Income In', value: `+${fmt(totalIn)}`, color: '#34c759', icon: <ArrowUpRight size={18} /> },
-            { label: 'Expenses Out', value: `-${fmt(totalOut)}`, color: '#ff3b30', icon: <ArrowDownLeft size={18} /> },
-            { label: 'Net Flow', value: fmt(net), color: net >= 0 ? '#34c759' : '#ff3b30', icon: net >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} /> },
-          ].map(k => (
-            <div key={k.label} style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 12, padding: '12px 14px' }}>
-              <div style={{ color: k.color, marginBottom: 4 }}>{k.icon}</div>
-              <div style={{ fontSize: 17, fontWeight: 800, color: k.color }}>{k.value}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{k.label}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Alerts */}
+      <div className="max-w-[1700px] mx-auto p-6 pb-24">
+        {/* Alerts Strip (Full width top) */}
         {alerts.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {(showAllAlerts ? alerts : alerts.slice(0, 2)).map((a, i) => <AlertBanner key={i} {...a} />)}
-            </div>
+          <div className="mb-6 flex flex-col gap-2">
+            {(showAllAlerts ? alerts : alerts.slice(0, 2)).map((a, i) => <AlertBanner key={i} {...a} />)}
             {alerts.length > 2 && (
-              <button onClick={() => setShowAllAlerts(s => !s)}
-                style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: '#007aff', background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0' }}>
+              <button onClick={() => setShowAllAlerts(s => !s)} className="text-[12px] font-bold text-[#007aff] text-left mt-1 hover:underline">
                 {showAllAlerts ? '▲ Show less' : `▼ Show ${alerts.length - 2} more alert${alerts.length - 2 > 1 ? 's' : ''}`}
               </button>
             )}
           </div>
         )}
 
-        {/* Main 2-col layout — collapses to 1 col on narrow screens via auto-fit */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) clamp(260px, 30%, 360px)', gap: 20, alignItems: 'start' }}>
+        {/* 3-Column Layout for Desktop, 1-col for Mobile */}
+        <div className="grid grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)_380px] gap-6 items-start">
+          
+          {/* LEFT COLUMN: Health & Insights */}
+          <div className="flex flex-col gap-6 order-2 xl:order-1">
+            {/* KPI Strip (Moved here to make center clean, or can be at center. Let's stack them gracefully) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow">
+                <div className="text-[var(--text-tertiary)] mb-2"><DollarSign size={16} color="var(--text-secondary)" /></div>
+                <div className={`text-[18px] font-bold tracking-tight ${(summary?.netWorth ?? 0) >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{fmt(summary?.netWorth ?? 0)}</div>
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-1 tracking-wide uppercase">Net Worth</div>
+              </div>
+              <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow">
+                <div className="text-[#007aff] mb-2"><PiggyBank size={16} /></div>
+                <div className="text-[18px] font-bold tracking-tight text-[#007aff]">{fmt(summary?.jarBalance ?? 0)}</div>
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-1 tracking-wide uppercase">Jar Balance</div>
+              </div>
+            </div>
 
-          {/* Left: events list */}
-          <div>
-            {/* Filters */}
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-              {/* View mode */}
-              <div style={{ display: 'flex', background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
+            <HealthScore events={events} summary={summary} jars={jars} debts={debts} />
+
+            {viewMode === 'month' && (
+              <div style={card} className="shadow-sm">
+                <div className="flex items-center gap-2 mb-4">
+                  <Calendar size={16} color="#007aff" />
+                  <span className="text-[14px] font-bold">{new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</span>
+                  {calDayFilter && (
+                    <button onClick={() => setCalDayFilter(null)} className="ml-auto text-[11px] font-bold text-[#007aff] bg-blue-500/10 px-2 py-1 rounded-md">Clear ×</button>
+                  )}
+                </div>
+                <MonthCalendar events={allVirtual} onDayClick={date => setCalDayFilter(prev => prev === date ? null : date)} />
+              </div>
+            )}
+
+            <div style={{ ...card, background: 'rgba(88,86,214,0.04)', borderColor: 'rgba(88,86,214,0.15)' }}>
+              <div className="text-[#5856d6] font-bold text-[13px] mb-3 flex items-center gap-2">
+                <Info size={14} /> Smart Tips
+              </div>
+              <ul className="flex flex-col gap-2.5 m-0 pl-1">
+                {[
+                  'Track expected salary dates to know when you can spend.',
+                  'Add recurring expenses monthly so you never miss a payment.',
+                  'Mark events as "done" when money actually moves.',
+                  'Link expenses to jars for precise tracking.',
+                ].map((tip, i) => (
+                  <li key={i} className="text-[12px] font-medium text-[var(--text-secondary)] flex items-start gap-2">
+                    <span className="text-[#5856d6] text-[16px] leading-tight">•</span> <span className="leading-snug">{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* MIDDLE COLUMN: Cash Flow Events */}
+          <div className="flex flex-col order-1 xl:order-2 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 shadow-sm min-h-[500px]">
+             
+            {/* KPI Flow inside center */}
+            <div className="flex items-center gap-4 mb-6 pb-6 border-b border-[var(--border-color)]">
+              <div className="flex items-center gap-3 flex-1 bg-green-500/10 rounded-2xl px-4 py-3">
+                <div className="w-8 h-8 rounded-full bg-green-500/20 text-[#34c759] flex items-center justify-center"><ArrowUpRight size={18} /></div>
+                <div>
+                  <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Inflows</div>
+                  <div className="text-[18px] font-bold text-[#34c759]">+{fmt(totalIn)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 flex-1 bg-red-500/10 rounded-2xl px-4 py-3">
+                <div className="w-8 h-8 rounded-full bg-red-500/20 text-[#ff3b30] flex items-center justify-center"><ArrowDownLeft size={18} /></div>
+                <div>
+                  <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Outflows</div>
+                  <div className="text-[18px] font-bold text-[#ff3b30]">{fmt(totalOut)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 flex-1 bg-[var(--sidebar-hover)] rounded-2xl px-4 py-3">
+                <div className="w-8 h-8 rounded-full bg-[var(--border-color)] text-[var(--text-primary)] flex items-center justify-center">
+                   {net >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Net Flow</div>
+                  <div className={`text-[18px] font-bold ${net >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{net >= 0 ? '+' : ''}{fmt(net)}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Filter Controls */}
+            <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
+              <div className="flex p-1 bg-[var(--sidebar-hover)] border border-[var(--border-color)] rounded-[14px]">
                 {(['day', 'month', 'year'] as ViewMode[]).map(v => (
-                  <button key={v} onClick={() => setViewMode(v)}
-                    style={{ padding: '7px 14px', border: 'none', background: viewMode === v ? '#007aff' : 'transparent', color: viewMode === v ? '#fff' : 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600, fontSize: 12, transition: 'all 0.15s' }}>
+                  <button key={v} onClick={() => setViewMode(v)} className={`px-5 py-2 rounded-xl text-[12px] font-bold transition-all ${viewMode === v ? 'bg-white text-black shadow-sm dark:bg-[#333] dark:text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
                     {viewLabels[v]}
                   </button>
                 ))}
               </div>
 
-              {/* Type filter */}
-              <div style={{ display: 'flex', background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
-                {(['all', 'income', 'expense'] as FlowFilter[]).map(f => (
-                  <button key={f} onClick={() => setFilter(f)}
-                    style={{ padding: '7px 12px', border: 'none', background: filter === f ? (f === 'income' ? '#34c759' : f === 'expense' ? '#ff3b30' : '#007aff') : 'transparent', color: filter === f ? '#fff' : 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600, fontSize: 12, transition: 'all 0.15s', textTransform: 'capitalize' }}>
-                    {f === 'all' ? 'All' : f}
-                  </button>
-                ))}
-              </div>
-
-              {/* Show completed toggle */}
-              <button onClick={() => setShowCompleted(s => !s)}
-                style={{ padding: '7px 12px', borderRadius: 10, border: `1px solid ${showCompleted ? '#34c759' : 'var(--border-color)'}`, background: showCompleted ? 'rgba(52,199,89,0.12)' : 'var(--card-bg)', color: showCompleted ? '#34c759' : 'var(--text-secondary)', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
-                <CheckCircle2 size={12} /> {showCompleted ? 'Hide' : 'Show'} Done
-              </button>
-
-              {calDayFilter && (
-                <button onClick={() => setCalDayFilter(null)}
-                  style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(0,122,255,0.4)', background: 'rgba(0,122,255,0.1)', color: '#007aff', cursor: 'pointer', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Calendar size={11} /> {calDayFilter} <X size={10} />
+              <div className="flex items-center gap-3">
+                <div className="flex p-1 bg-[var(--sidebar-hover)] border border-[var(--border-color)] rounded-[12px]">
+                  {(['all', 'income', 'expense'] as FlowFilter[]).map(f => (
+                    <button key={f} onClick={() => setFilter(f)} className={`px-4 py-1.5 rounded-[10px] text-[11px] font-bold transition-all capitalize ${filter === f ? (f === 'income' ? 'bg-[#34c759] text-white shadow-sm' : f === 'expense' ? 'bg-[#ff3b30] text-white shadow-sm' : 'bg-[#007aff] text-white shadow-sm') : 'text-[var(--text-secondary)]'}`}>
+                      {f === 'all' ? 'All' : f}
+                    </button>
+                  ))}
+                </div>
+                <div className="w-[1px] h-6 bg-[var(--border-color)] mx-1" />
+                <button onClick={() => setShowCompleted(s => !s)} className={`px-3 py-1.5 rounded-[10px] border flex items-center gap-2 text-[12px] font-bold transition-all ${showCompleted ? 'border-[#34c759] bg-[#34c759]/10 text-[#34c759]' : 'border-[var(--border-color)] bg-[var(--sidebar-hover)] text-[var(--text-secondary)]'}`}>
+                  <CheckCircle2 size={14} /> {showCompleted ? 'Hide' : 'Show'} Done
                 </button>
-              )}
-              <span style={{ fontSize: 11, color: 'var(--text-tertiary)', marginLeft: 'auto' }}>{filtered.length} event{filtered.length !== 1 ? 's' : ''}</span>
+              </div>
             </div>
 
-            {/* Events */}
+            {calDayFilter && (
+              <div className="mb-4">
+                <button onClick={() => setCalDayFilter(null)} className="px-3 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-[#007aff] hover:bg-blue-500/20 text-[12px] font-bold flex items-center gap-2 transition-colors w-max">
+                  <Calendar size={12} /> {calDayFilter} <X size={12} />
+                </button>
+              </div>
+            )}
+
+            {/* Event List */}
             {loading ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {[1,2,3].map(i => (
-                  <div key={i} style={{ ...card, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <div style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--sidebar-hover)', flexShrink: 0, animation: 'pulse 1.5s ease-in-out infinite' }} />
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ height: 14, borderRadius: 6, background: 'var(--sidebar-hover)', width: '60%' }} />
-                      <div style={{ height: 10, borderRadius: 6, background: 'var(--sidebar-hover)', width: '40%' }} />
+              <div className="flex flex-col gap-4 mt-2">
+                {[1,2,3,4].map(i => (
+                  <div key={i} className="flex gap-4 items-center p-4 rounded-2xl border border-[var(--border-color)] animate-pulse">
+                    <div className="w-10 h-10 rounded-xl bg-[var(--sidebar-hover)] shrink-0" />
+                    <div className="flex-1 flex flex-col gap-2">
+                      <div className="h-4 bg-[var(--sidebar-hover)] rounded-md w-[40%]" />
+                      <div className="h-3 bg-[var(--sidebar-hover)] rounded-md w-[25%]" />
                     </div>
-                    <div style={{ width: 64, height: 20, borderRadius: 6, background: 'var(--sidebar-hover)' }} />
+                    <div className="w-20 h-6 bg-[var(--sidebar-hover)] rounded-lg" />
                   </div>
                 ))}
-                <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}`}</style>
               </div>
             ) : grouped.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-secondary)' }}>
-                <TrendingUp size={40} style={{ opacity: 0.2, marginBottom: 12 }} />
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>No events {viewLabels[viewMode].toLowerCase()}</div>
-                <div style={{ fontSize: 13 }}>Add income or expense events to track your money flow</div>
-                <button onClick={openAdd} style={{ marginTop: 16, padding: '10px 20px', borderRadius: 12, border: 'none', background: '#007aff', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
-                  + Add First Event
+              <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)] text-center h-full">
+                <div className="w-20 h-20 bg-[var(--sidebar-hover)] rounded-full flex items-center justify-center mb-6">
+                  <TrendingUp size={36} className="opacity-40" />
+                </div>
+                <div className="text-[18px] font-bold text-[var(--text-primary)] mb-2">It's quiet here.</div>
+                <div className="text-[14px] max-w-[280px] mb-8">Add your first income or expense block to visualize your cash flow {viewLabels[viewMode].toLowerCase()}.</div>
+                <button onClick={openAdd} className="px-6 py-3 rounded-xl bg-[#007aff] hover:bg-[#0062cc] text-white font-bold text-[14px] shadow-md hover:shadow-lg transition-all flex items-center gap-2">
+                  <Plus size={18} /> New Transaction
                 </button>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              <div className="flex flex-col gap-10">
                 {grouped.map(([date, evs]) => {
                   const d = new Date(date);
                   const dayLabel = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -1158,19 +1216,21 @@ export default function MoneyFlowPage() {
 
                   return (
                     <div key={date}>
-                      {/* Date header */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border-color)' }}>
-                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: overdue ? '#ff3b30' : urgent ? '#ff9500' : '#007aff', flexShrink: 0 }} />
-                        <span style={{ fontWeight: 700, fontSize: 13, color: overdue ? '#ff3b30' : 'var(--text-primary)' }}>{dayLabel}</span>
-                        {overdue && <span style={{ fontSize: 10, fontWeight: 700, color: '#ff3b30', background: 'rgba(255,59,48,0.12)', padding: '2px 8px', borderRadius: 6 }}>OVERDUE</span>}
-                        {urgent && !overdue && <span style={{ fontSize: 10, fontWeight: 700, color: '#ff9500', background: 'rgba(255,149,0,0.12)', padding: '2px 8px', borderRadius: 6 }}>URGENT</span>}
-                        <div style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
-                          {dayIn > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: '#34c759' }}>+{fmt(dayIn)}</span>}
-                          {dayOut > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: '#ff3b30' }}>-{fmt(dayOut)}</span>}
-                          <span style={{ fontSize: 12, fontWeight: 800, color: dayNet >= 0 ? '#34c759' : '#ff3b30' }}>{dayNet >= 0 ? '+' : ''}{fmt(dayNet)}</span>
+                      <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-[var(--sidebar-hover)]">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-2.5 h-2.5 rounded-full ${overdue ? 'bg-[#ff3b30]' : urgent ? 'bg-[#ff9500]' : 'bg-[var(--border-color)]'}`} />
+                          <span className={`font-bold text-[14px] ${overdue ? 'text-[#ff3b30]' : 'text-[var(--text-primary)]'}`}>{dayLabel}</span>
+                          {overdue && <span className="text-[10px] font-bold text-[#ff3b30] bg-red-500/10 px-2.5 py-0.5 rounded-full">OVERDUE</span>}
+                          {urgent && !overdue && <span className="text-[10px] font-bold text-[#ff9500] bg-orange-500/10 px-2.5 py-0.5 rounded-full">URGENT</span>}
+                        </div>
+                        <div className="flex items-center gap-4 bg-[var(--sidebar-hover)] px-3 py-1.5 rounded-xl text-[12px] shadow-inner font-bold">
+                          {dayIn > 0 && <span className="text-[#34c759]">+{fmt(dayIn)}</span>}
+                          {dayOut > 0 && <span className="text-[#ff3b30]">-{fmt(dayOut)}</span>}
+                          <span className="text-[var(--text-tertiary)] mx-1">|</span>
+                          <span className={dayNet >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}>{dayNet >= 0 ? '+' : ''}{fmt(dayNet)}</span>
                         </div>
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div className="flex flex-col gap-3">
                         {evs.map(ev => (
                           <FlowCard key={ev.id} ev={ev} jars={jars}
                             onEdit={() => openEdit(ev)}
@@ -1186,115 +1246,70 @@ export default function MoneyFlowPage() {
             )}
           </div>
 
-          {/* Right: sidebar */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Financial Health Score */}
-            <HealthScore events={events} summary={summary} jars={jars} debts={debts} />
-
-            {/* Monthly Calendar Heatmap */}
-            {viewMode === 'month' && (
-              <div style={card}>
-                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Calendar size={14} color="#007aff" />
-                  {new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
-                  {calDayFilter && (
-                    <button onClick={() => setCalDayFilter(null)} style={{ marginLeft: 'auto', fontSize: 10, color: '#007aff', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700 }}>Clear ×</button>
-                  )}
+          {/* RIGHT COLUMN: Forecast, Jars, Actions */}
+          <div className="flex flex-col gap-6 order-3 xl:order-3">
+            {/* Quick Actions Panel */}
+             <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-5 shadow-sm">
+                <div className="font-bold text-[15px] mb-4 flex items-center gap-2">
+                  <div className="w-7 h-7 bg-orange-500/10 text-[#ff9500] flex items-center justify-center rounded-lg"><Zap size={14} /></div>
+                  Quick Actions
                 </div>
-                <MonthCalendar events={allVirtual} onDayClick={date => setCalDayFilter(prev => prev === date ? null : date)} />
-              </div>
-            )}
-
-            {/* Cash flow bar */}
-            <CashFlowBar events={allVirtual} jarBalance={summary?.jarBalance ?? 0} />
-
-            {/* Jar health */}
-            <JarHealthPanel jars={jars} monthlyIncome={summary?.monthlyIncome ?? 0} />
-
-            {/* Quick add shortcuts */}
-            <div style={card}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Zap size={14} color="#ff9500" /> Quick Add
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {[
-                  { label: '+ Salary / Income', type: 'income' as const, emoji: '💰', color: '#34c759' },
-                  { label: '+ Rent / Housing', type: 'expense' as const, emoji: '🏠', color: '#007aff' },
-                  { label: '+ Loan Payment', type: 'expense' as const, emoji: '💳', color: '#ff3b30' },
-                  { label: '+ Bonus / Reward', type: 'income' as const, emoji: '🎁', color: '#34c759' },
-                  { label: '+ Custom Expense', type: 'expense' as const, emoji: '', color: '#ff3b30' },
-                ].map(q => (
-                  <button key={q.label} onClick={() => {
-                    setFormInit({ ...EMPTY_FORM, type: q.type, emoji: q.emoji, color: q.color, expectedDate: new Date().toISOString().slice(0, 10) });
-                    setEditingEvent(null);
-                    setShowModal(true);
-                  }} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--sidebar-hover)', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: q.type === 'income' ? '#34c759' : 'var(--text-secondary)', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {q.emoji && <span>{q.emoji}</span>} {q.label}
-                  </button>
-                ))}
-              </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: 'Income', type: 'income' as const, icon: <ArrowUpRight size={14} />, color: '#34c759', bg: 'bg-green-500/10' },
+                    { label: 'Expense', type: 'expense' as const, icon: <ArrowDownLeft size={14} />, color: '#ff3b30', bg: 'bg-red-500/10' },
+                  ].map(q => (
+                    <button key={q.label} onClick={() => {
+                      setFormInit({ ...EMPTY_FORM, type: q.type, color: q.color, expectedDate: new Date().toISOString().slice(0, 10) });
+                      setEditingEvent(null);
+                      setShowModal(true);
+                    }} className="flex flex-col items-center gap-2 p-3 rounded-xl border border-[var(--border-color)] hover:border-transparent hover:shadow-md hover:-translate-y-0.5 transition-all bg-[var(--sidebar-hover)]">
+                       <div className={`w-8 h-8 rounded-full ${q.bg} flex items-center justify-center`} style={{ color: q.color }}>{q.icon}</div>
+                       <span className="text-[12px] font-bold text-[var(--text-primary)]">{q.label}</span>
+                    </button>
+                  ))}
+                </div>
             </div>
 
-            {/* Finance overview link */}
-            <a href="/finance" style={{ display: 'block', textDecoration: 'none' }}>
-              <div style={{ ...card, background: 'linear-gradient(135deg, rgba(0,199,190,0.12), rgba(52,199,89,0.08))', border: '1px solid rgba(52,199,89,0.25)', cursor: 'pointer' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: 'linear-gradient(135deg, #00c7be, #34c759)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Wallet size={18} color="#fff" />
+            {/* Forecast Panel & Running Balance */}
+            <div className="shadow-sm">
+              <CashFlowBar events={allVirtual} jarBalance={summary?.jarBalance ?? 0} />
+            </div>
+
+            {/* Jar Distribution */}
+            <div className="shadow-sm">
+              <JarHealthPanel jars={jars} monthlyIncome={summary?.monthlyIncome ?? 0} />
+            </div>
+
+            {/* Ad for dashboard */}
+            <a href="/finance" className="block outline-none hover:opacity-90 transition-opacity mt-4 mb-16">
+              <div className="bg-gradient-to-br from-[#00c7be]/10 to-[#34c759]/10 border border-[#34c759]/30 rounded-2xl p-5 shadow-sm">
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00c7be] to-[#34c759] flex items-center justify-center shadow-md">
+                    <Wallet size={20} color="#fff" />
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Full Finance Dashboard</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>7 Jars · Debts · Assets · Goals</div>
+                  <div className="flex-1">
+                    <div className="font-bold text-[14px]">Full Finance Overview</div>
+                    <div className="text-[12px] text-[var(--text-secondary)] font-medium mt-0.5">7 Jars · Debts · Complete Assets</div>
                   </div>
-                  <ChevronRight size={16} color="var(--text-secondary)" />
+                  <div className="w-8 h-8 rounded-full bg-white/50 dark:bg-black/20 flex items-center justify-center">
+                    <ChevronRight size={16} />
+                  </div>
                 </div>
-                {summary && (
-                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(52,199,89,0.2)', display: 'flex', justifyContent: 'space-between' }}>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: (summary.netWorth) >= 0 ? '#34c759' : '#ff3b30' }}>{fmt(summary.netWorth)}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Net Worth</div>
-                    </div>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: '#007aff' }}>{fmt(summary.totalAssets)}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Assets</div>
-                    </div>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: '#ff3b30' }}>{fmt(summary.totalDebt)}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Debt</div>
-                    </div>
-                  </div>
-                )}
               </div>
             </a>
-
-            {/* Tips */}
-            <div style={{ ...card, background: 'rgba(88,86,214,0.06)', border: '1px solid rgba(88,86,214,0.2)' }}>
-              <div style={{ fontWeight: 700, fontSize: 13, color: '#5856d6', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Info size={13} /> Smart Tips
-              </div>
-              <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {[
-                  'Track expected salary dates to know when you can spend',
-                  'Add recurring expenses monthly so you never miss a payment',
-                  'Mark events as "done" when money actually moves',
-                  'Link expenses to jars for precise budget tracking',
-                ].map((tip, i) => (
-                  <li key={i} style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{tip}</li>
-                ))}
-              </ul>
-            </div>
           </div>
+
         </div>
       </div>
 
-      {/* Modal */}
+      {/* Modals & Agents */}
       {showModal && (
-        <Modal title={editingEvent ? 'Edit Event' : 'Add Money Flow Event'} onClose={() => setShowModal(false)}>
+        <Modal title={editingEvent ? 'Edit Transaction' : 'Record Transaction'} onClose={() => setShowModal(false)}>
           <EventForm init={formInit} jars={jars} onSave={handleSave} onClose={() => setShowModal(false)} saving={saving} />
         </Modal>
       )}
 
-      {/* AI Assistant — Money Flow context */}
       <MoneyAssistantChat
         financeTab="money_flow"
         onAfterAgentAction={loadAll}
