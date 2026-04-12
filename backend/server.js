@@ -105,6 +105,13 @@ const writeLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many write requests, please slow down.' },
 });
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,                   // 10 AI requests/min per IP (expensive operations)
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI requests, please slow down.' },
+});
 app.use('/api', generalLimiter);
 
 // Prevent crash on unexpected errors — attempt graceful shutdown
@@ -2188,7 +2195,7 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
 
 // ── AI quick parse task from natural language ──
 
-app.post('/api/ai/parse-task', requireAuth, async (req, res) => {
+app.post('/api/ai/parse-task', requireAuth, aiLimiter, async (req, res) => {
   try {
     if (!process.env.OPENAI_API_KEY) {
       return res.status(503).json({ error: 'AI is not configured.' });
@@ -2290,7 +2297,7 @@ Rules:
 
 // ── AI agent chat (OpenAI + tools; key from env only) ──
 
-app.post('/api/ai/chat', requireAuth, async (req, res) => {
+app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
   try {
     const chatCfg = await getAiConfig();
     if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
@@ -2325,7 +2332,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
 
 // ── AI agent chat – streaming (SSE) ──
 
-app.post('/api/ai/chat/stream', requireAuth, async (req, res) => {
+app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   const streamCfg = await getAiConfig();
   if (!streamCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
     return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.' });
