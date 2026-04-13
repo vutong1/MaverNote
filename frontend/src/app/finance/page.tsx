@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
@@ -17,6 +17,13 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import MoneyAssistantChat from '@/components/MoneyAssistantChat';
+import {
+  FinanceMoneyFormatProvider,
+  useFinanceMoneyFormat,
+  formatFinanceMoney,
+  FINANCE_DISPLAY_CURRENCIES,
+  normalizeFinanceCurrencyCode,
+} from '@/lib/finance-money-format';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -192,10 +199,6 @@ async function ffetch<T>(path: string, opts?: RequestInit): Promise<T> {
 
 function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
 
-function fmt(n: number) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n);
-}
-
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const inputStyle: React.CSSProperties = {
@@ -274,6 +277,7 @@ function JarCard({ jar, monthlyIncome, onEdit, onDelete, onAddFunds }: {
   jar: Jar; monthlyIncome: number;
   onEdit: () => void; onDelete: () => void; onAddFunds: (amount: number) => void;
 }) {
+  const fmt = useFinanceMoneyFormat();
   const allocated = (jar.percentage / 100) * monthlyIncome;
   const pct = jar.balance > 0 && allocated > 0 ? Math.min(100, (jar.balance / allocated) * 100) : 0;
   return (
@@ -315,6 +319,7 @@ function JarCard({ jar, monthlyIncome, onEdit, onDelete, onAddFunds }: {
 // ── Debt Card ─────────────────────────────────────────────────────────────────
 
 function DebtCard({ debt, onEdit, onDelete, onPayment }: { debt: Debt; onEdit: () => void; onDelete: () => void; onPayment: (amount: number) => void }) {
+  const fmt = useFinanceMoneyFormat();
   const pct = debt.totalAmount > 0 ? Math.round(((debt.totalAmount - debt.remainingAmount) / debt.totalAmount) * 100) : 0;
   const type = DEBT_TYPES[debt.type];
   const [showPay, setShowPay] = useState(false);
@@ -376,6 +381,7 @@ function DebtCard({ debt, onEdit, onDelete, onPayment }: { debt: Debt; onEdit: (
 // ── Asset Card ────────────────────────────────────────────────────────────────
 
 function AssetCard({ asset, onEdit, onDelete }: { asset: Asset; onEdit: () => void; onDelete: () => void }) {
+  const fmt = useFinanceMoneyFormat();
   const type = ASSET_TYPES[asset.type];
   const gain = asset.purchaseValue ? asset.currentValue - asset.purchaseValue : null;
   const gainPct = gain !== null && asset.purchaseValue ? (gain / asset.purchaseValue) * 100 : null;
@@ -411,6 +417,7 @@ function AssetCard({ asset, onEdit, onDelete }: { asset: Asset; onEdit: () => vo
 // ── Goal Progress Card ────────────────────────────────────────────────────────
 
 function GoalCard({ goal, onEdit, onDelete, onAddFunds }: { goal: FinancialGoal; onEdit: () => void; onDelete: () => void; onAddFunds: (a: number) => void }) {
+  const fmt = useFinanceMoneyFormat();
   const pct = goal.targetAmount > 0 ? Math.min(100, (goal.currentAmount / goal.targetAmount) * 100) : 0;
   const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
   const [showAdd, setShowAdd] = useState(false);
@@ -474,6 +481,7 @@ export default function FinancePage() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [goals, setGoals] = useState<FinancialGoal[]>([]);
   const [monthlyIncome, setMonthlyIncome] = useState(0);
+  const [displayCurrency, setDisplayCurrency] = useState('USD');
   const [loading, setLoading] = useState(true);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickAddType, setQuickAddType] = useState<'income' | 'expense'>('expense');
@@ -503,7 +511,7 @@ export default function FinancePage() {
         ffetch<Debt[]>('/finance/debts'),
         ffetch<Asset[]>('/finance/assets'),
         ffetch<FinancialGoal[]>('/finance/goals'),
-        ffetch<{ monthlyIncome: number }>('/finance/settings'),
+        ffetch<{ monthlyIncome: number; displayCurrency?: string }>('/finance/settings'),
       ]);
       setJars(j);
       setTransactions(tx);
@@ -511,6 +519,7 @@ export default function FinancePage() {
       setAssets(a);
       setGoals(g);
       setMonthlyIncome(s.monthlyIncome);
+      setDisplayCurrency(normalizeFinanceCurrencyCode(s.displayCurrency));
     } catch (e) { /* handled */ }
     finally { setLoading(false); }
   };
@@ -520,8 +529,25 @@ export default function FinancePage() {
     loadAll();
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const formatMoney = useCallback((n: number) => formatFinanceMoney(n, displayCurrency), [displayCurrency]);
+
   if (authLoading) return null;
   if (!user) { router.push('/login'); return null; }
+
+  const saveDisplayCurrency = async (code: string) => {
+    const next = normalizeFinanceCurrencyCode(code);
+    setDisplayCurrency(next);
+    try {
+      const s = await ffetch<{ monthlyIncome: number; displayCurrency: string }>('/finance/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ displayCurrency: next }),
+      });
+      setMonthlyIncome(s.monthlyIncome);
+      setDisplayCurrency(normalizeFinanceCurrencyCode(s.displayCurrency));
+    } catch {
+      loadAll();
+    }
+  };
 
   // ── Computed values
   const totalJarBalance = jars.reduce((s, j) => s + j.balance, 0);
@@ -554,6 +580,7 @@ export default function FinancePage() {
   ];
 
   return (
+    <FinanceMoneyFormatProvider currencyCode={displayCurrency}>
     <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--text-primary)' }}>
       {/* Header */}
       <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 20px' }}>
@@ -572,13 +599,37 @@ export default function FinancePage() {
             <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Finance</h1>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>
+              <Coins size={14} aria-hidden />
+              <span className="hidden sm:inline">Currency</span>
+              <select
+                value={displayCurrency}
+                onChange={e => { void saveDisplayCurrency(e.target.value); }}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 10,
+                  border: '1.5px solid var(--border-color)',
+                  background: 'var(--card-bg)',
+                  color: 'var(--text-primary)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  maxWidth: 120,
+                }}
+                title="Display currency (saved per account)"
+              >
+                {FINANCE_DISPLAY_CURRENCIES.map(c => (
+                  <option key={c.code} value={c.code}>{c.short}</option>
+                ))}
+              </select>
+            </label>
             <button onClick={() => router.push('/finance/money-flow')}
               style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 10, border: '1.5px solid rgba(0,122,255,0.35)', background: 'rgba(0,122,255,0.08)', color: '#007aff', fontWeight: 600, fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
               <Activity size={14} /> <span className="hidden sm:inline">Money Flow</span>
             </button>
             <button onClick={() => setShowIncomeModal(true)}
               style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 10, border: 'none', background: '#34c759', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
-              <Banknote size={14} /> <span className="hidden sm:inline">{monthlyIncome > 0 ? `${fmt(monthlyIncome)}/mo` : 'Set Income'}</span>
+              <Banknote size={14} /> <span className="hidden sm:inline">{monthlyIncome > 0 ? `${formatMoney(monthlyIncome)}/mo` : 'Set Income'}</span>
             </button>
           </div>
         </div>
@@ -589,12 +640,12 @@ export default function FinancePage() {
         <div className="fin-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 20 }}>
           <style>{`@media(min-width:1024px){.fin-kpi-grid{grid-template-columns:repeat(6,1fr) !important}}`}</style>
           {([
-            { label: 'Net Worth', value: fmt(netWorth), sub: 'Assets − Debts', color: netWorth >= 0 ? '#34c759' : '#ff3b30', icon: <Building2 size={20} /> },
-            { label: 'Monthly Income', value: fmt(monthlyIncome), sub: 'per month', color: '#00c7be', icon: <DollarSign size={20} /> },
-            { label: 'Total Assets', value: fmt(totalAssets), sub: `${assets.length} items`, color: '#007aff', icon: <TrendingUp size={20} /> },
-            { label: 'Total Debt', value: fmt(totalDebt), sub: `${debts.filter(d => d.status === 'active').length} active`, color: totalDebt > 0 ? '#ff3b30' : '#34c759', icon: <CreditCard size={20} /> },
-            { label: 'Jar Balance', value: fmt(totalJarBalance), sub: `across ${jars.length} jars`, color: '#af52de', icon: <PiggyBank size={20} /> },
-            { label: 'Goal Progress', value: totalGoalTarget > 0 ? `${Math.round((totalGoalSaved / totalGoalTarget) * 100)}%` : '—', sub: `${fmt(totalGoalSaved)} saved`, color: '#ff9500', icon: <Target size={20} /> },
+            { label: 'Net Worth', value: formatMoney(netWorth), sub: 'Assets − Debts', color: netWorth >= 0 ? '#34c759' : '#ff3b30', icon: <Building2 size={20} /> },
+            { label: 'Monthly Income', value: formatMoney(monthlyIncome), sub: 'per month', color: '#00c7be', icon: <DollarSign size={20} /> },
+            { label: 'Total Assets', value: formatMoney(totalAssets), sub: `${assets.length} items`, color: '#007aff', icon: <TrendingUp size={20} /> },
+            { label: 'Total Debt', value: formatMoney(totalDebt), sub: `${debts.filter(d => d.status === 'active').length} active`, color: totalDebt > 0 ? '#ff3b30' : '#34c759', icon: <CreditCard size={20} /> },
+            { label: 'Jar Balance', value: formatMoney(totalJarBalance), sub: `across ${jars.length} jars`, color: '#af52de', icon: <PiggyBank size={20} /> },
+            { label: 'Goal Progress', value: totalGoalTarget > 0 ? `${Math.round((totalGoalSaved / totalGoalTarget) * 100)}%` : '—', sub: `${formatMoney(totalGoalSaved)} saved`, color: '#ff9500', icon: <Target size={20} /> },
           ] as const).map(k => (
             <div key={k.label} style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 14, padding: '14px 16px' }}>
               <div style={{ marginBottom: 6, color: k.color }}>{k.icon}</div>
@@ -649,15 +700,15 @@ export default function FinancePage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ padding: '12px 14px', borderRadius: 12, background: '#007aff18', border: '1.5px solid #007aff30' }}>
                   <div style={{ fontSize: 11, color: '#007aff', fontWeight: 600, marginBottom: 2 }}>TOTAL ASSETS</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: '#007aff' }}>{fmt(totalAssets)}</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#007aff' }}>{formatMoney(totalAssets)}</div>
                 </div>
                 <div style={{ padding: '12px 14px', borderRadius: 12, background: '#ff3b3018', border: '1.5px solid #ff3b3030' }}>
                   <div style={{ fontSize: 11, color: '#ff3b30', fontWeight: 600, marginBottom: 2 }}>TOTAL DEBT</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: '#ff3b30' }}>−{fmt(totalDebt)}</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#ff3b30' }}>−{formatMoney(totalDebt)}</div>
                 </div>
                 <div style={{ padding: '14px', borderRadius: 12, background: netWorth >= 0 ? '#34c75918' : '#ff3b3018', border: `1.5px solid ${netWorth >= 0 ? '#34c75930' : '#ff3b3030'}` }}>
                   <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 2, color: netWorth >= 0 ? '#34c759' : '#ff3b30' }}>NET WORTH</div>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: netWorth >= 0 ? '#34c759' : '#ff3b30', letterSpacing: '-0.02em' }}>{fmt(netWorth)}</div>
+                  <div style={{ fontSize: 24, fontWeight: 900, color: netWorth >= 0 ? '#34c759' : '#ff3b30', letterSpacing: '-0.02em' }}>{formatMoney(netWorth)}</div>
                 </div>
               </div>
             </div>
@@ -713,7 +764,7 @@ export default function FinancePage() {
                         </div>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 700, color: tx.type === 'income' ? '#34c759' : '#ff3b30', flexShrink: 0 }}>
-                        {tx.type === 'income' ? '+' : '-'}{fmt(tx.amount)}
+                        {tx.type === 'income' ? '+' : '-'}{formatMoney(tx.amount)}
                       </div>
                     </div>
                   );
@@ -726,14 +777,14 @@ export default function FinancePage() {
               <div style={{ background: 'linear-gradient(135deg, #ff3b3018, #ff950018)', border: '1px solid #ff9500 30', borderRadius: 18, padding: 20, gridColumn: '1 / -1' }}>
                 <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 700, color: '#ff9500', display: 'flex', alignItems: 'center', gap: 6 }}><Zap size={16} /> Debt Snowball Strategy</h3>
                 <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                  You have <strong style={{ color: '#ff3b30' }}>{fmt(totalDebt)}</strong> in total debt. Focus on the smallest debt first (snowball method) to build momentum, then roll payments to the next debt.
+                  You have <strong style={{ color: '#ff3b30' }}>{formatMoney(totalDebt)}</strong> in total debt. Focus on the smallest debt first (snowball method) to build momentum, then roll payments to the next debt.
                 </p>
                 {(() => {
                   const sorted = debts.filter(d => d.status === 'active').sort((a, b) => a.remainingAmount - b.remainingAmount);
                   if (sorted[0]) return (
                     <div style={{ padding: '10px 14px', borderRadius: 12, background: '#ff9500 18', border: '1.5px solid #ff9500 40', display: 'inline-flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
                       <Zap size={14} style={{ color: '#ff9500' }} />
-                      Focus first: <span style={{ color: '#ff9500' }}>{sorted[0].name}</span> ({fmt(sorted[0].remainingAmount)} remaining)
+                      Focus first: <span style={{ color: '#ff9500' }}>{sorted[0].name}</span> ({formatMoney(sorted[0].remainingAmount)} remaining)
                     </div>
                   );
                 })()}
@@ -755,7 +806,7 @@ export default function FinancePage() {
                 {monthlyIncome > 0 && (
                   <button onClick={() => distributeIncome(monthlyIncome)}
                     style={{ padding: '9px 16px', borderRadius: 12, border: 'none', background: '#34c759', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <Banknote size={14} /> Distribute {fmt(monthlyIncome)}
+                    <Banknote size={14} /> Distribute {formatMoney(monthlyIncome)}
                   </button>
                 )}
                 <button onClick={() => { setEditingJar(null); setModal('add_jar'); }}
@@ -818,7 +869,7 @@ export default function FinancePage() {
                         </div>
                       </div>
                       <div style={{ fontSize: 16, fontWeight: 800, color: tx.type === 'income' ? '#34c759' : '#ff3b30', flexShrink: 0 }}>
-                        {tx.type === 'income' ? '+' : '-'}{fmt(tx.amount)}
+                        {tx.type === 'income' ? '+' : '-'}{formatMoney(tx.amount)}
                       </div>
                       <button onClick={async () => {
                         setTransactions(prev => prev.filter(t => t.id !== tx.id));
@@ -1024,7 +1075,7 @@ export default function FinancePage() {
       {/* Income Modal */}
       {showIncomeModal && (
         <Modal title="Set Monthly Income" onClose={() => setShowIncomeModal(false)} size="sm">
-          <FF label="Monthly Income ($)">
+          <FF label="Monthly Income">
             <input type="number" style={inputStyle} value={incomeInput} onChange={e => setIncomeInput(e.target.value)} placeholder="e.g. 5000" min="0" autoFocus />
           </FF>
           <FF label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Calendar size={12} /> Distribution date</span>}>
@@ -1169,6 +1220,7 @@ export default function FinancePage() {
         onAfterAgentAction={loadAll}
       />
     </div>
+    </FinanceMoneyFormatProvider>
   );
 }
 

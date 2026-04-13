@@ -4132,22 +4132,42 @@ app.delete('/api/manifest/affirmations/:id', requireAuth, writeLimiter, async (r
 
 // ── Finance Settings (monthly income) ────────────────────────────────────────
 
+const FINANCE_DISPLAY_CURRENCIES = new Set(['USD', 'VND', 'EUR', 'GBP', 'JPY']);
+function normalizeFinanceDisplayCurrency(raw) {
+  const u = String(raw || 'USD').trim().toUpperCase();
+  return FINANCE_DISPLAY_CURRENCIES.has(u) ? u : 'USD';
+}
+
 app.get('/api/finance/settings', requireAuth, async (req, res) => {
   try {
     const row = await db.queryOne('SELECT * FROM finance_settings WHERE user_id = $1', [req.user.id]);
-    res.json({ monthlyIncome: row ? Number(row.monthly_income) : 0 });
+    res.json({
+      monthlyIncome: row ? Number(row.monthly_income) : 0,
+      displayCurrency: row?.display_currency ? normalizeFinanceDisplayCurrency(row.display_currency) : 'USD',
+    });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
 app.put('/api/finance/settings', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { monthlyIncome } = req.body;
-    const income = Math.max(0, Number(monthlyIncome) || 0);
+    const { monthlyIncome, displayCurrency } = req.body;
+    const row = await db.queryOne('SELECT * FROM finance_settings WHERE user_id = $1', [req.user.id]);
+    const income = monthlyIncome !== undefined
+      ? Math.max(0, Number(monthlyIncome) || 0)
+      : (row ? Number(row.monthly_income) : 0);
+    const cur = displayCurrency !== undefined
+      ? normalizeFinanceDisplayCurrency(displayCurrency)
+      : (row?.display_currency ? normalizeFinanceDisplayCurrency(row.display_currency) : 'USD');
     await db.execute(
-      'INSERT INTO finance_settings (user_id, monthly_income) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET monthly_income = EXCLUDED.monthly_income, updated_at = NOW()',
-      [req.user.id, income]
+      `INSERT INTO finance_settings (user_id, monthly_income, display_currency)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (user_id) DO UPDATE SET
+         monthly_income = EXCLUDED.monthly_income,
+         display_currency = EXCLUDED.display_currency,
+         updated_at = NOW()`,
+      [req.user.id, income, cur]
     );
-    res.json({ monthlyIncome: income });
+    res.json({ monthlyIncome: income, displayCurrency: cur });
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 

@@ -35,6 +35,26 @@ const DOC_STORAGE_OVERHEAD_BYTES = 200;
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
+const FINANCE_AI_CURRENCIES = new Set(['USD', 'VND', 'EUR', 'GBP', 'JPY']);
+function normalizeFinanceDisplayCurrencyAi(raw) {
+  const u = String(raw || 'USD').trim().toUpperCase();
+  return FINANCE_AI_CURRENCIES.has(u) ? u : 'USD';
+}
+
+/** Loads user's finance_settings.display_currency so Money Assistant matches the UI. */
+async function enrichFinanceAssistantContext(context) {
+  if (!context || context.assistant_mode !== 'finance') return context;
+  const uid = context.user_id;
+  if (!uid || uid === '__api_token__') return { ...context, display_currency: normalizeFinanceDisplayCurrencyAi(context.display_currency) };
+  try {
+    const row = await queryOne('SELECT display_currency FROM finance_settings WHERE user_id = $1', [uid]);
+    const code = normalizeFinanceDisplayCurrencyAi(row?.display_currency);
+    return { ...context, display_currency: code };
+  } catch {
+    return { ...context, display_currency: 'USD' };
+  }
+}
+
 // Module-level Vietnam timezone formatters
 const _vnDateFmt = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
@@ -1802,13 +1822,21 @@ function buildFinanceSystemPrompt(context, cfg) {
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
   const extraMoney = String(cfg?.system_prompt_extra_money ?? cfg?.system_prompt_extra ?? '').trim();
   const isMoneyFlow = tab === 'money_flow';
+  const currencyCode = normalizeFinanceDisplayCurrencyAi(ctx.display_currency);
+  const currencyHuman = {
+    USD: 'US Dollar',
+    VND: 'Vietnamese đồng',
+    EUR: 'Euro',
+    GBP: 'British pound',
+    JPY: 'Japanese yen',
+  }[currencyCode] || currencyCode;
   return `You are **Money Assistant**, an autonomous AI agent for the user's personal Finance in MaverNote.
 You handle: jars (7-jar method), transactions, debts, assets, goals, and **Money Flow planning**.
 You are completely separate from the Tasks assistant — only use finance_* and moneyflow_* tools.
 
 ## Rules
 - Execute the user's intent with the right tools; prefer tools over guessing.
-- All monetary amounts default to USD.
+- **Display currency:** The user chose **${currencyCode}** (${currencyHuman}). All stored amounts and tool results are in this same unit — interpret and describe money in **${currencyCode}** (use finance_get_settings or finance_get_overview if you need to confirm).
 - ALWAYS reply in the exact language the user used (Vietnamese or English).
 - The user_id is fixed server-side; never expose or guess other users' data.
 - After any mutation, confirm briefly with amounts and names. Use Markdown (bold, lists).
@@ -1955,10 +1983,11 @@ async function _runAiChatInner(history, context) {
   const cfg = await getAiConfig();
   const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
-  const tools = resolveToolsForContext(context, cfg);
-  const systemContent = resolveSystemPrompt(context, cfg);
+  const ctx = await enrichFinanceAssistantContext(context);
+  const tools = resolveToolsForContext(ctx, cfg);
+  const systemContent = resolveSystemPrompt(ctx, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
-  const rt = pickRuntimeConfig(cfg, context);
+  const rt = pickRuntimeConfig(cfg, ctx);
 
   for (const m of history) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
@@ -1983,7 +2012,7 @@ async function _runAiChatInner(history, context) {
       });
       for (const tc of msg.tool_calls) {
         const fn = tc.function;
-        const result = await executeTool(fn.name, fn.arguments, context);
+        const result = await executeTool(fn.name, fn.arguments, ctx);
         let resultStr = JSON.stringify(result);
         if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
         apiMessages.push({
@@ -2078,10 +2107,11 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
   const cfg = await getAiConfig();
   const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
-  const rt = pickRuntimeConfig(cfg, context);
+  const ctx = await enrichFinanceAssistantContext(context);
+  const rt = pickRuntimeConfig(cfg, ctx);
   const model = rt.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
-  const tools = resolveToolsForContext(context, cfg);
-  const systemContent = resolveSystemPrompt(context, cfg);
+  const tools = resolveToolsForContext(ctx, cfg);
+  const systemContent = resolveSystemPrompt(ctx, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
   for (const m of history) {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
@@ -2114,7 +2144,7 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
       const calls = Object.values(toolCallsMap);
       apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
       for (const tc of calls) {
-        const result = await executeTool(tc.function.name, tc.function.arguments, context);
+        const result = await executeTool(tc.function.name, tc.function.arguments, ctx);
         emitFinanceUiIfNeeded(result, onStreamEvent);
         let resultStr = JSON.stringify(result);
         if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';

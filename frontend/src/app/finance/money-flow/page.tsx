@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
@@ -9,9 +9,16 @@ import {
   TrendingUp, TrendingDown, AlertTriangle, CheckCircle2, Clock,
   Wallet, Zap, ArrowUpRight, ArrowDownLeft,
   DollarSign, CreditCard, Repeat,
-  BarChart3, PiggyBank, Flame, Info,
+  BarChart3, PiggyBank, Flame, Info, Coins,
 } from 'lucide-react';
 import MoneyAssistantChat from '@/components/MoneyAssistantChat';
+import {
+  FinanceMoneyFormatProvider,
+  useFinanceMoneyFormat,
+  formatFinanceMoney,
+  FINANCE_DISPLAY_CURRENCIES,
+  normalizeFinanceCurrencyCode,
+} from '@/lib/finance-money-format';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -81,10 +88,6 @@ async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
 }
 
 // ── Formatting ────────────────────────────────────────────────────────────────
-
-function fmt(n: number) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n);
-}
 
 function fmtDate(s: string) {
   return new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -167,6 +170,7 @@ function FlowCard({ ev, jars, onEdit, onDelete, onToggleComplete }: {
   ev: MoneyFlowEvent & { isVirtual?: boolean }; jars: Jar[];
   onEdit: () => void; onDelete: () => void; onToggleComplete: () => void;
 }) {
+  const fmt = useFinanceMoneyFormat();
   const jar = jars.find(j => j.id === ev.jarId);
   const days = daysUntil(ev.expectedDate);
   const overdue = isOverdue(ev.expectedDate);
@@ -360,6 +364,7 @@ function RunningBalanceChart({ events, jarBalance }: { events: MoneyFlowEvent[];
 // ── Cash Flow Projection Card ─────────────────────────────────────────────────
 
 function CashFlowBar({ events, jarBalance }: { events: MoneyFlowEvent[]; jarBalance: number }) {
+  const fmt = useFinanceMoneyFormat();
   const pending = events.filter(e => !e.isCompleted);
   const totalIn = pending.filter(e => e.type === 'income').reduce((s, e) => s + e.amount, 0);
   const totalOut = pending.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
@@ -428,6 +433,7 @@ function MonthCalendar({ events, onDayClick }: {
   events: MoneyFlowEvent[];
   onDayClick: (date: string) => void;
 }) {
+  const fmt = useFinanceMoneyFormat();
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -617,6 +623,7 @@ function HealthScore({ events, summary, jars, debts }: {
 // ── Jar Health Panel ──────────────────────────────────────────────────────────
 
 function JarHealthPanel({ jars, monthlyIncome }: { jars: Jar[]; monthlyIncome: number }) {
+  const fmt = useFinanceMoneyFormat();
   return (
     <div style={card}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
@@ -665,6 +672,7 @@ function EventForm({ init, jars, onSave, onClose, saving }: {
   init: typeof EMPTY_FORM; jars: Jar[];
   onSave: (data: typeof EMPTY_FORM) => void; onClose: () => void; saving: boolean;
 }) {
+  const fmt = useFinanceMoneyFormat();
   const [form, setForm] = useState(init);
   const set = (k: keyof typeof EMPTY_FORM, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
@@ -688,7 +696,7 @@ function EventForm({ init, jars, onSave, onClose, saving }: {
         <input style={inputStyle} value={form.name} onChange={e => set('name', e.target.value)} placeholder={form.type === 'income' ? 'e.g. Monthly Salary' : 'e.g. Rent Payment'} />
       </FF>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <FF label="Amount ($)">
+        <FF label="Amount">
           <input style={inputStyle} type="number" min="0" value={form.amount} onChange={e => set('amount', e.target.value)} placeholder="0" />
         </FF>
         <FF label="Expected Date">
@@ -753,6 +761,7 @@ export default function MoneyFlowPage() {
   const [jars, setJars] = useState<Jar[]>([]);
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
   const [debts, setDebts] = useState<Debt[]>([]);
+  const [displayCurrency, setDisplayCurrency] = useState('USD');
   const [loading, setLoading] = useState(true);
 
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -769,16 +778,18 @@ export default function MoneyFlowPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [ev, j, s, d] = await Promise.all([
+      const [ev, j, s, d, settings] = await Promise.all([
         apiFetch<MoneyFlowEvent[]>('/finance/money-flow'),
         apiFetch<Jar[]>('/finance/jars'),
         apiFetch<FinanceSummary>('/finance/overview'),
         apiFetch<Debt[]>('/finance/debts'),
+        apiFetch<{ monthlyIncome: number; displayCurrency?: string }>('/finance/settings'),
       ]);
       setEvents(ev);
       setJars(j);
       setSummary(s);
       setDebts(d);
+      setDisplayCurrency(normalizeFinanceCurrencyCode(settings.displayCurrency));
     } catch { /* ignore */ }
     finally { setLoading(false); }
   };
@@ -788,6 +799,8 @@ export default function MoneyFlowPage() {
   useEffect(() => {
     if (!authLoading && !user) router.push('/login');
   }, [authLoading, user, router]);
+
+  const formatMoney = useCallback((n: number) => formatFinanceMoney(n, displayCurrency), [displayCurrency]);
 
   // ── Virtual recurring expansion (next 12 months) ─────────────────────────────
   // Generates virtual "ghost" instances of recurring events so the calendar
@@ -873,6 +886,7 @@ export default function MoneyFlowPage() {
   // ── Alerts ───────────────────────────────────────────────────────────────────
 
   const alerts = useMemo(() => {
+    const fm = (n: number) => formatFinanceMoney(n, displayCurrency);
     const list: { level: 'critical' | 'warning' | 'info'; icon: React.ReactNode; title: string; body: string }[] = [];
     const jarBalance = summary?.jarBalance ?? 0;
     const monthlyIncome = summary?.monthlyIncome ?? 0;
@@ -881,7 +895,7 @@ export default function MoneyFlowPage() {
     const overdueExpenses = events.filter(e => e.type === 'expense' && !e.isCompleted && isOverdue(e.expectedDate));
     if (overdueExpenses.length > 0) {
       const total = overdueExpenses.reduce((s, e) => s + e.amount, 0);
-      list.push({ level: 'critical', icon: <Flame size={16} />, title: `${overdueExpenses.length} Overdue Payment${overdueExpenses.length > 1 ? 's' : ''}!`, body: `You have ${fmt(total)} in overdue payments. Act now to avoid penalties and credit damage.` });
+      list.push({ level: 'critical', icon: <Flame size={16} />, title: `${overdueExpenses.length} Overdue Payment${overdueExpenses.length > 1 ? 's' : ''}!`, body: `You have ${fm(total)} in overdue payments. Act now to avoid penalties and credit damage.` });
     }
 
     // Upcoming expenses exceed balance
@@ -890,25 +904,25 @@ export default function MoneyFlowPage() {
     const incomeNext30 = events.filter(e => e.type === 'income' && !e.isCompleted && daysUntil(e.expectedDate) >= 0 && daysUntil(e.expectedDate) <= 30).reduce((s, e) => s + e.amount, 0);
     const projectedBalance = jarBalance + incomeNext30 - total30;
     if (projectedBalance < 0) {
-      list.push({ level: 'critical', icon: <AlertTriangle size={16} />, title: 'Bankruptcy Risk in 30 Days!', body: `After all planned expenses and income, your balance will be ${fmt(projectedBalance)}. You need ${fmt(Math.abs(projectedBalance))} more to cover upcoming payments.` });
+      list.push({ level: 'critical', icon: <AlertTriangle size={16} />, title: 'Bankruptcy Risk in 30 Days!', body: `After all planned expenses and income, your balance will be ${fm(projectedBalance)}. You need ${fm(Math.abs(projectedBalance))} more to cover upcoming payments.` });
     } else if (projectedBalance < monthlyIncome * 0.1) {
-      list.push({ level: 'warning', icon: <AlertTriangle size={16} />, title: 'Low Balance Warning', body: `Projected balance in 30 days is only ${fmt(projectedBalance)}. Consider reducing expenses or boosting income.` });
+      list.push({ level: 'warning', icon: <AlertTriangle size={16} />, title: 'Low Balance Warning', body: `Projected balance in 30 days is only ${fm(projectedBalance)}. Consider reducing expenses or boosting income.` });
     }
 
     // Jars almost empty
     jars.forEach(j => {
       const expected = monthlyIncome * j.percentage / 100;
       if (j.balance <= 0 && expected > 0) {
-        list.push({ level: 'critical', icon: <PiggyBank size={16} />, title: `${j.name} Jar is Empty!`, body: `This jar has $0 balance but you have expenses that may come from it. Top it up now.` });
+        list.push({ level: 'critical', icon: <PiggyBank size={16} />, title: `${j.name} Jar is Empty!`, body: `This jar has ${fm(0)} balance but you may have expenses linked to it. Top it up now.` });
       } else if (j.balance < expected * 0.2 && expected > 0) {
-        list.push({ level: 'warning', icon: <PiggyBank size={16} />, title: `${j.name} Jar Running Low`, body: `Only ${fmt(j.balance)} left (expected ${fmt(expected)} this month). Consider distributing income soon.` });
+        list.push({ level: 'warning', icon: <PiggyBank size={16} />, title: `${j.name} Jar Running Low`, body: `Only ${fm(j.balance)} left (expected ${fm(expected)} this month). Consider distributing income soon.` });
       }
     });
 
     // High debt-to-income
     const totalDebt = summary?.totalDebt ?? 0;
     if (monthlyIncome > 0 && totalDebt > monthlyIncome * 12) {
-      list.push({ level: 'warning', icon: <CreditCard size={16} />, title: 'High Debt-to-Income Ratio', body: `Your debt of ${fmt(totalDebt)} exceeds your annual income. Focus on debt repayment to improve financial health.` });
+      list.push({ level: 'warning', icon: <CreditCard size={16} />, title: 'High Debt-to-Income Ratio', body: `Your debt of ${fm(totalDebt)} exceeds your annual income. Focus on debt repayment to improve financial health.` });
     }
 
     // Upcoming debt payments
@@ -921,11 +935,11 @@ export default function MoneyFlowPage() {
     const incomeEvents = events.filter(e => e.type === 'income' && !e.isCompleted && daysUntil(e.expectedDate) >= 0 && daysUntil(e.expectedDate) <= 7);
     if (incomeEvents.length > 0) {
       const total = incomeEvents.reduce((s, e) => s + e.amount, 0);
-      list.push({ level: 'info', icon: <TrendingUp size={16} />, title: 'Money Coming In This Week', body: `${fmt(total)} expected from ${incomeEvents.map(e => e.name).join(', ')}.` });
+      list.push({ level: 'info', icon: <TrendingUp size={16} />, title: 'Money Coming In This Week', body: `${fm(total)} expected from ${incomeEvents.map(e => e.name).join(', ')}.` });
     }
 
     return list;
-  }, [events, jars, summary, debts]);
+  }, [events, jars, summary, debts, displayCurrency]);
 
   // ── Group by date ────────────────────────────────────────────────────────────
 
@@ -1005,10 +1019,22 @@ export default function MoneyFlowPage() {
   if (authLoading) return null;
   if (!user) return null;
 
-  if (authLoading) return null;
-  if (!user) return null;
+  const saveDisplayCurrency = async (code: string) => {
+    const next = normalizeFinanceCurrencyCode(code);
+    setDisplayCurrency(next);
+    try {
+      const s = await apiFetch<{ monthlyIncome: number; displayCurrency: string }>('/finance/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ displayCurrency: next }),
+      });
+      setDisplayCurrency(normalizeFinanceCurrencyCode(s.displayCurrency));
+    } catch {
+      loadAll();
+    }
+  };
 
   return (
+    <FinanceMoneyFormatProvider currencyCode={displayCurrency}>
     <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
       {/* Header */}
       <div className="sticky top-0 z-50 border-b border-[var(--border-color)] px-6" style={{ background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}>
@@ -1038,7 +1064,21 @@ export default function MoneyFlowPage() {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap justify-end">
+            <label className="flex items-center gap-2 text-[12px] font-bold text-[var(--text-secondary)]">
+              <Coins size={14} aria-hidden />
+              <span className="hidden sm:inline">Currency</span>
+              <select
+                value={displayCurrency}
+                onChange={e => { void saveDisplayCurrency(e.target.value); }}
+                className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-primary)] text-[12px] font-bold px-3 py-2 cursor-pointer max-w-[120px]"
+                title="Display currency (saved per account)"
+              >
+                {FINANCE_DISPLAY_CURRENCIES.map(c => (
+                  <option key={c.code} value={c.code}>{c.short}</option>
+                ))}
+              </select>
+            </label>
             <button onClick={exportCSV} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--sidebar-hover)] text-[12px] font-bold text-[var(--text-secondary)] transition-all">
               <TrendingDown size={14} /> Export CSV
             </button>
@@ -1071,12 +1111,12 @@ export default function MoneyFlowPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow">
                 <div className="text-[var(--text-tertiary)] mb-2"><DollarSign size={16} color="var(--text-secondary)" /></div>
-                <div className={`text-[18px] font-bold tracking-tight ${(summary?.netWorth ?? 0) >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{fmt(summary?.netWorth ?? 0)}</div>
+                <div className={`text-[18px] font-bold tracking-tight ${(summary?.netWorth ?? 0) >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{formatMoney(summary?.netWorth ?? 0)}</div>
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-1 tracking-wide uppercase">Net Worth</div>
               </div>
               <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow">
                 <div className="text-[#007aff] mb-2"><PiggyBank size={16} /></div>
-                <div className="text-[18px] font-bold tracking-tight text-[#007aff]">{fmt(summary?.jarBalance ?? 0)}</div>
+                <div className="text-[18px] font-bold tracking-tight text-[#007aff]">{formatMoney(summary?.jarBalance ?? 0)}</div>
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-1 tracking-wide uppercase">Jar Balance</div>
               </div>
             </div>
@@ -1124,14 +1164,14 @@ export default function MoneyFlowPage() {
                 <div className="w-8 h-8 rounded-full bg-green-500/20 text-[#34c759] flex items-center justify-center"><ArrowUpRight size={18} /></div>
                 <div>
                   <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Inflows</div>
-                  <div className="text-[18px] font-bold text-[#34c759]">+{fmt(totalIn)}</div>
+                  <div className="text-[18px] font-bold text-[#34c759]">+{formatMoney(totalIn)}</div>
                 </div>
               </div>
               <div className="flex items-center gap-3 flex-1 bg-red-500/10 rounded-2xl px-4 py-3">
                 <div className="w-8 h-8 rounded-full bg-red-500/20 text-[#ff3b30] flex items-center justify-center"><ArrowDownLeft size={18} /></div>
                 <div>
                   <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Outflows</div>
-                  <div className="text-[18px] font-bold text-[#ff3b30]">{fmt(totalOut)}</div>
+                  <div className="text-[18px] font-bold text-[#ff3b30]">{formatMoney(totalOut)}</div>
                 </div>
               </div>
               <div className="flex items-center gap-3 flex-1 bg-[var(--sidebar-hover)] rounded-2xl px-4 py-3">
@@ -1140,7 +1180,7 @@ export default function MoneyFlowPage() {
                 </div>
                 <div>
                   <div className="text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Net Flow</div>
-                  <div className={`text-[18px] font-bold ${net >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{net >= 0 ? '+' : ''}{fmt(net)}</div>
+                  <div className={`text-[18px] font-bold ${net >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}`}>{net >= 0 ? '+' : ''}{formatMoney(net)}</div>
                 </div>
               </div>
             </div>
@@ -1224,10 +1264,10 @@ export default function MoneyFlowPage() {
                           {urgent && !overdue && <span className="text-[10px] font-bold text-[#ff9500] bg-orange-500/10 px-2.5 py-0.5 rounded-full">URGENT</span>}
                         </div>
                         <div className="flex items-center gap-4 bg-[var(--sidebar-hover)] px-3 py-1.5 rounded-xl text-[12px] shadow-inner font-bold">
-                          {dayIn > 0 && <span className="text-[#34c759]">+{fmt(dayIn)}</span>}
-                          {dayOut > 0 && <span className="text-[#ff3b30]">-{fmt(dayOut)}</span>}
+                          {dayIn > 0 && <span className="text-[#34c759]">+{formatMoney(dayIn)}</span>}
+                          {dayOut > 0 && <span className="text-[#ff3b30]">-{formatMoney(dayOut)}</span>}
                           <span className="text-[var(--text-tertiary)] mx-1">|</span>
-                          <span className={dayNet >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}>{dayNet >= 0 ? '+' : ''}{fmt(dayNet)}</span>
+                          <span className={dayNet >= 0 ? 'text-[#34c759]' : 'text-[#ff3b30]'}>{dayNet >= 0 ? '+' : ''}{formatMoney(dayNet)}</span>
                         </div>
                       </div>
                       <div className="flex flex-col gap-3">
@@ -1315,5 +1355,6 @@ export default function MoneyFlowPage() {
         onAfterAgentAction={loadAll}
       />
     </div>
+    </FinanceMoneyFormatProvider>
   );
 }

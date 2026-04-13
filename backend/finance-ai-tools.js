@@ -5,6 +5,12 @@
 const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
 
+const FINANCE_DISPLAY_CURRENCIES = new Set(['USD', 'VND', 'EUR', 'GBP', 'JPY']);
+function normalizeFinanceDisplayCurrency(raw) {
+  const u = String(raw || 'USD').trim().toUpperCase();
+  return FINANCE_DISPLAY_CURRENCIES.has(u) ? u : 'USD';
+}
+
 const DEFAULT_JARS_DATA = [
   { name: 'Necessities', emoji: 'icon:Home', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', isDefault: true, sortOrder: 0 },
   { name: 'Long-term Savings', emoji: 'icon:PiggyBank', percentage: 10, color: '#34c759', description: 'Savings for future financial freedom & big purchases', isDefault: true, sortOrder: 1 },
@@ -66,7 +72,7 @@ function getFinanceTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'finance_get_overview',
-        description: 'Get net worth, total assets, total debt, monthly income setting, and sum of jar balances.',
+        description: 'Get net worth, total assets, total debt, monthly income setting, sum of jar balances, and displayCurrency (user\'s chosen ISO 4217 unit).',
         parameters: { type: 'object', properties: {} },
       },
     },
@@ -74,7 +80,7 @@ function getFinanceTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'finance_get_settings',
-        description: 'Get monthly income setting.',
+        description: 'Get monthly income and displayCurrency (USD, VND, EUR, GBP, JPY — same as Finance page header).',
         parameters: { type: 'object', properties: {} },
       },
     },
@@ -529,17 +535,20 @@ async function executeFinanceTool(name, args, userId) {
         ]);
         const totalDebt = debts.filter((d) => d.status === 'active').reduce((s, d) => s + Number(d.remaining_amount), 0);
         const totalAssets = assets.reduce((s, x) => s + Number(x.current_value), 0);
+        const displayCurrency = normalizeFinanceDisplayCurrency(settings?.display_currency);
         return {
           netWorth: totalAssets - totalDebt,
           totalAssets,
           totalDebt,
           monthlyIncome: settings ? Number(settings.monthly_income) : 0,
           jarBalance: jars.reduce((s, j) => s + Number(j.balance), 0),
+          displayCurrency,
         };
       }
       case 'finance_get_settings': {
         const row = await queryOne('SELECT * FROM finance_settings WHERE user_id = $1', [userId]);
-        return { monthlyIncome: row ? Number(row.monthly_income) : 0 };
+        const cur = normalizeFinanceDisplayCurrency(row?.display_currency);
+        return { monthlyIncome: row ? Number(row.monthly_income) : 0, displayCurrency: cur };
       }
       case 'finance_set_monthly_income': {
         const income = Math.max(0, Number(a.monthly_income) || 0);
