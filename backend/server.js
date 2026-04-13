@@ -1335,9 +1335,13 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
           if (!quota.allowed) {
             throw Object.assign(new Error('Storage quota exceeded'), { httpStatus: 413, quota });
           }
-          // Use SELECT FOR UPDATE to lock the max row and prevent concurrent reads
+          // Lock workspace row to serialize task_number assignment across concurrent inserts
+          await client.execute(
+            'SELECT id FROM workspaces WHERE id = $1 FOR UPDATE',
+            [workspace_id || '']
+          );
           const maxNum = await client.queryOne(
-            'SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1 FOR UPDATE',
+            'SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1',
             [workspace_id || '']
           );
           const maxOrder = await client.queryOne(
@@ -1380,8 +1384,8 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
       });
     }
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
-    console.error('POST /api/tasks error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('POST /api/tasks error:', err.message, err.code, err.detail, err.constraint, err.stack);
+    res.status(500).json({ error: 'Internal server error', detail: process.env.NODE_ENV !== 'production' ? err.message : undefined });
   }
 });
 
