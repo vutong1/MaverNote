@@ -113,6 +113,8 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
 
   const [description, setDescription] = useState(task.description || '');
   const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(task.title === 'Draft Subtask' || task.title === 'Draft Action Item');
+  const [titleDraft, setTitleDraft] = useState(task.title);
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string; dotColor: string }[]>([]);
   const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks' | 'dependencies'>('details');
 
@@ -187,7 +189,11 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     setDepSearch('');
     setDepType('blocks');
     setDepAdding(false);
-  }, [task.id, task.description, task.tags]);
+    
+    // Title editing sync
+    setTitleDraft(task.title);
+    setIsEditingTitle(task.title === 'Draft Subtask' || task.title === 'Draft Action Item');
+  }, [task.id, task.description, task.tags, task.title]);
 
   // Assignee picker state
   const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
@@ -308,6 +314,16 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     setCommentSending(false);
   }, [commentDraft, task.id]);
 
+  const handleSaveTitle = useCallback(() => {
+    setIsEditingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (trimmed && trimmed !== task.title) {
+      onUpdateTask(task.id, { title: trimmed });
+    } else {
+      setTitleDraft(task.title);
+    }
+  }, [titleDraft, task.id, task.title, onUpdateTask]);
+
   const handleDeleteComment = useCallback(async (id: string) => {
     await api.comments.delete(id).catch(() => {});
     setComments(prev => prev.filter(c => c.id !== id));
@@ -422,12 +438,39 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                 {task.priority}
               </span>
             </div>
-            <h2
-              className="text-[17px] sm:text-[19px] font-bold mt-2 leading-tight"
-              style={{ color: 'var(--text-primary)', letterSpacing: '-0.025em' }}
-            >
-              {task.title}
-            </h2>
+            {isEditingTitle ? (
+              <textarea
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => {
+                  setTitleDraft(e.target.value);
+                  e.target.style.height = 'auto';
+                  e.target.style.height = e.target.scrollHeight + 'px';
+                }}
+                onBlur={handleSaveTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSaveTitle(); }
+                  if (e.key === 'Escape') { setIsEditingTitle(false); setTitleDraft(task.title); }
+                }}
+                className="w-full text-[17px] sm:text-[19px] font-bold mt-2 leading-tight bg-transparent outline-none border-none p-0 resize-none overflow-hidden"
+                style={{ color: 'var(--text-primary)', letterSpacing: '-0.025em', minHeight: '1.5em' }}
+                ref={(el) => {
+                  if (el) {
+                    el.style.height = 'auto';
+                    el.style.height = el.scrollHeight + 'px';
+                  }
+                }}
+              />
+            ) : (
+              <h2
+                className="text-[17px] sm:text-[19px] font-bold mt-2 leading-tight cursor-text hover:bg-[var(--sidebar-hover)] rounded -mx-1 px-1 transition-colors"
+                style={{ color: 'var(--text-primary)', letterSpacing: '-0.025em' }}
+                onClick={() => setIsEditingTitle(true)}
+                title="Click to edit title"
+              >
+                {task.title}
+              </h2>
+            )}
           </div>
           <button
             type="button"
