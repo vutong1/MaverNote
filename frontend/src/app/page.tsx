@@ -5,7 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban } from 'lucide-react';
+import { 
+  CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
+  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link, Repeat, 
+  Layers, Globe, Share2, Database, Move, Info
+} from 'lucide-react';
+
 
 export default function LandingPage() {
   const { user, loading: authLoading } = useAuth();
@@ -175,58 +180,162 @@ export default function LandingPage() {
 
       {/* Features */}
       <section className="max-w-6xl mx-auto px-6 pb-24">
-        <h2 className="text-[30px] font-bold tracking-tight text-center mb-3">Everything you need, nothing you don&apos;t</h2>
-        <p className="text-center mb-12" style={{ color: 'var(--text-secondary)' }}>Built for clarity. Designed to get out of your way.</p>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="text-center mb-16">
+          <h2 className="text-[36px] font-bold tracking-tight mb-4">Everything you need to ship faster</h2>
+          <p className="text-[17px] max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
+            MaverNote combines AI intelligence with industrial-grade productivity tools to help you stay organized across work and life.
+          </p>
+        </div>
+
+        <div className="space-y-20">
           {[
             {
-              icon: <Brain className="w-5 h-5" />,
-              title: 'AI Quick Capture',
-              desc: 'Describe a task in plain language and let AI parse, assign, and schedule it for you.',
+              pillar: 'AI Intelligence',
+              features: [
+                {
+                  icon: <Brain className="w-5 h-5" />,
+                  title: 'AI Quick Capture',
+                  desc: 'Natural language task entry. AI parses and schedules for you.',
+                },
+                {
+                  icon: <Bot className="w-5 h-5" />,
+                  title: 'AI Agents',
+                  desc: 'Custom AI assistants for specialized workflows and intelligence.',
+                },
+                {
+                  icon: <Zap className="w-5 h-5" />,
+                  title: 'Personal Insights',
+                  desc: 'AI-driven analysis of your habits, productivity, and connections.',
+                },
+              ]
             },
             {
-              icon: <LayoutDashboard className="w-5 h-5" />,
-              title: 'Flexible Views',
-              desc: 'Switch between Table, Kanban, Calendar, Gantt, and Eisenhower Matrix with one click.',
+              pillar: 'Productivity Core',
+              features: [
+                {
+                  icon: <LayoutDashboard className="w-5 h-5" />,
+                  title: 'Eisenhower Matrix',
+                  desc: 'Prioritize what matters with the 2x2 importance engine.',
+                },
+                {
+                  icon: <Layers className="w-5 h-5" />,
+                  title: 'Agile Sprints',
+                  desc: 'Focused planning cycles for high-velocity teams and individuals.',
+                },
+                {
+                  icon: <Link className="w-5 h-5" />,
+                  title: 'Task Dependencies',
+                  desc: 'Map complex project logic with "blocks" and "relates to" connections.',
+                },
+                {
+                  icon: <Kanban className="w-5 h-5" />,
+                  title: 'Flexible Views',
+                  desc: 'Kanban, Tables, Gantt, and Calendars all in one place.',
+                },
+                {
+                  icon: <Repeat className="w-5 h-5" />,
+                  title: 'Recurring Engine',
+                  desc: 'Automate boring tasks with powerful daily and weekly rules.',
+                },
+              ]
             },
             {
-              icon: <Users className="w-5 h-5" />,
-              title: 'Workspaces & Teams',
-              desc: 'Collaborate with teammates in shared workspaces with role-based access control.',
+              pillar: 'Life & Assets',
+              features: [
+                {
+                  icon: <DollarSign className="w-5 h-5" />,
+                  title: 'Finance Flow',
+                  desc: 'Effortless tracking of expenses, budgets, and cash flow.',
+                },
+                {
+                  icon: <Calendar className="w-5 h-5" />,
+                  title: 'Life Calendar',
+                  desc: 'Visualize your life in weeks to maintain focus on the big picture.',
+                },
+                {
+                  icon: <Clock className="w-5 h-5" />,
+                  title: 'Time Visualization',
+                  desc: 'Beautiful dashboards that show exactly where your time goes.',
+                },
+              ]
             },
             {
-              icon: <Calendar className="w-5 h-5" />,
-              title: 'Today Focus',
-              desc: 'A distraction-free daily view that surfaces only what matters right now.',
+              pillar: 'Collaboration',
+              features: [
+                {
+                  icon: <Globe className="w-5 h-5" />,
+                  title: 'Real-time Doc Sync',
+                  desc: 'Google Docs-style live editing with presence and real-time cursors.',
+                },
+                {
+                  icon: <Share2 className="w-5 h-5" />,
+                  title: 'Granular Sharing',
+                  desc: 'Secure public or private links for documents and folders.',
+                },
+                {
+                  icon: <History className="w-5 h-5" />,
+                  title: 'Activity Stream',
+                  desc: 'A complete audit trail of every change in your workspace.',
+                },
+                {
+                  icon: <Users className="w-5 h-5" />,
+                  title: 'Workspaces & Teams',
+                  desc: 'Powerful multi-tenant organization with role-based access.',
+                },
+              ]
             },
             {
-              icon: <Kanban className="w-5 h-5" />,
-              title: 'Smart Reminders',
-              desc: 'Deadline-aware notifications that nudge you before things slip through the cracks.',
-            },
-            {
-              icon: <Zap className="w-5 h-5" />,
-              title: 'Keyboard First',
-              desc: 'Full keyboard navigation, quick-add shortcuts, and undo/redo everywhere.',
-            },
-          ].map((f) => (
-            <div
-              key={f.title}
-              className="p-5 rounded-xl border transition-colors hover:border-[var(--primary)]"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-            >
-              <div
-                className="w-9 h-9 rounded-lg flex items-center justify-center mb-3"
-                style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}
-              >
-                {f.icon}
+              pillar: 'Security & Stability',
+              features: [
+                {
+                  icon: <ShieldCheck className="w-5 h-5" />,
+                  title: 'TOTP 2FA',
+                  desc: 'Industrial-grade security with 2-factor authentication.',
+                },
+                {
+                  icon: <Database className="w-5 h-5" />,
+                  title: 'Automated Backups',
+                  desc: 'Daily system-wide backups to ensure your data stays safe.',
+                },
+                {
+                  icon: <Move className="w-5 h-5" />,
+                  title: 'Keyboard First',
+                  desc: 'Full shortcut support designed for power users and speed.',
+                },
+              ]
+            }
+          ].map((cat) => (
+            <div key={cat.pillar}>
+              <div className="flex items-center gap-3 mb-8">
+                <div className="h-px bg-[var(--border-color)] flex-1" />
+                <h3 className="text-[12px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-tertiary)' }}>
+                  {cat.pillar}
+                </h3>
+                <div className="h-px bg-[var(--border-color)] flex-1" />
               </div>
-              <h3 className="text-[14px] font-semibold mb-1">{f.title}</h3>
-              <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{f.desc}</p>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {cat.features.map((f) => (
+                  <div
+                    key={f.title}
+                    className="p-5 rounded-xl border transition-all hover:border-[var(--primary)] hover:shadow-lg group"
+                    style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+                  >
+                    <div
+                      className="w-10 h-10 rounded-lg flex items-center justify-center mb-4 transition-transform group-hover:scale-110"
+                      style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)' }}
+                    >
+                      {f.icon}
+                    </div>
+                    <h4 className="text-[15px] font-semibold mb-1.5">{f.title}</h4>
+                    <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{f.desc}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
         </div>
       </section>
+
 
       {/* CTA */}
       <section className="border-t py-20 text-center" style={{ borderColor: 'var(--border-color)' }}>
