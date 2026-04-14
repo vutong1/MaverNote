@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { 
   CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
-  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link, Repeat, 
+  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat, 
   Layers, Globe, Share2, Database, Move, Info
 } from 'lucide-react';
 
@@ -223,7 +223,7 @@ export default function LandingPage() {
                   desc: 'Focused planning cycles for high-velocity teams and individuals.',
                 },
                 {
-                  icon: <Link className="w-5 h-5" />,
+                  icon: <LinkIcon className="w-5 h-5" />,
                   title: 'Task Dependencies',
                   desc: 'Map complex project logic with "blocks" and "relates to" connections.',
                 },
