@@ -14,9 +14,10 @@ const { Pool, types } = require('pg');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcryptjs');
 
-// Return timestamps as ISO strings instead of Date objects
+// Return timestamps and dates as ISO strings instead of Date objects
 types.setTypeParser(types.builtins.TIMESTAMPTZ, (val) => val);
 types.setTypeParser(types.builtins.TIMESTAMP, (val) => val);
+types.setTypeParser(types.builtins.DATE, (val) => val);
 
 const pool = new Pool({
   connectionString:
