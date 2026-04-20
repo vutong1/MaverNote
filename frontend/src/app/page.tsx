@@ -8,7 +8,8 @@ import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { 
   CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
   Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat, 
-  Layers, Globe, Share2, Database, Move, Info
+  Layers, Globe, Share2, Database, Move, Info, Bell, Target, Star, BarChart2,
+  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint
 } from 'lucide-react';
 
 
@@ -77,13 +78,6 @@ export default function LandingPage() {
 
       {/* Hero */}
       <section className="max-w-6xl mx-auto px-6 pt-24 pb-20 text-center">
-        <div
-          className="inline-flex items-center gap-2 text-[12px] font-medium px-3 py-1 rounded-full mb-6 border"
-          style={{ color: 'var(--primary)', borderColor: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 8%, transparent)' }}
-        >
-          <Zap className="w-3 h-3" />
-          AI-powered productivity
-        </div>
         <h1 className="text-[48px] sm:text-[64px] font-bold tracking-tight leading-[1.1] mb-6">
           Think clearly.
           <br />
@@ -181,9 +175,9 @@ export default function LandingPage() {
       {/* Features */}
       <section className="max-w-6xl mx-auto px-6 pb-24">
         <div className="text-center mb-16">
-          <h2 className="text-[36px] font-bold tracking-tight mb-4">Everything you need to ship faster</h2>
+          <h2 className="text-[36px] font-bold tracking-tight mb-4">Everything you need, all in one place</h2>
           <p className="text-[17px] max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
-            MaverNote combines AI intelligence with industrial-grade productivity tools to help you stay organized across work and life.
+            From AI-powered task management and real-time collaboration to finance tracking, life planning, and relationship insights — MaverNote is your complete productivity system.
           </p>
         </div>
 
@@ -195,112 +189,187 @@ export default function LandingPage() {
                 {
                   icon: <Brain className="w-5 h-5" />,
                   title: 'AI Quick Capture',
-                  desc: 'Natural language task entry. AI parses and schedules for you.',
+                  desc: 'Natural language task entry. AI parses title, priority, deadline, and assignee for you instantly.',
                 },
                 {
                   icon: <Bot className="w-5 h-5" />,
                   title: 'AI Agents',
-                  desc: 'Custom AI assistants for specialized workflows and intelligence.',
+                  desc: 'Custom AI assistants for specialized workflows — ask questions, get summaries, and automate reasoning.',
                 },
                 {
-                  icon: <Zap className="w-5 h-5" />,
-                  title: 'Personal Insights',
-                  desc: 'AI-driven analysis of your habits, productivity, and connections.',
+                  icon: <Bell className="w-5 h-5" />,
+                  title: 'Smart Reminders',
+                  desc: 'AI-powered reminders with flexible scheduling: at time, before deadline, daily, or on a custom cadence.',
+                },
+                {
+                  icon: <Wallet className="w-5 h-5" />,
+                  title: 'Money AI Assistant',
+                  desc: 'Chat with your financial data — ask about spending patterns, budget status, and cash flow insights.',
+                },
+                {
+                  icon: <Heart className="w-5 h-5" />,
+                  title: 'Relationship Insights',
+                  desc: 'An AI companion to help you track interactions, reflect on connections, and grow your relationships.',
                 },
               ]
             },
             {
-              pillar: 'Productivity Core',
+              pillar: 'Task Management',
               features: [
                 {
-                  icon: <LayoutDashboard className="w-5 h-5" />,
-                  title: 'Eisenhower Matrix',
-                  desc: 'Prioritize what matters with the 2x2 importance engine.',
+                  icon: <Kanban className="w-5 h-5" />,
+                  title: '6 Flexible Views',
+                  desc: 'Switch between Kanban, Table, Gantt, Calendar, Deadline, and Eisenhower Matrix — all in one place.',
+                },
+                {
+                  icon: <Focus className="w-5 h-5" />,
+                  title: 'Today Focus',
+                  desc: 'A distraction-free view that surfaces only what matters today, helping you stay on track.',
                 },
                 {
                   icon: <Layers className="w-5 h-5" />,
                   title: 'Agile Sprints',
-                  desc: 'Focused planning cycles for high-velocity teams and individuals.',
+                  desc: 'Plan focused work cycles with sprint capacity, progress tracking, and velocity charts.',
                 },
                 {
                   icon: <LinkIcon className="w-5 h-5" />,
                   title: 'Task Dependencies',
-                  desc: 'Map complex project logic with "blocks" and "relates to" connections.',
-                },
-                {
-                  icon: <Kanban className="w-5 h-5" />,
-                  title: 'Flexible Views',
-                  desc: 'Kanban, Tables, Gantt, and Calendars all in one place.',
+                  desc: 'Map complex project logic with "blocks", "blocked by", and "relates to" connections.',
                 },
                 {
                   icon: <Repeat className="w-5 h-5" />,
                   title: 'Recurring Engine',
-                  desc: 'Automate boring tasks with powerful daily and weekly rules.',
+                  desc: 'Automate repeating tasks with powerful daily, weekly, monthly, and custom interval rules.',
+                },
+                {
+                  icon: <ListTodo className="w-5 h-5" />,
+                  title: 'Sub-tasks & Nesting',
+                  desc: 'Break down any task into sub-tasks with full inheritance of workspace and category context.',
                 },
               ]
             },
             {
-              pillar: 'Life & Assets',
-              features: [
-                {
-                  icon: <DollarSign className="w-5 h-5" />,
-                  title: 'Finance Flow',
-                  desc: 'Effortless tracking of expenses, budgets, and cash flow.',
-                },
-                {
-                  icon: <Calendar className="w-5 h-5" />,
-                  title: 'Life Calendar',
-                  desc: 'Visualize your life in weeks to maintain focus on the big picture.',
-                },
-                {
-                  icon: <Clock className="w-5 h-5" />,
-                  title: 'Time Visualization',
-                  desc: 'Beautiful dashboards that show exactly where your time goes.',
-                },
-              ]
-            },
-            {
-              pillar: 'Collaboration',
+              pillar: 'Documents & Knowledge',
               features: [
                 {
                   icon: <Globe className="w-5 h-5" />,
-                  title: 'Real-time Doc Sync',
-                  desc: 'Google Docs-style live editing with presence and real-time cursors.',
+                  title: 'Real-time Collaborative Docs',
+                  desc: 'Google Docs-style live editing powered by Yjs — with presence indicators and instant sync.',
+                },
+                {
+                  icon: <FileText className="w-5 h-5" />,
+                  title: 'Rich Text Editor',
+                  desc: 'Full-featured editor with headings, lists, code blocks, images, and inline formatting.',
                 },
                 {
                   icon: <Share2 className="w-5 h-5" />,
                   title: 'Granular Sharing',
-                  desc: 'Secure public or private links for documents and folders.',
-                },
-                {
-                  icon: <History className="w-5 h-5" />,
-                  title: 'Activity Stream',
-                  desc: 'A complete audit trail of every change in your workspace.',
-                },
-                {
-                  icon: <Users className="w-5 h-5" />,
-                  title: 'Workspaces & Teams',
-                  desc: 'Powerful multi-tenant organization with role-based access.',
+                  desc: 'Publish documents or folders with secure public or private links and access level controls.',
                 },
               ]
             },
             {
-              pillar: 'Security & Stability',
+              pillar: 'Finance',
               features: [
                 {
-                  icon: <ShieldCheck className="w-5 h-5" />,
+                  icon: <DollarSign className="w-5 h-5" />,
+                  title: 'Transaction Tracking',
+                  desc: 'Log income and expenses with categories, tags, and notes. Filter and search with ease.',
+                },
+                {
+                  icon: <TrendingUp className="w-5 h-5" />,
+                  title: 'Money Flow Analytics',
+                  desc: 'Visual dashboards for spending trends, budget vs. actual, and month-over-month summaries.',
+                },
+                {
+                  icon: <Target className="w-5 h-5" />,
+                  title: 'Financial Goals & Jars',
+                  desc: 'Set savings targets, allocate income to jars, and track assets and debts in one place.',
+                },
+              ]
+            },
+            {
+              pillar: 'Life & Wellbeing',
+              features: [
+                {
+                  icon: <Calendar className="w-5 h-5" />,
+                  title: 'Life Calendar',
+                  desc: 'Visualize your entire life in weeks — a powerful perspective to stay focused on what truly matters.',
+                },
+                {
+                  icon: <Star className="w-5 h-5" />,
+                  title: 'Manifest & Life Goals',
+                  desc: 'Define your life goals, affirmations, and bucket list items in a dedicated personal space.',
+                },
+                {
+                  icon: <Heart className="w-5 h-5" />,
+                  title: 'Relationship Tracker',
+                  desc: 'Track your contacts, log interactions, and nurture the relationships that matter most.',
+                },
+                {
+                  icon: <Clock className="w-5 h-5" />,
+                  title: 'Time Visualization',
+                  desc: 'Schedule and replay your day visually — understand exactly where your time goes.',
+                },
+              ]
+            },
+            {
+              pillar: 'Analytics & Insights',
+              features: [
+                {
+                  icon: <BarChart2 className="w-5 h-5" />,
+                  title: 'Dashboard Metrics',
+                  desc: 'Executive overview with completion rates, overdue counts, velocity trends, and risk alerts.',
+                },
+                {
+                  icon: <LayoutDashboard className="w-5 h-5" />,
+                  title: 'Project Health',
+                  desc: 'Per-project breakdowns with stall rates, burndown charts, and forecasted completion timelines.',
+                },
+                {
+                  icon: <History className="w-5 h-5" />,
+                  title: 'Activity Stream',
+                  desc: 'A complete, searchable audit trail of every change made across your workspace.',
+                },
+              ]
+            },
+            {
+              pillar: 'Team & Collaboration',
+              features: [
+                {
+                  icon: <Users className="w-5 h-5" />,
+                  title: 'Workspaces & Teams',
+                  desc: 'Multi-tenant organization with role-based access: Owner, Admin, Editor, and Viewer.',
+                },
+                {
+                  icon: <Bell className="w-5 h-5" />,
+                  title: 'Real-time Notifications',
+                  desc: 'In-app and browser push notifications for task assignments, mentions, and deadline reminders.',
+                },
+                {
+                  icon: <Zap className="w-5 h-5" />,
+                  title: 'Keyboard First',
+                  desc: 'Comprehensive shortcuts across every view — built for power users who value speed.',
+                },
+              ]
+            },
+            {
+              pillar: 'Security & Reliability',
+              features: [
+                {
+                  icon: <Fingerprint className="w-5 h-5" />,
                   title: 'TOTP 2FA',
-                  desc: 'Industrial-grade security with 2-factor authentication.',
+                  desc: 'Industrial-grade two-factor authentication with authenticator app support.',
                 },
                 {
                   icon: <Database className="w-5 h-5" />,
                   title: 'Automated Backups',
-                  desc: 'Daily system-wide backups to ensure your data stays safe.',
+                  desc: 'Daily system-wide database backups with one-click restore to keep your data safe.',
                 },
                 {
-                  icon: <Move className="w-5 h-5" />,
-                  title: 'Keyboard First',
-                  desc: 'Full shortcut support designed for power users and speed.',
+                  icon: <ShieldCheck className="w-5 h-5" />,
+                  title: 'Rate Limiting & Hardening',
+                  desc: 'Built-in protection against brute force, API abuse, and common OWASP vulnerabilities.',
                 },
               ]
             }
