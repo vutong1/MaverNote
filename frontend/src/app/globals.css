@@ -506,6 +506,42 @@ body {
   100% { background-position: 200% 0; }
 }
 
+.shimmer-text {
+  background: linear-gradient(
+    105deg,
+    #111 0%,
+    #111 30%,
+    #b8a88a 44%,
+    #fffbe6 50%,
+    #b8a88a 56%,
+    #111 70%,
+    #111 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 3.2s linear infinite;
+}
+
+[data-theme="dark"] .shimmer-text {
+  background: linear-gradient(
+    105deg,
+    #eee 0%,
+    #eee 30%,
+    #b8a88a 44%,
+    #fffbe6 50%,
+    #b8a88a 56%,
+    #eee 70%,
+    #eee 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 3.2s linear infinite;
+}
+
 /* ── Responsive sidebar ── */
 .sidebar-responsive {
   display: flex;
