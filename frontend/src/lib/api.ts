@@ -194,12 +194,30 @@ export const api = {
     favorites: (workspaceId: string) =>
       fetchJSON<import('@/types').Note[]>(`/notes/favorites?workspace_id=${encodeURIComponent(workspaceId)}`),
     get: (id: string) => fetchJSON<import('@/types').Note>(`/notes/${id}`),
-    create: (data: { title?: string; content?: string; icon?: string; cover_url?: string; parent_id?: string | null; workspace_id: string; sort_order?: number }) =>
+    create: (data: { title?: string; content?: string; icon?: string; cover_url?: string; parent_id?: string | null; workspace_id: string; sort_order?: number; type?: 'page' | 'section' }) =>
       fetchJSON<import('@/types').Note>('/notes', { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: Partial<Pick<import('@/types').Note, 'title' | 'content' | 'icon' | 'cover_url' | 'parent_id' | 'sort_order' | 'is_favorite' | 'is_archived'>>) =>
+    update: (id: string, data: Partial<Pick<import('@/types').Note, 'title' | 'content' | 'icon' | 'cover_url' | 'parent_id' | 'sort_order' | 'is_favorite' | 'is_archived' | 'type'>>) =>
       fetchJSON<import('@/types').Note>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) =>
       fetchJSON<{ success: boolean }>(`/notes/${id}`, { method: 'DELETE' }),
+    // Comments
+    getComments: (noteId: string, page = 1, limit = 100) =>
+      fetchJSON<{ comments: import('@/types').NoteComment[]; total: number; page: number; limit: number }>(`/notes/${noteId}/comments?page=${page}&limit=${limit}`),
+    addComment: (noteId: string, content: string, parentCommentId?: string) =>
+      fetchJSON<import('@/types').NoteComment>(`/notes/${noteId}/comments`, { method: 'POST', body: JSON.stringify({ content, parent_comment_id: parentCommentId || null }) }),
+    editComment: (commentId: string, content: string) =>
+      fetchJSON<import('@/types').NoteComment>(`/notes/comments/${commentId}`, { method: 'PUT', body: JSON.stringify({ content }) }),
+    deleteComment: (commentId: string) =>
+      fetchJSON<{ success: boolean }>(`/notes/comments/${commentId}`, { method: 'DELETE' }),
+    // Shares
+    getShare: (noteId: string) =>
+      fetchJSON<import('@/types').NoteShare | null>(`/notes/${noteId}/share`),
+    createShare: (noteId: string, opts?: { is_public?: number; can_edit?: number }) =>
+      fetchJSON<import('@/types').NoteShare>(`/notes/${noteId}/share`, { method: 'POST', body: JSON.stringify(opts ?? { is_public: 1, can_edit: 0 }) }),
+    deleteShare: (noteId: string) =>
+      fetchJSON<{ success: boolean }>(`/notes/${noteId}/share`, { method: 'DELETE' }),
+    getPublic: (token: string) =>
+      fetchJSON<{ id: string; title: string; content: string; icon: string; cover_url: string; type: string; can_edit: boolean }>(`/notes/public/${token}`),
   },
 
   shares: {

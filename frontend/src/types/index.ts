@@ -494,6 +494,32 @@ export interface Note {
   sort_order: number;
   is_favorite: number;
   is_archived: number;
+  type: 'page' | 'section';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NoteComment {
+  id: string;
+  note_id: string;
+  parent_comment_id: string | null;
+  workspace_id: string;
+  user_id: string;
+  user_name: string;
+  content: string;
+  is_edited: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NoteShare {
+  id: string;
+  note_id: string;
+  workspace_id: string;
+  token: string;
+  is_public: number;
+  can_edit: number;
+  created_by: string;
   created_at: string;
   updated_at: string;
 }

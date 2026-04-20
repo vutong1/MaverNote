@@ -83,7 +83,7 @@ const ALLOWED_UPDATE_FIELDS = {
   tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
   docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
   sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
-  notes: new Set(['title', 'content', 'icon', 'cover_url', 'parent_id', 'sort_order', 'is_favorite', 'is_archived', 'updated_at']),
+  notes: new Set(['title', 'content', 'icon', 'cover_url', 'parent_id', 'sort_order', 'is_favorite', 'is_archived', 'type', 'updated_at']),
   users: new Set(['timezone', 'email_notify'])
 };
 
@@ -209,6 +209,7 @@ function isPublicPath(path) {
   if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
   if (path === '/health') return true;             // Docker health check (req.path under /api is /health)
   if (path === '/workspaces/invites/preview' || path.startsWith('/workspaces/invites/preview')) return true;
+  if (path.startsWith('/notes/public/')) return true; // public note share links
   return false;
 }
 
@@ -2181,6 +2182,203 @@ app.delete('/api/notes/:id', requireAuth, writeLimiter, async (req, res) => {
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('DELETE /api/notes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Note Comments ───────────────────────────────────────────────────────────────────────
+
+// Must come BEFORE /api/notes/:id routes that might shadow 'comments' as an id segment
+app.put('/api/notes/comments/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const comment = await db.queryOne('SELECT * FROM note_comments WHERE id = $1', [req.params.id]);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+    if (comment.user_id !== req.user.id) return res.status(403).json({ error: 'You can only edit your own comments' });
+    const { content } = req.body || {};
+    if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
+    const now = new Date().toISOString();
+    await db.execute(
+      'UPDATE note_comments SET content = $1, is_edited = 1, updated_at = $2 WHERE id = $3',
+      [String(content).slice(0, 5000), now, req.params.id]
+    );
+    const updated = await db.queryOne('SELECT * FROM note_comments WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'note_comment', 'updated', req.params.id, updated);
+    res.json(updated);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/notes/comments/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/notes/comments/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const comment = await db.queryOne('SELECT * FROM note_comments WHERE id = $1', [req.params.id]);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+    if (comment.user_id !== req.user.id) {
+      const role = await assertWorkspaceAccess(req.user.id, comment.workspace_id);
+      if (!['owner', 'admin'].includes(role)) return res.status(403).json({ error: 'Cannot delete this comment' });
+    }
+    await db.execute('DELETE FROM note_comments WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(comment.workspace_id, 'note_comment', 'deleted', req.params.id, { id: req.params.id, note_id: comment.note_id });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/notes/comments/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/notes/:id/comments', requireAuth, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT workspace_id FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 100));
+    const offset = (page - 1) * limit;
+    const [rows, total] = await Promise.all([
+      db.queryAll(
+        `SELECT c.id, c.note_id, c.parent_comment_id, c.workspace_id, c.user_id,
+                COALESCE(u.name, c.user_name) AS user_name,
+                c.content, c.is_edited, c.created_at, c.updated_at
+           FROM note_comments c
+           LEFT JOIN users u ON u.id = c.user_id
+          WHERE c.note_id = $1
+          ORDER BY c.created_at ASC
+          LIMIT $2 OFFSET $3`,
+        [req.params.id, limit, offset]
+      ),
+      db.queryOne('SELECT COUNT(*)::int AS n FROM note_comments WHERE note_id = $1', [req.params.id]),
+    ]);
+    res.json({ comments: rows, total: total?.n ?? 0, page, limit });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/notes/:id/comments error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/notes/:id/comments', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT workspace_id FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    const { content, parent_comment_id } = req.body || {};
+    if (!content || !String(content).trim()) return res.status(400).json({ error: 'content is required' });
+    if (parent_comment_id) {
+      const parent = await db.queryOne(
+        'SELECT id FROM note_comments WHERE id = $1 AND note_id = $2',
+        [parent_comment_id, req.params.id]
+      );
+      if (!parent) return res.status(400).json({ error: 'Parent comment not found in this note' });
+    }
+    const user = await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]);
+    const id = uuidv4();
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO note_comments (id, note_id, parent_comment_id, workspace_id, user_id, user_name, content, is_edited, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,$8)`,
+      [id, req.params.id, parent_comment_id || null, note.workspace_id,
+       req.user.id, user?.name || 'User', String(content).trim().slice(0, 5000), now]
+    );
+    const comment = await db.queryOne(
+      `SELECT c.id, c.note_id, c.parent_comment_id, c.workspace_id, c.user_id,
+              COALESCE(u.name, c.user_name) AS user_name,
+              c.content, c.is_edited, c.created_at, c.updated_at
+         FROM note_comments c LEFT JOIN users u ON u.id = c.user_id
+        WHERE c.id = $1`,
+      [id]
+    );
+    broadcastEntityChange(note.workspace_id, 'note_comment', 'created', id, comment);
+    res.json(comment);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/notes/:id/comments error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Note Shares ────────────────────────────────────────────────────────────────────────
+
+// Public read — no auth (isPublicPath whitelists /notes/public/)
+app.get('/api/notes/public/:token', async (req, res) => {
+  try {
+    const share = await db.queryOne(
+      `SELECT ns.is_public, ns.can_edit, ns.note_id,
+              n.id, n.title, n.content, n.icon, n.cover_url, n.type
+         FROM note_shares ns
+         JOIN notes n ON n.id = ns.note_id
+        WHERE ns.token = $1 AND ns.is_public = 1`,
+      [req.params.token]
+    );
+    if (!share) return res.status(404).json({ error: 'Share link not found or not public' });
+    res.json({
+      id: share.id, title: share.title, content: share.content,
+      icon: share.icon, cover_url: share.cover_url, type: share.type,
+      can_edit: share.can_edit === 1,
+    });
+  } catch (err) {
+    console.error('GET /api/notes/public/:token error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/notes/:id/share', requireAuth, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT workspace_id FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    const share = await db.queryOne('SELECT * FROM note_shares WHERE note_id = $1', [req.params.id]);
+    res.json(share || null);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/notes/:id/share error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/notes/:id/share', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT workspace_id FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    const { is_public = 1, can_edit = 0 } = req.body || {};
+    const existing = await db.queryOne('SELECT id, token FROM note_shares WHERE note_id = $1', [req.params.id]);
+    const now = new Date().toISOString();
+    if (existing) {
+      await db.execute(
+        'UPDATE note_shares SET is_public = $1, can_edit = $2, updated_at = $3 WHERE id = $4',
+        [is_public ? 1 : 0, can_edit ? 1 : 0, now, existing.id]
+      );
+    } else {
+      const token = require('crypto').randomBytes(24).toString('hex');
+      await db.execute(
+        `INSERT INTO note_shares (id, note_id, workspace_id, token, is_public, can_edit, created_by, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+        [uuidv4(), req.params.id, note.workspace_id, token,
+         is_public ? 1 : 0, can_edit ? 1 : 0, req.user.id, now]
+      );
+    }
+    const share = await db.queryOne('SELECT * FROM note_shares WHERE note_id = $1', [req.params.id]);
+    res.json(share);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/notes/:id/share error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/notes/:id/share', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT workspace_id FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    await db.execute('DELETE FROM note_shares WHERE note_id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/notes/:id/share error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
