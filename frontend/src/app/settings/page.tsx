@@ -813,7 +813,6 @@ function SettingsInner() {
                   </div>
                 )}
               </div>
-            </div>
 
             {/* Change Password */}
             <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
@@ -890,6 +889,7 @@ function SettingsInner() {
                   </div>
                 </div>
               )}
+            </div>
             </div>
           )}
 
