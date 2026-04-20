@@ -77,8 +77,10 @@ import {
 
 interface RichTextEditorProps {
   content: string;
-  onUpdate: (html: string) => void;
+  onUpdate?: (html: string) => void;
   editable?: boolean;
+  /** When true, editor stretches to fill available flex height */
+  grow?: boolean;
   /** When provided, enables Yjs CRDT collaborative editing */
   ydoc?: YDoc | null;
   /** User info for collaboration cursors */
@@ -141,7 +143,7 @@ function ToolbarSep() {
   return <div className="w-px h-5 bg-gray-200 mx-0.5" />;
 }
 
-export default function RichTextEditor({ content, onUpdate, editable = true, ydoc, userName, userColor }: RichTextEditorProps) {
+export default function RichTextEditor({ content, onUpdate = () => {}, editable = true, grow = false, ydoc, userName, userColor }: RichTextEditorProps) {
   const [showFontFamily, setShowFontFamily] = useState(false);
   const [showFontSize, setShowFontSize] = useState(false);
   const [showTextColor, setShowTextColor] = useState(false);
@@ -198,7 +200,7 @@ export default function RichTextEditor({ content, onUpdate, editable = true, ydo
     },
     editorProps: {
       attributes: {
-        class: 'prose prose-sm max-w-none focus:outline-none min-h-[400px] px-6 py-4',
+        class: `prose prose-sm max-w-none focus:outline-none ${grow ? 'min-h-0 flex-1' : 'min-h-[400px]'} px-6 py-4`,
       },
     },
   });
@@ -252,7 +254,7 @@ export default function RichTextEditor({ content, onUpdate, editable = true, ydo
   if (!editor) return null;
 
   return (
-    <div className="border border-gray-200 rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--card-bg)' }}>
+    <div className={`border border-gray-200 rounded-lg overflow-hidden${grow ? ' flex flex-col flex-1' : ''}`} style={{ backgroundColor: 'var(--card-bg)' }}>
       {editable && (
         <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-gray-200 bg-gray-50/80">
           <ToolbarButton onClick={() => editor.chain().focus().undo().run()} title="Undo" disabled={!editor.can().undo()}>
@@ -466,7 +468,13 @@ export default function RichTextEditor({ content, onUpdate, editable = true, ydo
         </div>
       )}
 
-      <EditorContent editor={editor} />
+      {grow ? (
+        <div className="flex-1 flex flex-col overflow-auto">
+          <EditorContent editor={editor} className="flex-1 flex flex-col" />
+        </div>
+      ) : (
+        <EditorContent editor={editor} />
+      )}
     </div>
   );
 }

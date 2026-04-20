@@ -664,6 +664,39 @@ CREATE INDEX IF NOT EXISTS idx_notes_workspace ON notes(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);
 CREATE INDEX IF NOT EXISTS idx_notes_workspace_parent ON notes(workspace_id, parent_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_notes_created_by ON notes(created_by);
+
+-- ── Note Comments ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS note_comments (
+  id TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  parent_comment_id TEXT REFERENCES note_comments(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL DEFAULT '',
+  user_id TEXT NOT NULL DEFAULT '',
+  user_name TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  is_edited INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comments(note_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_note_comments_parent ON note_comments(parent_comment_id);
+CREATE INDEX IF NOT EXISTS idx_note_comments_user ON note_comments(user_id);
+
+-- ── Note Shares ───────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS note_shares (
+  id TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL,
+  is_public INTEGER NOT NULL DEFAULT 1,
+  can_edit INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_note_shares_token ON note_shares(token);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_note_shares_note ON note_shares(note_id);
+CREATE INDEX IF NOT EXISTS idx_note_shares_workspace ON note_shares(workspace_id);
 `;
 
 async function initSchema() {
@@ -758,6 +791,14 @@ async function initSchema() {
     `);
   } catch (err) {
     console.error('[db] manifest/finance migration (non-fatal):', err.message);
+  }
+  // Notes migration — add type column for sections support
+  try {
+    await pool.query(`
+      ALTER TABLE notes ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'page';
+    `);
+  } catch (err) {
+    console.error('[db] notes type column migration (non-fatal):', err.message);
   }
   // Relationships migration for existing deployments
   try {
