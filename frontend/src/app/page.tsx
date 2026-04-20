@@ -1,24 +1,101 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { 
+import {
   CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
-  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat, 
-  Layers, Globe, Share2, Database, Move, Info, Bell, Target, Star, BarChart2,
-  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint, Lock, EyeOff, Server
+  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat,
+  Layers, Globe, Share2, Database, Bell, Target, Star, BarChart2,
+  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint, Lock, EyeOff, Server,
+  Sparkles, ChevronRight, Play, Check, MousePointerClick,
 } from 'lucide-react';
 
+/* ─── Scroll-reveal hook ──────────────────────────────────────────────── */
+function useReveal() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([e]) => { if (e.isIntersecting) { el.classList.add('landed'); io.unobserve(el); } },
+      { threshold: 0.15 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return ref;
+}
+function Reveal({ children, className = '', delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
+  const ref = useReveal();
+  return (
+    <div
+      ref={ref}
+      className={`reveal-up ${className}`}
+      style={{ transitionDelay: `${delay}ms` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ─── Animated counter ────────────────────────────────────────────────── */
+function Counter({ value, suffix = '' }: { value: number; suffix?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let start = 0;
+    const duration = 1200;
+    const step = (ts: number) => {
+      if (!start) start = ts;
+      const p = Math.min((ts - start) / duration, 1);
+      const ease = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(value * ease) + suffix;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { requestAnimationFrame(step); io.unobserve(el); }
+    }, { threshold: 0.5 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [value, suffix]);
+  return <span ref={ref}>0{suffix}</span>;
+}
+
+/* ─── Feature bento card ──────────────────────────────────────────────── */
+function BentoCard({ icon, title, desc, accent, span = 1 }: {
+  icon: React.ReactNode; title: string; desc: string; accent: string; span?: number;
+}) {
+  return (
+    <div
+      className={`group relative rounded-2xl border p-6 transition-all duration-300 hover:shadow-xl hover:-translate-y-0.5 overflow-hidden ${span === 2 ? 'sm:col-span-2' : ''}`}
+      style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}
+    >
+      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+        style={{ background: `radial-gradient(600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), color-mix(in srgb, ${accent} 6%, transparent), transparent 60%)` }}
+      />
+      <div className="relative z-[1]">
+        <div
+          className="w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110"
+          style={{ background: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent }}
+        >
+          {icon}
+        </div>
+        <h4 className="text-[15px] font-semibold mb-1.5 tracking-tight">{title}</h4>
+        <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>{desc}</p>
+      </div>
+    </div>
+  );
+}
 
 export default function LandingPage() {
   const { user, loading: authLoading } = useAuth();
   const { currentWorkspace, loading: wsLoading } = useWorkspace();
   const router = useRouter();
 
-  // Logged-in users with a workspace are auto-redirected to their workspace URL
   useEffect(() => {
     if (authLoading || wsLoading) return;
     if (user && currentWorkspace) {
@@ -26,515 +103,556 @@ export default function LandingPage() {
     }
   }, [authLoading, wsLoading, user, currentWorkspace, router]);
 
-  // Show a minimal loader while checking auth state
+  /* Radial hover glow for bento cards */
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      const card = (e.target as HTMLElement).closest('.group');
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      (card as HTMLElement).style.setProperty('--mouse-x', `${e.clientX - r.left}px`);
+      (card as HTMLElement).style.setProperty('--mouse-y', `${e.clientY - r.top}px`);
+    };
+    document.addEventListener('mousemove', handler);
+    return () => document.removeEventListener('mousemove', handler);
+  }, []);
+
   if (authLoading || wsLoading) {
     return (
       <div className="flex h-screen items-center justify-center" style={{ background: 'var(--background)' }}>
         <div className="flex flex-col items-center gap-4">
-          <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-lg bg-[var(--primary)]">
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg bg-[var(--primary)]">
             <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
           </div>
-          <span className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>Loading MaverNote...</span>
         </div>
       </div>
     );
   }
 
-  // If logged in but no workspace yet, redirect to workspace picker
   if (user && !currentWorkspace) {
     router.replace('/workspaces');
     return null;
   }
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
-      {/* Nav */}
-      <header className="sticky top-0 z-50 border-b" style={{ background: 'var(--background)', borderColor: 'var(--border-color)' }}>
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--primary)]">
+    <div className="min-h-screen overflow-x-hidden" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
+      {/* ── inline styles for animations ── */}
+      <style>{`
+        .reveal-up{opacity:0;transform:translateY(28px);transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
+        .reveal-up.landed{opacity:1;transform:translateY(0)}
+        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+        @keyframes glow-pulse{0%,100%{opacity:.45}50%{opacity:.8}}
+        .hero-glow{animation:glow-pulse 4s ease-in-out infinite}
+        .float-slow{animation:float 6s ease-in-out infinite}
+        @keyframes slide-in-left{from{opacity:0;transform:translateX(-40px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes slide-in-right{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
+        .app-mock-sidebar{animation:slide-in-left .8s .3s both cubic-bezier(.16,1,.3,1)}
+        .app-mock-content{animation:slide-in-right .8s .5s both cubic-bezier(.16,1,.3,1)}
+        @keyframes typewriter{from{width:0}to{width:100%}}
+        .typing-line{overflow:hidden;white-space:nowrap;border-right:2px solid var(--primary);animation:typewriter 2s 1s both steps(40,end),blink-caret .75s step-end infinite}
+        @keyframes blink-caret{from,to{border-color:transparent}50%{border-color:var(--primary)}}
+      `}</style>
+
+      {/* ═══════════ NAV ═══════════ */}
+      <header
+        className="fixed top-0 inset-x-0 z-50 border-b"
+        style={{
+          background: 'color-mix(in srgb, var(--background) 80%, transparent)',
+          backdropFilter: 'blur(16px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(16px) saturate(180%)',
+          borderColor: 'color-mix(in srgb, var(--border-color) 60%, transparent)',
+        }}
+      >
+        <div className="max-w-[1200px] mx-auto px-6 h-[56px] flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="w-8 h-8 rounded-[10px] flex items-center justify-center bg-[var(--primary)] shadow-lg shadow-[var(--primary)]/20 transition-transform group-hover:scale-105">
               <CheckSquare className="w-4 h-4 text-white" />
             </div>
-            <span className="text-[15px] font-semibold tracking-tight">MaverNote</span>
-          </div>
-          <nav className="flex items-center gap-3">
+            <span className="text-[16px] font-bold tracking-tight">MaverNote</span>
+          </Link>
+          <nav className="flex items-center gap-2">
             <Link
               href="/login"
-              className="text-[13px] font-medium px-3 py-1.5 rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
+              className="text-[13px] font-medium px-4 py-2 rounded-xl transition-all hover:bg-[var(--sidebar-hover)]"
               style={{ color: 'var(--text-secondary)' }}
             >
               Sign in
             </Link>
             <Link
               href="/register"
-              className="text-[13px] font-medium px-4 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
+              className="text-[13px] font-semibold px-5 py-2 rounded-xl text-white transition-all hover:brightness-110 shadow-lg shadow-[var(--primary)]/25"
               style={{ background: 'var(--primary)' }}
             >
-              Get started
+              Get started free
             </Link>
           </nav>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="max-w-6xl mx-auto px-6 pt-24 pb-20 text-center">
-        <h1 className="text-[48px] sm:text-[64px] font-bold tracking-tight leading-[1.1] mb-6">
-          Think clearly.
-          <br />
-          <span style={{ color: 'var(--primary)' }}>Ship faster.</span>
-        </h1>
-        <p className="text-[18px] max-w-xl mx-auto mb-10 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          MaverNote is an AI-native workspace for tasks, projects, and docs — designed for individuals and teams who want to stay focused and move fast.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-          <Link
-            href="/register"
-            className="inline-flex items-center gap-2 text-[14px] font-semibold px-6 py-3 rounded-xl text-white transition-opacity hover:opacity-90 shadow-lg"
-            style={{ background: 'var(--primary)' }}
-          >
-            Start for free
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 text-[14px] font-medium px-6 py-3 rounded-xl border transition-colors hover:bg-[var(--sidebar-hover)]"
-            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-color)' }}
-          >
-            Sign in to your workspace
-          </Link>
+      {/* ═══════════ HERO ═══════════ */}
+      <section className="relative pt-32 pb-4 sm:pt-40 sm:pb-8 overflow-hidden">
+        {/* Glow orbs */}
+        <div className="hero-glow absolute -top-32 left-1/2 -translate-x-1/2 w-[700px] h-[700px] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--primary) 15%, transparent), transparent 70%)' }} />
+        <div className="hero-glow absolute top-20 -left-48 w-[500px] h-[500px] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, color-mix(in srgb, #af52de 10%, transparent), transparent 70%)', animationDelay: '2s' }} />
+
+        <div className="relative max-w-[1200px] mx-auto px-6 text-center">
+          <Reveal>
+            <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-widest mb-8 px-4 py-1.5 rounded-full border"
+              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 25%, transparent)', background: 'color-mix(in srgb, var(--primary) 6%, transparent)' }}>
+              <Sparkles className="w-3.5 h-3.5" />
+              AI-Native Productivity Platform
+            </div>
+          </Reveal>
+
+          <Reveal delay={80}>
+            <h1 className="text-[clamp(40px,8vw,80px)] font-extrabold tracking-[-0.03em] leading-[1.05] mb-7">
+              Your second brain,
+              <br />
+              <span className="bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(135deg, var(--primary), #af52de)' }}>
+                supercharged by AI.
+              </span>
+            </h1>
+          </Reveal>
+
+          <Reveal delay={160}>
+            <p className="text-[18px] sm:text-[20px] max-w-2xl mx-auto mb-12 leading-[1.7]" style={{ color: 'var(--text-secondary)' }}>
+              Tasks, docs, finance, life goals, and relationships — all in one workspace.
+              <br className="hidden sm:block" />
+              Powered by AI that actually understands your workflow.
+            </p>
+          </Reveal>
+
+          <Reveal delay={240}>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-6">
+              <Link
+                href="/register"
+                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-3.5 rounded-2xl text-white transition-all hover:brightness-110 shadow-xl shadow-[var(--primary)]/30"
+                style={{ background: 'linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 85%, #af52de))' }}
+              >
+                Start for free
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 text-[14px] font-medium px-7 py-3.5 rounded-2xl border transition-all hover:bg-[var(--sidebar-hover)]"
+                style={{ color: 'var(--text-primary)', borderColor: 'var(--border-color)' }}
+              >
+                <Play className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                Sign in to workspace
+              </Link>
+            </div>
+            <p className="text-[12px] flex items-center justify-center gap-1.5" style={{ color: 'var(--text-tertiary)' }}>
+              <ShieldCheck className="w-3 h-3" style={{ color: '#22c55e' }} />
+              Free forever · No credit card · GDPR compliant
+            </p>
+          </Reveal>
         </div>
       </section>
 
-      {/* App preview placeholder */}
-      <section className="max-w-5xl mx-auto px-6 pb-24">
-        <div
-          className="w-full rounded-2xl border overflow-hidden shadow-2xl"
-          style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-        >
-          <div className="flex items-center gap-1.5 px-4 py-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
-            <div className="w-3 h-3 rounded-full bg-[#ff5f57]" />
-            <div className="w-3 h-3 rounded-full bg-[#febc2e]" />
-            <div className="w-3 h-3 rounded-full bg-[#28c840]" />
-            <span className="ml-3 text-[12px] font-medium" style={{ color: 'var(--text-tertiary)' }}>mavernote.com/workspace/you/my-workspace</span>
-          </div>
-          <div className="flex h-64">
-            {/* Sidebar mock */}
-            <div className="w-48 border-r p-3 flex flex-col gap-1" style={{ borderColor: 'var(--border-color)' }}>
-              {['Master Hub', 'Project Alpha', 'Marketing', 'Research', 'Personal'].map((item, i) => (
-                <div
-                  key={item}
-                  className="px-3 py-1.5 rounded-lg text-[12px] font-medium"
-                  style={{
-                    color: i === 0 ? 'white' : 'var(--text-secondary)',
-                    background: i === 0 ? 'var(--primary)' : 'transparent',
-                  }}
-                >
-                  {item}
+      {/* ═══════════ APP PREVIEW ═══════════ */}
+      <section className="max-w-[1100px] mx-auto px-6 pt-8 pb-28">
+        <Reveal delay={300}>
+          <div
+            className="w-full rounded-[20px] border overflow-hidden shadow-2xl"
+            style={{
+              borderColor: 'color-mix(in srgb, var(--border-color) 60%, transparent)',
+              background: 'var(--sidebar)',
+              boxShadow: '0 25px 80px -12px color-mix(in srgb, var(--primary) 8%, transparent), 0 0 0 1px color-mix(in srgb, var(--border-color) 40%, transparent)',
+            }}
+          >
+            {/* Titlebar */}
+            <div className="flex items-center gap-2 px-5 py-3.5 border-b" style={{ borderColor: 'var(--border-color)' }}>
+              <div className="flex gap-1.5">
+                <div className="w-[11px] h-[11px] rounded-full bg-[#ff5f57]" />
+                <div className="w-[11px] h-[11px] rounded-full bg-[#febc2e]" />
+                <div className="w-[11px] h-[11px] rounded-full bg-[#28c840]" />
+              </div>
+              <div className="flex-1 flex justify-center">
+                <div className="flex items-center gap-2 px-4 py-1 rounded-lg" style={{ background: 'var(--background)' }}>
+                  <Lock className="w-3 h-3" style={{ color: 'var(--text-tertiary)' }} />
+                  <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>mavernote.com</span>
                 </div>
-              ))}
+              </div>
+              <div className="w-16" />
             </div>
-            {/* Content mock */}
-            <div className="flex-1 p-4 space-y-2">
-              {[
-                { title: 'Design new onboarding flow', status: 'In process', priority: 'Important' },
-                { title: 'Write API documentation', status: 'Todo', priority: 'Normal' },
-                { title: 'Set up CI/CD pipeline', status: 'Completed', priority: 'Important' },
-                { title: 'Review Q2 metrics', status: 'Todo', priority: 'Normal' },
-              ].map((task) => (
-                <div
-                  key={task.title}
-                  className="flex items-center gap-3 px-3 py-2 rounded-lg border"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--background)' }}
-                >
+            {/* App body */}
+            <div className="flex" style={{ height: 320 }}>
+              {/* Sidebar */}
+              <div className="app-mock-sidebar w-52 border-r p-4 flex flex-col gap-1" style={{ borderColor: 'var(--border-color)' }}>
+                <div className="text-[10px] font-bold uppercase tracking-widest mb-2 px-2" style={{ color: 'var(--text-tertiary)' }}>Workspace</div>
+                {[
+                  { name: 'Master Hub', active: true },
+                  { name: 'Project Alpha', active: false },
+                  { name: 'Marketing', active: false },
+                  { name: 'Research', active: false },
+                  { name: 'Personal', active: false },
+                ].map((item) => (
                   <div
-                    className="w-4 h-4 rounded border flex-shrink-0"
+                    key={item.name}
+                    className="px-3 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-2.5 transition-colors"
                     style={{
-                      borderColor: task.status === 'Completed' ? 'var(--primary)' : 'var(--border-color)',
-                      background: task.status === 'Completed' ? 'var(--primary)' : 'transparent',
-                    }}
-                  />
-                  <span className="text-[12px] font-medium flex-1" style={{ color: task.status === 'Completed' ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: task.status === 'Completed' ? 'line-through' : 'none' }}>
-                    {task.title}
-                  </span>
-                  <span
-                    className="text-[10px] px-2 py-0.5 rounded-full font-medium"
-                    style={{
-                      color: task.priority === 'Important' ? '#ff9500' : 'var(--text-tertiary)',
-                      background: task.priority === 'Important' ? 'color-mix(in srgb, #ff9500 12%, transparent)' : 'var(--sidebar-hover)',
+                      color: item.active ? 'white' : 'var(--text-secondary)',
+                      background: item.active ? 'var(--primary)' : 'transparent',
                     }}
                   >
-                    {task.priority}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Features */}
-      <section className="max-w-6xl mx-auto px-6 pb-24">
-        <div className="text-center mb-16">
-          <h2 className="text-[36px] font-bold tracking-tight mb-4">Everything you need, all in one place</h2>
-          <p className="text-[17px] max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
-            From AI-powered task management and real-time collaboration to finance tracking, life planning, and relationship insights — MaverNote is your complete productivity system.
-          </p>
-        </div>
-
-        <div className="space-y-20">
-          {[
-            {
-              pillar: 'AI Intelligence',
-              features: [
-                {
-                  icon: <Brain className="w-5 h-5" />,
-                  title: 'AI Quick Capture',
-                  desc: 'Natural language task entry. AI parses title, priority, deadline, and assignee for you instantly.',
-                },
-                {
-                  icon: <Bot className="w-5 h-5" />,
-                  title: 'AI Agents',
-                  desc: 'Custom AI assistants for specialized workflows — ask questions, get summaries, and automate reasoning.',
-                },
-                {
-                  icon: <Bell className="w-5 h-5" />,
-                  title: 'Smart Reminders',
-                  desc: 'AI-powered reminders with flexible scheduling: at time, before deadline, daily, or on a custom cadence.',
-                },
-                {
-                  icon: <Wallet className="w-5 h-5" />,
-                  title: 'Money AI Assistant',
-                  desc: 'Chat with your financial data — ask about spending patterns, budget status, and cash flow insights.',
-                },
-                {
-                  icon: <Heart className="w-5 h-5" />,
-                  title: 'Relationship Insights',
-                  desc: 'An AI companion to help you track interactions, reflect on connections, and grow your relationships.',
-                },
-              ]
-            },
-            {
-              pillar: 'Task Management',
-              features: [
-                {
-                  icon: <Kanban className="w-5 h-5" />,
-                  title: '6 Flexible Views',
-                  desc: 'Switch between Kanban, Table, Gantt, Calendar, Deadline, and Eisenhower Matrix — all in one place.',
-                },
-                {
-                  icon: <Focus className="w-5 h-5" />,
-                  title: 'Today Focus',
-                  desc: 'A distraction-free view that surfaces only what matters today, helping you stay on track.',
-                },
-                {
-                  icon: <Layers className="w-5 h-5" />,
-                  title: 'Agile Sprints',
-                  desc: 'Plan focused work cycles with sprint capacity, progress tracking, and velocity charts.',
-                },
-                {
-                  icon: <LinkIcon className="w-5 h-5" />,
-                  title: 'Task Dependencies',
-                  desc: 'Map complex project logic with "blocks", "blocked by", and "relates to" connections.',
-                },
-                {
-                  icon: <Repeat className="w-5 h-5" />,
-                  title: 'Recurring Engine',
-                  desc: 'Automate repeating tasks with powerful daily, weekly, monthly, and custom interval rules.',
-                },
-                {
-                  icon: <ListTodo className="w-5 h-5" />,
-                  title: 'Sub-tasks & Nesting',
-                  desc: 'Break down any task into sub-tasks with full inheritance of workspace and category context.',
-                },
-              ]
-            },
-            {
-              pillar: 'Documents & Knowledge',
-              features: [
-                {
-                  icon: <Globe className="w-5 h-5" />,
-                  title: 'Real-time Collaborative Docs',
-                  desc: 'Google Docs-style live editing powered by Yjs — with presence indicators and instant sync.',
-                },
-                {
-                  icon: <FileText className="w-5 h-5" />,
-                  title: 'Rich Text Editor',
-                  desc: 'Full-featured editor with headings, lists, code blocks, images, and inline formatting.',
-                },
-                {
-                  icon: <Share2 className="w-5 h-5" />,
-                  title: 'Granular Sharing',
-                  desc: 'Publish documents or folders with secure public or private links and access level controls.',
-                },
-              ]
-            },
-            {
-              pillar: 'Finance',
-              features: [
-                {
-                  icon: <DollarSign className="w-5 h-5" />,
-                  title: 'Transaction Tracking',
-                  desc: 'Log income and expenses with categories, tags, and notes. Filter and search with ease.',
-                },
-                {
-                  icon: <TrendingUp className="w-5 h-5" />,
-                  title: 'Money Flow Analytics',
-                  desc: 'Visual dashboards for spending trends, budget vs. actual, and month-over-month summaries.',
-                },
-                {
-                  icon: <Target className="w-5 h-5" />,
-                  title: 'Financial Goals & Jars',
-                  desc: 'Set savings targets, allocate income to jars, and track assets and debts in one place.',
-                },
-              ]
-            },
-            {
-              pillar: 'Life & Wellbeing',
-              features: [
-                {
-                  icon: <Calendar className="w-5 h-5" />,
-                  title: 'Life Calendar',
-                  desc: 'Visualize your entire life in weeks — a powerful perspective to stay focused on what truly matters.',
-                },
-                {
-                  icon: <Star className="w-5 h-5" />,
-                  title: 'Manifest & Life Goals',
-                  desc: 'Define your life goals, affirmations, and bucket list items in a dedicated personal space.',
-                },
-                {
-                  icon: <Heart className="w-5 h-5" />,
-                  title: 'Relationship Tracker',
-                  desc: 'Track your contacts, log interactions, and nurture the relationships that matter most.',
-                },
-                {
-                  icon: <Clock className="w-5 h-5" />,
-                  title: 'Time Visualization',
-                  desc: 'Schedule and replay your day visually — understand exactly where your time goes.',
-                },
-              ]
-            },
-            {
-              pillar: 'Analytics & Insights',
-              features: [
-                {
-                  icon: <BarChart2 className="w-5 h-5" />,
-                  title: 'Dashboard Metrics',
-                  desc: 'Executive overview with completion rates, overdue counts, velocity trends, and risk alerts.',
-                },
-                {
-                  icon: <LayoutDashboard className="w-5 h-5" />,
-                  title: 'Project Health',
-                  desc: 'Per-project breakdowns with stall rates, burndown charts, and forecasted completion timelines.',
-                },
-                {
-                  icon: <History className="w-5 h-5" />,
-                  title: 'Activity Stream',
-                  desc: 'A complete, searchable audit trail of every change made across your workspace.',
-                },
-              ]
-            },
-            {
-              pillar: 'Team & Collaboration',
-              features: [
-                {
-                  icon: <Users className="w-5 h-5" />,
-                  title: 'Workspaces & Teams',
-                  desc: 'Multi-tenant organization with role-based access: Owner, Admin, Editor, and Viewer.',
-                },
-                {
-                  icon: <Bell className="w-5 h-5" />,
-                  title: 'Real-time Notifications',
-                  desc: 'In-app and browser push notifications for task assignments, mentions, and deadline reminders.',
-                },
-                {
-                  icon: <Zap className="w-5 h-5" />,
-                  title: 'Keyboard First',
-                  desc: 'Comprehensive shortcuts across every view — built for power users who value speed.',
-                },
-              ]
-            },
-            {
-              pillar: 'Security & Reliability',
-              features: [
-                {
-                  icon: <Fingerprint className="w-5 h-5" />,
-                  title: 'TOTP 2FA',
-                  desc: 'Industrial-grade two-factor authentication with authenticator app support.',
-                },
-                {
-                  icon: <Database className="w-5 h-5" />,
-                  title: 'Automated Backups',
-                  desc: 'Daily system-wide database backups with one-click restore to keep your data safe.',
-                },
-                {
-                  icon: <ShieldCheck className="w-5 h-5" />,
-                  title: 'Rate Limiting & Hardening',
-                  desc: 'Built-in protection against brute force, API abuse, and common OWASP vulnerabilities.',
-                },
-              ]
-            }
-          ].map((cat) => (
-            <div key={cat.pillar}>
-              <div className="flex items-center gap-3 mb-8">
-                <div className="h-px bg-[var(--border-color)] flex-1" />
-                <h3 className="text-[12px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-tertiary)' }}>
-                  {cat.pillar}
-                </h3>
-                <div className="h-px bg-[var(--border-color)] flex-1" />
+                    {item.active && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    {item.name}
+                  </div>
+                ))}
               </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {cat.features.map((f) => (
+              {/* Content */}
+              <div className="app-mock-content flex-1 p-5 flex flex-col gap-2 overflow-hidden">
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[14px] font-bold">Master Hub</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>4 tasks</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {['Table', 'Kanban', 'Calendar'].map((v, i) => (
+                      <span
+                        key={v}
+                        className="text-[10px] px-2.5 py-1 rounded-lg font-medium"
+                        style={{
+                          background: i === 0 ? 'var(--primary)' : 'transparent',
+                          color: i === 0 ? 'white' : 'var(--text-tertiary)',
+                        }}
+                      >
+                        {v}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {[
+                  { title: 'Design new onboarding flow', status: 'In process', priority: 'Important', pColor: '#ff9500' },
+                  { title: 'Write API documentation', status: 'Todo', priority: 'Normal', pColor: '#34c759' },
+                  { title: 'Set up CI/CD pipeline', status: 'Completed', priority: 'Important', pColor: '#ff9500' },
+                  { title: 'Review Q2 metrics', status: 'Todo', priority: 'Normal', pColor: '#34c759' },
+                  { title: 'Prepare sprint retrospective', status: 'In process', priority: 'Low', pColor: '#8e8e93' },
+                ].map((task) => (
                   <div
-                    key={f.title}
-                    className="p-5 rounded-xl border transition-all hover:border-[var(--primary)] hover:shadow-lg group"
-                    style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+                    key={task.title}
+                    className="flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all hover:border-[var(--primary)]"
+                    style={{ borderColor: 'var(--border-color)', background: 'var(--background)' }}
                   >
                     <div
-                      className="w-10 h-10 rounded-lg flex items-center justify-center mb-4 transition-transform group-hover:scale-110"
-                      style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)' }}
+                      className="w-[18px] h-[18px] rounded-md border-2 flex-shrink-0 flex items-center justify-center"
+                      style={{
+                        borderColor: task.status === 'Completed' ? 'var(--primary)' : 'var(--border-color)',
+                        background: task.status === 'Completed' ? 'var(--primary)' : 'transparent',
+                      }}
                     >
-                      {f.icon}
+                      {task.status === 'Completed' && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
                     </div>
-                    <h4 className="text-[15px] font-semibold mb-1.5">{f.title}</h4>
-                    <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{f.desc}</p>
+                    <span className="text-[12px] font-medium flex-1" style={{
+                      color: task.status === 'Completed' ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                      textDecoration: task.status === 'Completed' ? 'line-through' : 'none',
+                    }}>
+                      {task.title}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                      style={{ color: task.pColor, background: `color-mix(in srgb, ${task.pColor} 12%, transparent)` }}>
+                      {task.priority}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+                      style={{
+                        color: task.status === 'Completed' ? '#34c759' : task.status === 'In process' ? '#ff9500' : 'var(--text-tertiary)',
+                        background: task.status === 'Completed' ? 'color-mix(in srgb, #34c759 10%, transparent)' : task.status === 'In process' ? 'color-mix(in srgb, #ff9500 10%, transparent)' : 'var(--sidebar-hover)',
+                      }}>
+                      {task.status}
+                    </span>
                   </div>
                 ))}
               </div>
             </div>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ SOCIAL PROOF NUMBERS ═══════════ */}
+      <section className="max-w-[1200px] mx-auto px-6 pb-24">
+        <Reveal>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+            {[
+              { value: 8, suffix: '+', label: 'View modes' },
+              { value: 5, suffix: '', label: 'AI assistants' },
+              { value: 100, suffix: '%', label: 'Free forever' },
+              { value: 0, suffix: '', label: 'Data sold', display: 'Zero' },
+            ].map((s) => (
+              <div key={s.label} className="text-center py-6 px-4 rounded-2xl border" style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}>
+                <div className="text-[36px] font-extrabold tracking-tight mb-1" style={{ color: 'var(--primary)' }}>
+                  {s.display || <Counter value={s.value} suffix={s.suffix} />}
+                </div>
+                <div className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ FEATURES — BENTO GRID ═══════════ */}
+      <section className="max-w-[1200px] mx-auto px-6 pb-28">
+        {/* AI section */}
+        <Reveal>
+          <div className="text-center mb-14">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
+              style={{ color: '#af52de', borderColor: 'color-mix(in srgb, #af52de 25%, transparent)', background: 'color-mix(in srgb, #af52de 6%, transparent)' }}>
+              <Brain className="w-3.5 h-3.5" />
+              AI-Powered
+            </div>
+            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Intelligence built in, not bolted on</h2>
+            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Every part of MaverNote is enhanced by AI — from capturing tasks to managing money to nurturing relationships.
+            </p>
+          </div>
+        </Reveal>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
+          {[
+            { icon: <Brain className="w-5 h-5" />, title: 'AI Quick Capture', desc: 'Type naturally. AI extracts title, priority, deadline, and assignee in real time.', accent: '#af52de', span: 2 },
+            { icon: <Bot className="w-5 h-5" />, title: 'AI Agents', desc: 'Custom AI assistants for any workflow — summaries, analysis, and automated reasoning.', accent: '#007aff' },
+            { icon: <Bell className="w-5 h-5" />, title: 'Smart Reminders', desc: 'Context-aware reminders that adapt to your schedule and priorities.', accent: '#ff9500' },
+            { icon: <Wallet className="w-5 h-5" />, title: 'Money AI', desc: 'Chat with your financial data — ask about patterns, budgets, and forecasts.', accent: '#34c759' },
+            { icon: <Heart className="w-5 h-5" />, title: 'Relationship AI', desc: 'Track interactions and get AI-powered insights on your connections.', accent: '#ff2d55' },
+          ].map((f, i) => (
+            <Reveal key={f.title} delay={i * 60}>
+              <BentoCard {...f} />
+            </Reveal>
+          ))}
+        </div>
+
+        {/* Task Management section */}
+        <Reveal>
+          <div className="text-center mb-14">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
+              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 25%, transparent)', background: 'color-mix(in srgb, var(--primary) 6%, transparent)' }}>
+              <Kanban className="w-3.5 h-3.5" />
+              Task Management
+            </div>
+            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Every view you need. Zero clutter.</h2>
+            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Kanban, Table, Gantt, Calendar, Eisenhower Matrix, Today Focus — switch instantly, never lose context.
+            </p>
+          </div>
+        </Reveal>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
+          {[
+            { icon: <Kanban className="w-5 h-5" />, title: '8 Flexible Views', desc: 'Kanban, Table, Gantt, Calendar, Deadline, Eisenhower, Today Focus, and Smart Groups.', accent: '#007aff', span: 2 },
+            { icon: <Focus className="w-5 h-5" />, title: 'Today Focus', desc: 'Zero-distraction view showing only today\'s tasks. Perfect for deep work.', accent: '#ff9500' },
+            { icon: <Layers className="w-5 h-5" />, title: 'Agile Sprints', desc: 'Sprint planning, capacity tracking, velocity charts, and retrospective tools.', accent: '#5856d6' },
+            { icon: <LinkIcon className="w-5 h-5" />, title: 'Dependencies', desc: 'Blocks, blocked-by, and relates-to connections with visual graphs.', accent: '#af52de' },
+            { icon: <Repeat className="w-5 h-5" />, title: 'Recurring Engine', desc: 'Daily, weekly, monthly, or custom intervals — tasks that create themselves.', accent: '#34c759' },
+            { icon: <ListTodo className="w-5 h-5" />, title: 'Subtask Nesting', desc: 'Infinite nesting with full inheritance. Break any project down cleanly.', accent: '#ff6b35' },
+          ].map((f, i) => (
+            <Reveal key={f.title} delay={i * 60}>
+              <BentoCard {...f} />
+            </Reveal>
+          ))}
+        </div>
+
+        {/* Docs & Collaboration section */}
+        <Reveal>
+          <div className="text-center mb-14">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
+              style={{ color: '#ff6b35', borderColor: 'color-mix(in srgb, #ff6b35 25%, transparent)', background: 'color-mix(in srgb, #ff6b35 6%, transparent)' }}>
+              <FileText className="w-3.5 h-3.5" />
+              Docs & Collaboration
+            </div>
+            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Write together, ship together</h2>
+            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Real-time collaborative documents, rich text editing, and granular sharing — all inside your workspace.
+            </p>
+          </div>
+        </Reveal>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
+          {[
+            { icon: <Globe className="w-5 h-5" />, title: 'Live Collaboration', desc: 'Google Docs-style editing with Yjs. See cursors, edits, and presence in real time.', accent: '#007aff', span: 2 },
+            { icon: <FileText className="w-5 h-5" />, title: 'Rich Text Editor', desc: 'Headings, lists, code blocks, images, tables, and inline formatting.', accent: '#ff6b35' },
+            { icon: <Share2 className="w-5 h-5" />, title: 'Granular Sharing', desc: 'Publish with secure links — viewer, editor, or custom access per document.', accent: '#5856d6' },
+            { icon: <Users className="w-5 h-5" />, title: 'Workspaces & Teams', desc: 'Multi-tenant with role-based access: Owner, Admin, Editor, and Viewer.', accent: '#34c759' },
+            { icon: <Zap className="w-5 h-5" />, title: 'Keyboard First', desc: 'Comprehensive shortcuts across every view — built for speed.', accent: '#ff9500' },
+          ].map((f, i) => (
+            <Reveal key={f.title} delay={i * 60}>
+              <BentoCard {...f} />
+            </Reveal>
+          ))}
+        </div>
+
+        {/* Life & Finance section */}
+        <Reveal>
+          <div className="text-center mb-14">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
+              style={{ color: '#34c759', borderColor: 'color-mix(in srgb, #34c759 25%, transparent)', background: 'color-mix(in srgb, #34c759 6%, transparent)' }}>
+              <Heart className="w-3.5 h-3.5" />
+              Life & Finance
+            </div>
+            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Beyond tasks — your whole life, organized</h2>
+            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Track finances, visualize your life in weeks, nurture relationships, and define your life goals.
+            </p>
+          </div>
+        </Reveal>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
+          {[
+            { icon: <DollarSign className="w-5 h-5" />, title: 'Finance Tracker', desc: 'Income, expenses, categories, budgets, and AI-powered spending insights.', accent: '#34c759' },
+            { icon: <TrendingUp className="w-5 h-5" />, title: 'Money Analytics', desc: 'Visual dashboards, trends, budget vs. actual, and savings goals.', accent: '#007aff' },
+            { icon: <Target className="w-5 h-5" />, title: 'Financial Jars', desc: 'Set savings targets, allocate income, and track assets and debts.', accent: '#ff9500' },
+            { icon: <Calendar className="w-5 h-5" />, title: 'Life Calendar', desc: 'Visualize your life in weeks — a powerful perspective on what matters.', accent: '#af52de' },
+            { icon: <Star className="w-5 h-5" />, title: 'Manifest & Goals', desc: 'Life goals, affirmations, and bucket list in a dedicated personal space.', accent: '#ff2d55' },
+            { icon: <Heart className="w-5 h-5" />, title: 'Relationships', desc: 'Track contacts, log interactions, and nurture connections that matter.', accent: '#ff6b35' },
+            { icon: <Clock className="w-5 h-5" />, title: 'Time Visual', desc: 'Schedule and replay your day visually — see exactly where time goes.', accent: '#5856d6' },
+            { icon: <BarChart2 className="w-5 h-5" />, title: 'Dashboard', desc: 'Completion rates, overdue counts, velocity, and risk alerts.', accent: '#007aff', span: 2 },
+          ].map((f, i) => (
+            <Reveal key={f.title} delay={i * 50}>
+              <BentoCard {...f} />
+            </Reveal>
           ))}
         </div>
       </section>
 
-
-      {/* GDPR / Privacy */}
-      <section className="border-t py-20" style={{ borderColor: 'var(--border-color)' }}>
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="text-center mb-12">
-            <div className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-widest mb-4 px-3 py-1 rounded-full border" style={{ color: '#22c55e', borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 8%, transparent)' }}>
-              <ShieldCheck className="w-3.5 h-3.5" />
-              GDPR Compliant · Privacy First
-            </div>
-            <h2 className="text-[36px] font-bold tracking-tight mb-4">Your data belongs to you. Full stop.</h2>
-            <p className="text-[17px] max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
-              MaverNote is built on a simple principle: we are a tool, not a data broker. We never collect, sell, or share your personal data — ever.
-            </p>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12">
-            {[
-              {
-                icon: <EyeOff className="w-5 h-5" />,
-                title: 'Zero data collection',
-                desc: 'We do not track your behavior, sell your information, or use your data to train AI models. Your workspace is yours alone.',
-              },
-              {
-                icon: <Lock className="w-5 h-5" />,
-                title: '100% encrypted at rest',
-                desc: 'All data stored in your workspace — tasks, documents, finances, notes — is encrypted at rest using AES-256.',
-              },
-              {
-                icon: <Globe className="w-5 h-5" />,
-                title: 'Encrypted in transit',
-                desc: 'Every connection to MaverNote is protected by TLS 1.3. Your data is never transmitted in plain text.',
-              },
-              {
-                icon: <Server className="w-5 h-5" />,
-                title: 'You control your data',
-                desc: 'Export or permanently delete your account and all associated data at any time — no questions asked.',
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="p-5 rounded-xl border"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-              >
-                <div
-                  className="w-10 h-10 rounded-lg flex items-center justify-center mb-4"
-                  style={{ background: 'color-mix(in srgb, #22c55e 10%, transparent)', color: '#22c55e' }}
-                >
-                  {item.icon}
-                </div>
-                <h4 className="text-[15px] font-semibold mb-1.5">{item.title}</h4>
-                <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
+      {/* ═══════════ PRIVACY / GDPR ═══════════ */}
+      <section className="py-24" style={{ background: 'color-mix(in srgb, #22c55e 3%, var(--background))' }}>
+        <div className="max-w-[1200px] mx-auto px-6">
+          <Reveal>
+            <div className="text-center mb-14">
+              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
+                style={{ color: '#22c55e', borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 8%, transparent)' }}>
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Privacy First · GDPR Compliant
               </div>
+              <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Your data belongs to you. Full stop.</h2>
+              <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                We are a tool, not a data broker. We never collect, sell, or share your personal data — ever.
+              </p>
+            </div>
+          </Reveal>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+            {[
+              { icon: <EyeOff className="w-5 h-5" />, title: 'Zero tracking', desc: 'No behavior tracking. No data mining. No AI training on your data.' },
+              { icon: <Lock className="w-5 h-5" />, title: 'AES-256 at rest', desc: 'All workspace data encrypted at rest with military-grade encryption.' },
+              { icon: <Globe className="w-5 h-5" />, title: 'TLS 1.3 in transit', desc: 'Every connection protected. Data never transmitted in plain text.' },
+              { icon: <Server className="w-5 h-5" />, title: 'Full data control', desc: 'Export or permanently delete everything at any time. No questions asked.' },
+            ].map((item, i) => (
+              <Reveal key={item.title} delay={i * 60}>
+                <div className="p-6 rounded-2xl border h-full" style={{ borderColor: 'color-mix(in srgb, #22c55e 20%, var(--border-color))', background: 'var(--card-bg-solid)' }}>
+                  <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4"
+                    style={{ background: 'color-mix(in srgb, #22c55e 12%, transparent)', color: '#22c55e' }}>
+                    {item.icon}
+                  </div>
+                  <h4 className="text-[15px] font-semibold mb-1.5">{item.title}</h4>
+                  <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
+                </div>
+              </Reveal>
             ))}
           </div>
 
-          {/* GDPR compliance statement */}
-          <div
-            className="rounded-2xl border p-8 flex flex-col sm:flex-row items-start gap-6"
-            style={{ borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 5%, transparent)' }}
-          >
-            <div className="flex-shrink-0">
-              <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: 'color-mix(in srgb, #22c55e 15%, transparent)' }}>
-                <ShieldCheck className="w-7 h-7" style={{ color: '#22c55e' }} />
+          <Reveal delay={100}>
+            <div className="grid sm:grid-cols-3 gap-4 mb-10">
+              {[
+                { icon: <Fingerprint className="w-5 h-5" />, title: 'TOTP 2FA', desc: 'Two-factor with authenticator app support.' },
+                { icon: <Database className="w-5 h-5" />, title: 'Auto Backups', desc: 'Daily backups with one-click restore.' },
+                { icon: <ShieldCheck className="w-5 h-5" />, title: 'Rate Limiting', desc: 'OWASP protection against brute force and abuse.' },
+              ].map((item) => (
+                <div key={item.title} className="p-5 rounded-2xl border flex items-start gap-4" style={{ borderColor: 'color-mix(in srgb, #22c55e 15%, var(--border-color))', background: 'var(--card-bg-solid)' }}>
+                  <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{ background: 'color-mix(in srgb, #22c55e 12%, transparent)', color: '#22c55e' }}>
+                    {item.icon}
+                  </div>
+                  <div>
+                    <h4 className="text-[14px] font-semibold mb-0.5">{item.title}</h4>
+                    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+
+          <Reveal delay={150}>
+            <div className="rounded-2xl border p-8 flex flex-col sm:flex-row items-start gap-6"
+              style={{ borderColor: 'color-mix(in srgb, #22c55e 30%, var(--border-color))', background: 'color-mix(in srgb, #22c55e 4%, var(--card-bg-solid))' }}>
+              <div className="flex-shrink-0">
+                <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: 'color-mix(in srgb, #22c55e 15%, transparent)' }}>
+                  <ShieldCheck className="w-7 h-7" style={{ color: '#22c55e' }} />
+                </div>
+              </div>
+              <div>
+                <h3 className="text-[18px] font-bold mb-2">Full GDPR compliance</h3>
+                <p className="text-[14px] leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
+                  We collect only the minimum data to provide the service (email and hashed password). No tracking cookies, no third-party sharing, no analytics that identify users.
+                </p>
+                <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  You have full rights to access, correct, and permanently delete all your data at any time. Passwords are hashed with bcrypt (cost factor 12) and are never recoverable.
+                </p>
               </div>
             </div>
-            <div>
-              <h3 className="text-[18px] font-bold mb-2">Full GDPR compliance</h3>
-              <p className="text-[14px] leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
-                MaverNote complies with the General Data Protection Regulation (GDPR). We collect only the minimum data necessary to provide the service (your email and hashed password). We do not use cookies for tracking, do not share data with third parties, and do not run analytics that identify individual users.
-              </p>
-              <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                As a user, you have the right to access, correct, and permanently delete all data associated with your account at any time. Passwords are hashed with bcrypt (cost factor 12) and are never stored or recoverable in plain text.
-              </p>
-            </div>
-          </div>
+          </Reveal>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="border-t py-20 text-center" style={{ borderColor: 'var(--border-color)' }}>
-        <h2 className="text-[32px] font-bold tracking-tight mb-4">Ready to get organized?</h2>
-        <p className="text-[16px] mb-8" style={{ color: 'var(--text-secondary)' }}>
-          Create your free account in seconds. No credit card required. No data sold. Ever.
-        </p>
-        <Link
-          href="/register"
-          className="inline-flex items-center gap-2 text-[14px] font-semibold px-7 py-3.5 rounded-xl text-white transition-opacity hover:opacity-90 shadow-lg"
-          style={{ background: 'var(--primary)' }}
-        >
-          Get started for free
-          <ArrowRight className="w-4 h-4" />
-        </Link>
+      {/* ═══════════ FINAL CTA ═══════════ */}
+      <section className="relative py-28 text-center overflow-hidden">
+        <div className="hero-glow absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--primary) 10%, transparent), transparent 70%)' }} />
+        <Reveal>
+          <div className="relative z-[1]">
+            <h2 className="text-[36px] sm:text-[48px] font-extrabold tracking-[-0.02em] mb-5">
+              Ready to think clearly?
+            </h2>
+            <p className="text-[17px] mb-10 max-w-lg mx-auto" style={{ color: 'var(--text-secondary)' }}>
+              Join MaverNote and take control of your tasks, docs, finances, and life — all in one place.
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4">
+              <Link
+                href="/register"
+                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-4 rounded-2xl text-white transition-all hover:brightness-110 shadow-xl shadow-[var(--primary)]/30"
+                style={{ background: 'linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 85%, #af52de))' }}
+              >
+                Get started for free
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+            <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Free forever</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> No credit card</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
+            </p>
+          </div>
+        </Reveal>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t py-8" style={{ borderColor: 'var(--border-color)' }}>
-        <div className="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded flex items-center justify-center bg-[var(--primary)]">
+      {/* ═══════════ FOOTER ═══════════ */}
+      <footer className="border-t py-10" style={{ borderColor: 'var(--border-color)' }}>
+        <div className="max-w-[1200px] mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-[var(--primary)]">
               <CheckSquare className="w-3 h-3 text-white" />
             </div>
-            <span className="text-[13px] font-medium">MaverNote</span>
-          </div>
+            <span className="text-[13px] font-semibold">MaverNote</span>
+          </Link>
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="w-3 h-3" style={{ color: '#22c55e' }} />
             <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-              GDPR Compliant · No data collected · AES-256 encrypted
+              GDPR Compliant · Zero data collected · AES-256 encrypted
             </p>
           </div>
           <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
             &copy; {new Date().getFullYear()} MaverNote. All rights reserved.
           </p>
           <nav className="flex gap-4">
-            {['Login', 'Register'].map((item) => (
+            {[
+              { label: 'Login', href: '/login' },
+              { label: 'Register', href: '/register' },
+              { label: 'Privacy', href: '/privacy' },
+            ].map((item) => (
               <Link
-                key={item}
-                href={`/${item.toLowerCase()}`}
+                key={item.label}
+                href={item.href}
                 className="text-[12px] transition-colors hover:text-[var(--primary)]"
                 style={{ color: 'var(--text-tertiary)' }}
               >
-                {item}
+                {item.label}
               </Link>
             ))}
-            <Link
-              href="/privacy"
-              className="text-[12px] transition-colors hover:text-[var(--primary)]"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              Privacy Policy
-            </Link>
           </nav>
         </div>
       </footer>
