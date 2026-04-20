@@ -2484,7 +2484,7 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
       name: r.name, total: parseInt(r.total, 10), active: parseInt(r.active, 10), overdue: parseInt(r.overdue, 10),
     }));
 
-    const overdueCount = parseInt(overdueRow.count, 10) || 0;
+    const overdueCount = parseInt(overdueRow?.count, 10) || 0;
 
     const dueBuckets = [
       { label: 'Past due', count: parseInt(dueBucketRow?.past_due, 10) || 0 },
@@ -2587,8 +2587,8 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
     res.json(result);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
-    console.error('GET /api/dashboard-metrics error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('GET /api/dashboard-metrics error:', err?.message, err?.stack);
+    res.status(500).json({ error: 'Internal server error', detail: err?.message });
   }
 });
 
