@@ -83,6 +83,7 @@ const ALLOWED_UPDATE_FIELDS = {
   tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
   docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
   sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
+  notes: new Set(['title', 'content', 'icon', 'cover_url', 'parent_id', 'sort_order', 'is_favorite', 'is_archived', 'updated_at']),
   users: new Set(['timezone', 'email_notify'])
 };
 
@@ -2048,6 +2049,141 @@ async function loadTasksForCategory(categoryId, workspaceId, limit = 10000) {
   }
   return { tasks, categoryName };
 }
+
+// ── Notes ─────────────────────────────────────────────────────────────────────
+
+app.get('/api/notes', requireAuth, async (req, res) => {
+  try {
+    const workspaceId = req.query.workspace_id;
+    if (!workspaceId) return res.status(400).json({ error: 'workspace_id required' });
+    await assertWorkspaceAccess(req.user.id, workspaceId);
+    const rows = await db.queryAll(
+      'SELECT * FROM notes WHERE workspace_id = $1 AND is_archived = 0 ORDER BY parent_id NULLS FIRST, sort_order ASC, created_at ASC',
+      [workspaceId]
+    );
+    res.json(rows);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/notes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/notes/favorites', requireAuth, async (req, res) => {
+  try {
+    const workspaceId = req.query.workspace_id;
+    if (!workspaceId) return res.status(400).json({ error: 'workspace_id required' });
+    await assertWorkspaceAccess(req.user.id, workspaceId);
+    const rows = await db.queryAll(
+      'SELECT * FROM notes WHERE workspace_id = $1 AND is_favorite = 1 AND is_archived = 0 ORDER BY updated_at DESC',
+      [workspaceId]
+    );
+    res.json(rows);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/notes/favorites error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/notes/:id', requireAuth, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT * FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    res.json(note);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/notes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/notes', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { title, content, icon, cover_url, parent_id, workspace_id, sort_order } = req.body || {};
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id required' });
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    if (parent_id) {
+      const parent = await db.queryOne('SELECT id FROM notes WHERE id = $1 AND workspace_id = $2', [parent_id, workspace_id]);
+      if (!parent) return res.status(400).json({ error: 'Parent note not found' });
+    }
+    const id = uuidv4();
+    const now = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO notes (id, title, content, icon, cover_url, parent_id, workspace_id, created_by, sort_order, is_favorite, is_archived, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,0,$10,$10)`,
+      [id, (title || 'Untitled').slice(0, 500), content || '', icon || '', cover_url || '',
+       parent_id || null, workspace_id, req.user.id, sort_order ?? 0, now]
+    );
+    const note = await db.queryOne('SELECT * FROM notes WHERE id = $1', [id]);
+    broadcastEntityChange(workspace_id, 'note', 'created', id, note);
+    res.json(note);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/notes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/notes/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT * FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    const fields = req.body || {};
+    const allowed = ALLOWED_UPDATE_FIELDS.notes;
+    const updates = Object.keys(fields).filter(k => allowed.has(k));
+    if (updates.length === 0) return res.status(400).json({ error: 'No valid fields to update' });
+    // Validate new parent_id belongs to same workspace (prevent cross-workspace moves)
+    if ('parent_id' in fields && fields.parent_id) {
+      const parentNote = await db.queryOne(
+        'SELECT id FROM notes WHERE id = $1 AND workspace_id = $2',
+        [fields.parent_id, note.workspace_id]
+      );
+      if (!parentNote) return res.status(400).json({ error: 'Parent note not found in this workspace' });
+      // Prevent circular references: new parent must not be a descendant of this note
+      const descendants = await db.queryAll(
+        `WITH RECURSIVE tree(id) AS (
+           SELECT id FROM notes WHERE id = $1
+           UNION ALL SELECT n.id FROM notes n INNER JOIN tree t ON n.parent_id = t.id
+         ) SELECT id FROM tree`,
+        [req.params.id]
+      );
+      const descIds = new Set(descendants.map(r => r.id));
+      if (descIds.has(fields.parent_id)) {
+        return res.status(400).json({ error: 'Cannot move a note into one of its own sub-pages' });
+      }
+    }
+    // Always bump updated_at
+    if (!updates.includes('updated_at')) updates.push('updated_at');
+    const values = updates.map(k => k === 'updated_at' ? new Date().toISOString() : fields[k]);
+    const setClauses = updates.map((k, i) => `${k} = $${i + 2}`).join(', ');
+    await db.execute(`UPDATE notes SET ${setClauses} WHERE id = $1`, [req.params.id, ...values]);
+    const updated = await db.queryOne('SELECT * FROM notes WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(note.workspace_id, 'note', 'updated', req.params.id, updated);
+    res.json(updated);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/notes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/notes/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const note = await db.queryOne('SELECT * FROM notes WHERE id = $1', [req.params.id]);
+    if (!note) return res.status(404).json({ error: 'Note not found' });
+    await assertWorkspaceAccess(req.user.id, note.workspace_id);
+    await db.execute('DELETE FROM notes WHERE id = $1', [req.params.id]);
+    broadcastEntityChange(note.workspace_id, 'note', 'deleted', req.params.id, { id: req.params.id });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/notes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
 
 app.post('/api/shares', requireAuth, writeLimiter, async (req, res) => {
   try {

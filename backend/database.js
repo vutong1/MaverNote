@@ -643,6 +643,27 @@ CREATE INDEX IF NOT EXISTS idx_relationships_user_type ON relationships(user_id,
 CREATE INDEX IF NOT EXISTS idx_relationships_karma ON relationships(user_id, karma_score DESC);
 CREATE INDEX IF NOT EXISTS idx_rel_interactions_rel ON relationship_interactions(relationship_id, interaction_date DESC);
 CREATE INDEX IF NOT EXISTS idx_rel_interactions_user ON relationship_interactions(user_id, interaction_date DESC);
+
+-- ── Notes (Notion-like pages) ─────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT 'Untitled',
+  content TEXT NOT NULL DEFAULT '',
+  icon TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
+  parent_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_favorite INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_notes_workspace ON notes(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);
+CREATE INDEX IF NOT EXISTS idx_notes_workspace_parent ON notes(workspace_id, parent_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_notes_created_by ON notes(created_by);
 `;
 
 async function initSchema() {

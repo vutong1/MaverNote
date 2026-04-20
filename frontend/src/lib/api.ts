@@ -188,6 +188,20 @@ export const api = {
       fetchJSON<import('@/types').AssignableUser[]>(`/docs/${id}/assignable-users`),
   },
 
+  notes: {
+    list: (workspaceId: string) =>
+      fetchJSON<import('@/types').Note[]>(`/notes?workspace_id=${encodeURIComponent(workspaceId)}`),
+    favorites: (workspaceId: string) =>
+      fetchJSON<import('@/types').Note[]>(`/notes/favorites?workspace_id=${encodeURIComponent(workspaceId)}`),
+    get: (id: string) => fetchJSON<import('@/types').Note>(`/notes/${id}`),
+    create: (data: { title?: string; content?: string; icon?: string; cover_url?: string; parent_id?: string | null; workspace_id: string; sort_order?: number }) =>
+      fetchJSON<import('@/types').Note>('/notes', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Pick<import('@/types').Note, 'title' | 'content' | 'icon' | 'cover_url' | 'parent_id' | 'sort_order' | 'is_favorite' | 'is_archived'>>) =>
+      fetchJSON<import('@/types').Note>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/notes/${id}`, { method: 'DELETE' }),
+  },
+
   shares: {
     create: (data: { category_id?: string | null; doc_id?: string | null; scope?: string; mode?: string; is_public?: boolean; workspace_id: string }) =>
       fetchJSON<{ id: string; category_id: string | null; doc_id: string | null; scope: string; mode: string; is_public: number; created_at: string }>('/shares', { method: 'POST', body: JSON.stringify(data) }),

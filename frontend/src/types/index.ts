@@ -481,3 +481,19 @@ export type WsServerMessage =
   | WsAwarenessUpdate
   | WsCursorUpdate
   | { type: 'error'; message: string };
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  icon: string;
+  cover_url: string;
+  parent_id: string | null;
+  workspace_id: string;
+  created_by: string;
+  sort_order: number;
+  is_favorite: number;
+  is_archived: number;
+  created_at: string;
+  updated_at: string;
+}

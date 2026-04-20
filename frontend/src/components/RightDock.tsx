@@ -18,6 +18,7 @@ import {
   Sparkles,
   Wallet,
   Users,
+  BookOpen,
 } from 'lucide-react';
 
 interface DockItem {
@@ -69,6 +70,12 @@ const DOCK_ITEMS: DockItem[] = [
     label: 'Relationships',
     href: '/relationships',
     color: '#ff6b35',
+  },
+  {
+    icon: <BookOpen size={20} strokeWidth={1.8} />,
+    label: 'Notes',
+    href: '/notes',
+    color: '#5856d6',
   },
   {
     icon: <Bell size={20} strokeWidth={1.8} />,
