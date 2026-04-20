@@ -3862,8 +3862,10 @@ app.put('/api/auth/profile/settings', requireAuth, writeLimiter, async (req, res
       updates.push(`timezone = $${paramIdx++}`); params.push(timezone);
     }
     if (email_notify !== undefined) {
+      const emailStr = String(email_notify).trim();
+      if (emailStr !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr)) return res.status(400).json({ error: 'Invalid email format' });
       fieldUpdates.push('email_notify');
-      updates.push(`email_notify = $${paramIdx++}`); params.push(String(email_notify).slice(0, 200));
+      updates.push(`email_notify = $${paramIdx++}`); params.push(emailStr.slice(0, 200));
     }
     if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
     validateUpdateFields('users', fieldUpdates);

@@ -118,9 +118,12 @@ function SettingsInner() {
     if (activeTab !== 'profile') return;
     let cancelled = false;
     setProfileLoading(true);
+    setProfileMsg(null);
     api.profileSettings.get().then(s => {
       if (!cancelled) setProfileSettings(s);
-    }).catch(() => {}).finally(() => { if (!cancelled) setProfileLoading(false); });
+    }).catch(e => {
+      if (!cancelled) setProfileMsg(e instanceof Error ? e.message : 'Failed to load profile settings');
+    }).finally(() => { if (!cancelled) setProfileLoading(false); });
     return () => { cancelled = true; };
   }, [activeTab]);
 

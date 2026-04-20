@@ -119,10 +119,10 @@ function RegisterForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={6}
+                minLength={8}
                 className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--background)] px-3 py-2.5 text-[14px] outline-none focus:ring-2 focus:ring-[var(--primary)] transition-shadow pr-10"
                 style={{ color: 'var(--text-primary)' }}
-                placeholder="Min. 6 characters"
+                placeholder="Min. 8 characters"
               />
               <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }}>
                 {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
