@@ -383,6 +383,18 @@ function AiAgentsInner() {
       )}
 
       <div className="max-w-4xl mx-auto px-6 py-8">
+        {/* OpenAI data processing disclosure */}
+        <div
+          className="flex items-start gap-3 rounded-xl px-4 py-3 mb-6 text-[12px] leading-relaxed"
+          style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)', color: 'var(--text-secondary)' }}
+        >
+          <span className="text-[var(--primary)] font-bold flex-shrink-0 mt-0.5">ℹ</span>
+          <span>
+            AI features send the relevant content of your requests to the <strong style={{ color: 'var(--text-primary)' }}>OpenAI API</strong> to generate responses. Your email and account credentials are never shared. OpenAI does not use API data to train models by default. These features are entirely opt-in.{' '}
+            <a href="/privacy#third-party" className="underline text-[var(--primary)] hover:opacity-80">Privacy Policy</a>
+          </span>
+        </div>
+
         {tab === 'agents' && <AgentsTab execDocs={execDocs} loading={loading} />}
         {tab === 'prompt' && (
           <PromptTab
