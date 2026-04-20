@@ -626,7 +626,7 @@ function NotesPage() {
   const [noteShare, setNoteShare] = useState<NoteShare | null | undefined>(undefined);
 
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const titleAreaRef = useRef<HTMLTextAreaElement>(null);
+  const titleAreaRef = useRef<HTMLInputElement>(null);
   const showToast = useCallback((msg: string) => setToast(msg), []);
 
   // Current user
@@ -646,13 +646,7 @@ function NotesPage() {
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  // Auto-resize title textarea
-  useEffect(() => {
-    const el = titleAreaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = el.scrollHeight + 'px';
-  }, [titleValue]);
+
 
   // Load notes on workspace change
   useEffect(() => {
@@ -709,7 +703,7 @@ function NotesPage() {
     scheduleSave(currentNote.id, { content: html });
   }, [currentNote, scheduleSave]);
 
-  const handleTitleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+  const handleTitleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.replace(/\n/g, '');
     setTitleValue(val);
     if (!currentNote) return;
@@ -980,25 +974,53 @@ function NotesPage() {
               <Menu size={17} />
             </button>
 
-            {breadcrumbs.length > 0 && (
-              <div className="flex items-center gap-1 text-sm min-w-0 overflow-x-auto"
-                style={{ color: 'var(--text-tertiary)', scrollbarWidth: 'none' }}>
-                {breadcrumbs.map((crumb, i) => (
+            {currentNote && (
+              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                {/* Parent breadcrumbs */}
+                {breadcrumbs.slice(0, -1).map((crumb) => (
                   <span key={crumb.id} className="flex items-center gap-1 flex-shrink-0">
-                    {i > 0 && <span className="opacity-40">/</span>}
                     <button
                       onClick={() => handleSelectNote(crumb.id)}
-                      className="hover:underline truncate"
-                      style={{
-                        maxWidth: 140,
-                        color: i === breadcrumbs.length - 1 ? 'var(--text-primary)' : 'var(--text-secondary)',
-                        fontWeight: i === breadcrumbs.length - 1 ? 600 : 400,
-                      }}>
+                      className="text-sm hover:underline truncate"
+                      style={{ maxWidth: 100, color: 'var(--text-tertiary)' }}>
                       {crumb.icon && <span className="mr-0.5">{crumb.icon}</span>}
                       {crumb.title || 'Untitled'}
                     </button>
+                    <span className="text-sm opacity-40" style={{ color: 'var(--text-tertiary)' }}>/</span>
                   </span>
                 ))}
+
+                {/* Emoji picker in navbar */}
+                <div className="relative flex-shrink-0">
+                  <button
+                    onClick={() => setShowEmojiPicker(v => !v)}
+                    className="rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors p-0.5 leading-none"
+                    style={{ fontSize: 18 }} title="Change icon">
+                    {currentNote.icon || <span style={{ fontSize: 16, opacity: 0.3 }}>📄</span>}
+                  </button>
+                  {showEmojiPicker && (
+                    <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmojiPicker(false)} />
+                  )}
+                </div>
+
+                {/* Editable title in navbar */}
+                <input
+                  ref={titleAreaRef}
+                  value={titleValue}
+                  onChange={handleTitleChange}
+                  onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
+                  placeholder={currentNote.type === 'section' ? 'Section title' : 'Untitled'}
+                  className="flex-1 min-w-0 bg-transparent outline-none font-semibold text-sm"
+                  style={{ color: 'var(--text-primary)' }}
+                />
+
+                {/* Section badge */}
+                {currentNote.type === 'section' && (
+                  <div className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
+                    style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
+                    <Folder size={10} /> Section
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1092,54 +1114,13 @@ function NotesPage() {
               </div>
             )}
 
-            {/* Scrollable */}
-            <div className="flex-1 overflow-y-auto flex flex-col">
-              <div className="min-h-full flex flex-col"
-                style={{ padding: '12px 48px 40px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
-
-                {/* Emoji + title row */}
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="relative inline-block flex-shrink-0">
-                    <button
-                      onClick={() => setShowEmojiPicker(v => !v)}
-                      className="rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors p-1 leading-none"
-                      style={{ fontSize: 30 }} title="Change icon">
-                      {currentNote.icon || <span style={{ fontSize: 26, opacity: 0.2 }}>📄</span>}
-                    </button>
-                    {showEmojiPicker && (
-                      <EmojiPicker
-                        onSelect={handleEmojiSelect}
-                        onClose={() => setShowEmojiPicker(false)}
-                      />
-                    )}
-                  </div>
-
-                  {/* Section badge */}
-                  {currentNote.type === 'section' && (
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium"
-                      style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
-                      <Folder size={11} /> Section
-                    </div>
-                  )}
-                </div>
-
-                {/* Title */}
-                <textarea
-                  ref={titleAreaRef}
-                  value={titleValue}
-                  onChange={handleTitleChange}
-                  onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
-                  placeholder={currentNote.type === 'section' ? 'Section title' : 'Untitled'}
-                  rows={1}
-                  className="w-full bg-transparent outline-none font-bold leading-tight break-words resize-none overflow-hidden"
-                  style={{ fontSize: 'clamp(26px, 5vw, 40px)', color: 'var(--text-primary)', marginBottom: 10 }}
-                />
-
+            {/* Scrollable – grows with content */}
+            <div className="flex-1 overflow-y-auto">
+              <div style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
                 <RichTextEditor
                   key={currentNote.id}
                   content={currentNote.content}
                   onUpdate={handleContentUpdate}
-                  grow
                 />
               </div>
             </div>
