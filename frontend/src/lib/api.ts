@@ -394,7 +394,7 @@ export const api = {
     refresh: () => fetchJSON<{ user: import('@/types').User; tokenExpiresAt: number }>('/auth/refresh', { method: 'POST', body: '{}' }),
     logout: () => fetchJSON<{ success: boolean }>('/auth/logout', { method: 'POST', body: '{}' }),
     wsTicket: () => fetchJSON<{ ticket: string }>('/auth/ws-ticket'),
-    updateProfile: (data: { name?: string; password?: string }) =>
+    updateProfile: (data: { name?: string; password?: string; current_password?: string }) =>
       fetchJSON<{ user: import('@/types').User }>('/auth/profile', {
         method: 'PUT', body: JSON.stringify(data),
       }),

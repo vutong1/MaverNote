@@ -293,12 +293,17 @@ router.post('/logout', requireAuth, async (req, res) => {
 // PUT /api/auth/profile
 router.put('/profile', requireAuth, async (req, res) => {
   try {
-    const { name, password } = req.body;
+    const { name, password, current_password } = req.body;
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Cannot update API token profile' });
     const sets = []; const vals = []; let idx = 1;
     if (name !== undefined) { const n = String(name).trim(); if (n.length > 100) return res.status(400).json({ error: 'Name too long' }); sets.push(`name = $${idx++}`); vals.push(n); }
     if (password) {
+      if (!current_password) return res.status(400).json({ error: 'Current password is required to set a new password' });
       if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      const userRow = await queryOne('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+      if (!userRow) return res.status(404).json({ error: 'User not found' });
+      const match = await bcrypt.compare(String(current_password), userRow.password_hash);
+      if (!match) return res.status(400).json({ error: 'Current password is incorrect' });
       sets.push(`password_hash = $${idx++}`);
       vals.push(await bcrypt.hash(String(password), 12));
       sets.push('token_version = COALESCE(token_version, 0) + 1');

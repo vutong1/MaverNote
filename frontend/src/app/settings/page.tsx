@@ -77,6 +77,14 @@ function SettingsInner() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
 
+  // Change password state
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [cpCurrent, setCpCurrent] = useState('');
+  const [cpNew, setCpNew] = useState('');
+  const [cpConfirm, setCpConfirm] = useState('');
+  const [cpLoading, setCpLoading] = useState(false);
+  const [cpMsg, setCpMsg] = useState<{ text: string; isError: boolean } | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setBrowserNotify(localStorage.getItem('mavernote_browser_notify') !== '0');
@@ -254,6 +262,23 @@ function SettingsInner() {
     } catch (e) {
       setDeleteMsg(e instanceof Error ? e.message : 'Deletion failed');
       setDeleteLoading(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setCpMsg(null);
+    if (cpNew !== cpConfirm) { setCpMsg({ text: 'New passwords do not match', isError: true }); return; }
+    if (cpNew.length < 8) { setCpMsg({ text: 'Password must be at least 8 characters', isError: true }); return; }
+    setCpLoading(true);
+    try {
+      await api.auth.updateProfile({ current_password: cpCurrent, password: cpNew });
+      setCpMsg({ text: 'Password changed successfully. You may need to log in again on other devices.', isError: false });
+      setCpCurrent(''); setCpNew(''); setCpConfirm('');
+      setChangingPassword(false);
+    } catch (e) {
+      setCpMsg({ text: e instanceof Error ? e.message : 'Failed to change password', isError: true });
+    } finally {
+      setCpLoading(false);
     }
   };
 
@@ -785,6 +810,83 @@ function SettingsInner() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Change Password */}
+            <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 text-mav-primary font-semibold">
+                  <ShieldCheck size={18} className="text-[var(--primary)]" />
+                  Change Password
+                </div>
+                {!changingPassword && (
+                  <button
+                    type="button"
+                    onClick={() => { setChangingPassword(true); setCpMsg(null); }}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity"
+                  >
+                    Change password
+                  </button>
+                )}
+              </div>
+
+              {cpMsg && (
+                <div className={`rounded-lg p-3 text-[13px] ${cpMsg.isError ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700' : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'}`}>
+                  {cpMsg.text}
+                </div>
+              )}
+
+              {changingPassword && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[12px] font-medium text-mav-secondary block mb-1">Current password</label>
+                    <input
+                      type="password"
+                      value={cpCurrent}
+                      onChange={e => setCpCurrent(e.target.value)}
+                      placeholder="Enter current password"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12px] font-medium text-mav-secondary block mb-1">New password</label>
+                    <input
+                      type="password"
+                      value={cpNew}
+                      onChange={e => setCpNew(e.target.value)}
+                      placeholder="At least 8 characters"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12px] font-medium text-mav-secondary block mb-1">Confirm new password</label>
+                    <input
+                      type="password"
+                      value={cpConfirm}
+                      onChange={e => setCpConfirm(e.target.value)}
+                      placeholder="Repeat new password"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    />
+                  </div>
+                  <div className="flex gap-2 justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => { setChangingPassword(false); setCpCurrent(''); setCpNew(''); setCpConfirm(''); setCpMsg(null); }}
+                      className="px-4 py-2 text-xs text-mav-secondary bg-[var(--sidebar-hover)] rounded-lg"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cpLoading || !cpCurrent || !cpNew || !cpConfirm}
+                      onClick={handleChangePassword}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg disabled:opacity-50"
+                    >
+                      {cpLoading ? 'Saving…' : 'Save new password'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
