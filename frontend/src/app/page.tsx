@@ -182,10 +182,8 @@ export default function LandingPage() {
       <section className="relative pt-32 pb-4 sm:pt-44 sm:pb-8">
         <div className="max-w-[1200px] mx-auto px-6 text-center">
           <Reveal>
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.15em] mb-8 px-4 py-1.5 rounded-full border"
-              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 20%, transparent)', background: 'color-mix(in srgb, var(--primary) 5%, transparent)' }}>
-              <Sparkles className="w-3.5 h-3.5" />
-              AI-Native Productivity Platform
+            <div className="text-[13px] font-bold tracking-[-0.01em] mb-8" style={{ color: 'var(--text-secondary)' }}>
+              MaverNote
             </div>
           </Reveal>
 
@@ -236,7 +234,7 @@ export default function LandingPage() {
       {/* ═══════════ APP PREVIEW ═══════════ */}
       <section className="max-w-[1200px] mx-auto px-6 pt-12 pb-28">
         <Reveal delay={300}>
-          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380 }}>
+          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380, background: 'white', borderRadius: 24, padding: 20, boxShadow: '0 8px 40px rgba(0,0,0,0.10), 0 2px 12px rgba(0,0,0,0.06)' }}>
             {/* ── Main: Table View ── */}
             <div
               className="lg:col-span-3 rounded-2xl border overflow-hidden flex flex-col"

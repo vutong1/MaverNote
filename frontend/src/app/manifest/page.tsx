@@ -129,36 +129,36 @@ function BucketCard({ item, onToggle, onEdit, onDelete }: { item: BucketItem; on
   return (
     <div style={{
       background: item.completed ? 'color-mix(in srgb, var(--card-bg) 60%, transparent)' : 'var(--card-bg)',
-      border: '1px solid var(--border-color)', borderRadius: 16, padding: '16px',
+      border: '1px solid var(--border-color)', borderRadius: 18, padding: '15px 16px 15px 20px',
       display: 'flex', gap: 12, alignItems: 'flex-start',
-      opacity: item.completed ? 0.65 : 1, transition: 'all 0.2s ease',
+      opacity: item.completed ? 0.68 : 1, transition: 'all 0.2s ease',
       position: 'relative', overflow: 'hidden',
     }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: cat?.color ?? 'var(--primary)', borderRadius: '16px 0 0 16px' }} />
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: cat?.color ?? 'var(--primary)', borderRadius: '18px 0 0 18px' }} />
       <button onClick={onToggle} style={{
-        width: 40, height: 40, borderRadius: 12, flexShrink: 0,
+        width: 42, height: 42, borderRadius: 13, flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: item.completed ? `color-mix(in srgb, ${cat?.color ?? 'var(--primary)'} 20%, transparent)` : `color-mix(in srgb, ${cat?.color ?? 'var(--primary)'} 10%, transparent)`,
-        border: `1.5px solid ${item.completed ? cat?.color ?? 'var(--primary)' : 'var(--border-color)'}`,
-        cursor: 'pointer', fontSize: 18, transition: 'all 0.2s ease',
+        background: item.completed ? `${cat?.color ?? 'var(--primary)'}20` : 'var(--sidebar-hover)',
+        border: `2px solid ${item.completed ? cat?.color ?? 'var(--primary)' : 'var(--border-color)'}`,
+        cursor: 'pointer', fontSize: 20, transition: 'all 0.2s ease',
       }}>
-        {item.completed ? <Check size={18} style={{ color: cat?.color ?? 'var(--primary)' }} /> : <span>{item.emoji}</span>}
+        {item.completed ? <Check size={17} style={{ color: cat?.color ?? 'var(--primary)' }} strokeWidth={3} /> : <span>{item.emoji}</span>}
       </button>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)', textDecoration: item.completed ? 'line-through' : 'none' }}>{item.title}</span>
-          <span style={{ fontSize: 11, fontWeight: 500, padding: '2px 7px', borderRadius: 20, background: pri.bg, color: pri.color }}>{pri.label}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 5, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', textDecoration: item.completed ? 'line-through' : 'none', lineHeight: 1.3 }}>{item.title}</span>
+          <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 20, background: pri.bg, color: pri.color }}>{pri.label}</span>
         </div>
-        {item.description && <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 8px', lineHeight: 1.5 }}>{item.description}</p>}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4 }}><span>{cat?.icon}</span> {cat?.label}</span>
-          {item.targetDate && <span style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 3 }}><Clock size={10} /> {item.targetDate}</span>}
-          {item.completed && item.completedAt && <span style={{ fontSize: 11, color: '#34c759', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Check size={10} /> Done {new Date(item.completedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</span>}
+        {item.description && <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 8px', lineHeight: 1.55 }}>{item.description}</p>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}><span style={{ display: 'flex' }}>{cat?.icon}</span> {cat?.label}</span>
+          {item.targetDate && <span style={{ fontSize: 11, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 3 }}><Calendar size={11} /> By {item.targetDate}</span>}
+          {item.completed && item.completedAt && <span style={{ fontSize: 11, color: '#34c759', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 500 }}><Check size={10} /> Done {new Date(item.completedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</span>}
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-        <button onClick={onEdit} style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Pencil size={13} /></button>
-        <button onClick={onDelete} style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={13} /></button>
+      <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+        <button onClick={onEdit} style={{ width: 30, height: 30, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 9, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Pencil size={13} /></button>
+        <button onClick={onDelete} style={{ width: 30, height: 30, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 9, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={13} /></button>
       </div>
     </div>
   );
@@ -169,40 +169,40 @@ function GoalCard({ goal, onEdit, onDelete, onProgressChange }: { goal: Goal; on
   const status = STATUS_CONFIG[goal.status];
   const completedMilestones = goal.milestones.filter(m => m.completed).length;
   return (
-    <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 16, padding: '16px', display: 'flex', flexDirection: 'column', gap: 12, position: 'relative', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: cat?.color ?? 'var(--primary)', borderRadius: '16px 0 0 16px' }} />
+    <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 18, padding: '16px 16px 16px 20px', display: 'flex', flexDirection: 'column', gap: 14, position: 'relative', overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: cat?.color ?? 'var(--primary)', borderRadius: '18px 0 0 18px' }} />
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <div style={{ width: 44, height: 44, borderRadius: 14, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${cat?.color ?? 'var(--primary)'} 12%, transparent)`, fontSize: 22 }}>{goal.emoji}</div>
+        <div style={{ width: 46, height: 46, borderRadius: 15, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${cat?.color ?? 'var(--primary)'}18`, fontSize: 24 }}>{goal.emoji}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
-            <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{goal.title}</span>
-            <span style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, color: status.color, background: `${status.color}18`, borderRadius: 20, padding: '2px 8px' }}>{status.icon} {status.label}</span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 5 }}>
+            <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.3 }}>{goal.title}</span>
+            <span style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, color: status.color, background: `${status.color}18`, borderRadius: 20, padding: '2px 9px', fontWeight: 600 }}>{status.icon} {status.label}</span>
           </div>
-          {goal.description && <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>{goal.description}</p>}
+          {goal.description && <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>{goal.description}</p>}
         </div>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button onClick={onEdit} style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Pencil size={13} /></button>
-          <button onClick={onDelete} style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={13} /></button>
+        <div style={{ display: 'flex', gap: 2 }}>
+          <button onClick={onEdit} style={{ width: 30, height: 30, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 9, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Pencil size={13} /></button>
+          <button onClick={onDelete} style={{ width: 30, height: 30, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 9, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={13} /></button>
         </div>
       </div>
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Progress</span>
-          <span style={{ fontSize: 13, fontWeight: 700, color: cat?.color ?? 'var(--primary)' }}>{goal.progress}%</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>Progress</span>
+          <span style={{ fontSize: 13, fontWeight: 800, color: cat?.color ?? 'var(--primary)' }}>{goal.progress}%</span>
         </div>
-        <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 999, overflow: 'hidden', cursor: 'pointer' }}
+        <div style={{ height: 7, background: 'var(--sidebar-hover)', borderRadius: 999, overflow: 'hidden', cursor: 'pointer' }}
           onClick={e => {
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const pct = Math.round(((e.clientX - rect.left) / rect.width) * 100);
             onProgressChange(Math.max(0, Math.min(100, pct)));
           }}>
-          <div style={{ height: '100%', width: `${goal.progress}%`, background: cat?.color ?? 'var(--primary)', borderRadius: 999, transition: 'width 0.3s ease' }} />
+          <div style={{ height: '100%', width: `${goal.progress}%`, background: `linear-gradient(90deg, ${cat?.color ?? 'var(--primary)'}cc, ${cat?.color ?? 'var(--primary)'})`, borderRadius: 999, transition: 'width 0.3s ease' }} />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-        {goal.milestones.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Target size={11} /> {completedMilestones}/{goal.milestones.length} milestones</span>}
-        <span style={{ fontSize: 12, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4 }}><span>{cat?.icon}</span> {cat?.label}</span>
-        {goal.targetDate && <span style={{ fontSize: 12, color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Calendar size={11} /> {goal.targetDate}</span>}
+        {goal.milestones.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Target size={11} /> {completedMilestones}/{goal.milestones.length} milestones</span>}
+        <span style={{ fontSize: 12, color: cat?.color, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}><span style={{ display: 'flex' }}>{cat?.icon}</span> {cat?.label}</span>
+        {goal.targetDate && <span style={{ fontSize: 12, color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Calendar size={11} /> {goal.targetDate}</span>}
       </div>
     </div>
   );
@@ -356,6 +356,27 @@ function GoalForm({ initial, onSave, onClose }: { initial?: Partial<Goal>; onSav
         </button>
       </div>
     </>
+  );
+}
+
+// ── Circle Progress ───────────────────────────────────────────────────────────
+
+function CircleProgress({ value, size = 72, strokeWidth = 6 }: { value: number; size?: number; strokeWidth?: number }) {
+  const r = (size - strokeWidth) / 2;
+  const circ = 2 * Math.PI * r;
+  const filled = circ * (Math.min(100, Math.max(0, value)) / 100);
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: 'rotate(-90deg)', display: 'block' }}>
+      <defs>
+        <linearGradient id="manifest-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ff2d55" />
+          <stop offset="100%" stopColor="#af52de" />
+        </linearGradient>
+      </defs>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-color)" strokeWidth={strokeWidth} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="url(#manifest-ring-grad)" strokeWidth={strokeWidth}
+        strokeDasharray={`${filled} ${circ - filled}`} strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -514,213 +535,297 @@ export default function ManifestPage() {
     catch { const fresh = await mfetch<Affirmation[]>('/manifest/affirmations'); setAffirmations(fresh); }
   };
 
+  const featuredAffirmation = affirmations.length > 0 ? affirmations[0] : null;
+  const overallTotal = buckets.length + goals.length;
+  const overallDone = bucketDone + goalsDone;
+  const overallPct = overallTotal > 0 ? Math.round((overallDone / overallTotal) * 100) : 0;
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--text-primary)', fontFamily: 'var(--font-inter), -apple-system, sans-serif' }}>
       {/* Header */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 24px' }}>
-        <div style={{ maxWidth: 960, margin: '0 auto', height: 56, display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)', borderBottom: '1px solid var(--border-color)', padding: '0 28px' }}>
+        <div style={{ maxWidth: 1400, margin: '0 auto', height: 60, display: 'flex', alignItems: 'center', gap: 14 }}>
           <button
             type="button"
             onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 10 }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 10, fontSize: 13, fontWeight: 500, flexShrink: 0 }}
           >
-            <ChevronLeft size={16} /> Home
+            <ChevronLeft size={15} /> Home
           </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #ff2d55, #af52de)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Sparkles size={16} color="#fff" />
+          <div style={{ width: 1, height: 22, background: 'var(--border-color)', flexShrink: 0 }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 12, background: 'linear-gradient(135deg, #ff2d55, #af52de)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 10px rgba(255,45,85,0.28)', flexShrink: 0 }}>
+              <Sparkles size={18} color="#fff" />
             </div>
             <div>
-              <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Manifest</h1>
+              <h1 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.3px' }}>Manifest</h1>
               <p style={{ margin: 0, fontSize: 11, color: 'var(--text-secondary)' }}>Your life goals & bucket list</p>
             </div>
           </div>
-          <button onClick={() => { if (activeTab === 'bucket') setShowModal('add_bucket'); else if (activeTab === 'goals') setShowModal('add_goal'); else if (newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 12, border: 'none', background: activeTab === 'goals' ? '#ff2d55' : 'var(--primary)', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer', opacity: saving ? 0.7 : 1 }}>
-            <Plus size={15} /> Add {activeTab === 'bucket' ? 'Item' : activeTab === 'goals' ? 'Goal' : 'Affirmation'}
+          <div style={{ flex: 1 }} />
+          <button
+            onClick={() => { if (activeTab === 'bucket') setShowModal('add_bucket'); else if (activeTab === 'goals') setShowModal('add_goal'); else if (newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 20px', borderRadius: 12, border: 'none', background: activeTab === 'goals' ? '#ff2d55' : activeTab === 'affirmations' ? '#af52de' : 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: saving ? 0.7 : 1, flexShrink: 0 }}
+          >
+            <Plus size={16} /> Add {activeTab === 'bucket' ? 'Item' : activeTab === 'goals' ? 'Goal' : 'Affirmation'}
           </button>
         </div>
       </div>
 
-      <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 24px 80px' }}>
-        {/* Stats bar */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 24 }}>
-          {([
-            { label: 'Bucket Items', value: buckets.length, sub: `${bucketDone} completed`, color: '#ff9500', icon: <CheckCircle2 size={20} /> },
-            { label: 'Life Goals', value: goals.length, sub: `${goalsDone} achieved`, color: '#ff2d55', icon: <Target size={20} /> },
-            { label: 'In Progress', value: goalsInProgress, sub: 'goals active', color: '#007aff', icon: <Rocket size={20} /> },
-            { label: 'Avg Progress', value: `${avgGoalProgress}%`, sub: 'across all goals', color: '#34c759', icon: <BarChart2 size={20} /> },
-            { label: 'Affirmations', value: affirmations.length, sub: 'positive statements', color: '#af52de', icon: <Sparkles size={20} /> },
-          ] as const).map(s => (
-            <div key={s.label} style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 14, padding: '14px 16px' }}>
-              <div style={{ marginBottom: 4, color: s.color }}>{s.icon}</div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: s.color, lineHeight: 1 }}>{loading ? '—' : s.value}</div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>{s.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 1 }}>{s.sub}</div>
+      {/* Two-column layout */}
+      <div className="manifest-layout" style={{ maxWidth: 1400, margin: '0 auto', padding: '28px 28px 80px' }}>
+
+        {/* ── Main content column ── */}
+        <div>
+          {/* Tabs */}
+          <div style={{ display: 'flex', gap: 4, marginBottom: 22, background: 'var(--card-bg)', padding: 4, borderRadius: 14, border: '1px solid var(--border-color)', width: 'fit-content' }}>
+            {([
+              { id: 'bucket', label: 'Bucket List', icon: <CheckCircle2 size={14} />, count: buckets.length },
+              { id: 'goals', label: 'Life Goals', icon: <Target size={14} />, count: goals.length },
+              { id: 'affirmations', label: 'Affirmations', icon: <Sparkles size={14} />, count: affirmations.length },
+            ] as const).map(t => (
+              <button key={t.id} onClick={() => { setActiveTab(t.id); setFilterCategory('all'); setFilterStatus('all'); }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: activeTab === t.id ? 'var(--card-bg-solid)' : 'transparent', color: activeTab === t.id ? 'var(--text-primary)' : 'var(--text-secondary)', boxShadow: activeTab === t.id ? '0 1px 6px var(--shadow-color)' : 'none', transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 6 }}>
+                {t.icon} {t.label}
+                <span style={{ fontSize: 11, fontWeight: 700, background: activeTab === t.id ? 'var(--primary-light)' : 'var(--sidebar-hover)', color: activeTab === t.id ? 'var(--primary)' : 'var(--text-tertiary)', borderRadius: 20, padding: '1px 7px' }}>{t.count}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Category + status chip filters */}
+          {activeTab !== 'affirmations' && (
+            <div style={{ marginBottom: 22 }}>
+              <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 10 }}>
+                <button onClick={() => setFilterCategory('all')}
+                  style={{ padding: '5px 14px', borderRadius: 20, border: `1.5px solid ${filterCategory === 'all' ? 'var(--primary)' : 'var(--border-color)'}`, background: filterCategory === 'all' ? 'var(--primary-light)' : 'transparent', color: filterCategory === 'all' ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                  All
+                </button>
+                {(activeTab === 'bucket' ? BUCKET_CATEGORIES : GOAL_CATEGORIES).map(cat => (
+                  <button key={cat.value} onClick={() => setFilterCategory(cat.value === filterCategory ? 'all' : cat.value)}
+                    style={{ padding: '5px 14px', borderRadius: 20, border: `1.5px solid ${filterCategory === cat.value ? cat.color : 'var(--border-color)'}`, background: filterCategory === cat.value ? `${cat.color}18` : 'transparent', color: filterCategory === cat.value ? cat.color : 'var(--text-secondary)', fontWeight: 600, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    {cat.icon} {cat.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {activeTab === 'bucket'
+                  ? ([['all', 'All'], ['pending', 'Pending'], ['done', 'Completed']] as [string, string][]).map(([v, l]) => (
+                    <button key={v} onClick={() => setFilterStatus(v)}
+                      style={{ padding: '4px 12px', borderRadius: 20, border: `1.5px solid ${filterStatus === v ? 'var(--text-secondary)' : 'var(--border-color)'}`, background: filterStatus === v ? 'var(--sidebar-hover)' : 'transparent', color: filterStatus === v ? 'var(--text-primary)' : 'var(--text-tertiary)', fontWeight: 600, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+                  ))
+                  : ([['all', 'All'], ...Object.entries(STATUS_CONFIG).map(([k, v]) => [k, v.label])] as [string, string][]).map(([v, l]) => (
+                    <button key={v} onClick={() => setFilterStatus(v)}
+                      style={{ padding: '4px 12px', borderRadius: 20, border: `1.5px solid ${filterStatus === v ? 'var(--text-secondary)' : 'var(--border-color)'}`, background: filterStatus === v ? 'var(--sidebar-hover)' : 'transparent', color: filterStatus === v ? 'var(--text-primary)' : 'var(--text-tertiary)', fontWeight: 600, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+                  ))
+                }
+              </div>
             </div>
-          ))}
-        </div>
+          )}
 
-        {/* Tabs */}
-        <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--card-bg)', padding: 4, borderRadius: 14, border: '1px solid var(--border-color)', width: 'fit-content' }}>
-          {([
-            { id: 'bucket', label: 'Bucket List', icon: <CheckCircle2 size={14} />, count: buckets.length },
-            { id: 'goals', label: 'Life Goals', icon: <Target size={14} />, count: goals.length },
-            { id: 'affirmations', label: 'Affirmations', icon: <Sparkles size={14} />, count: affirmations.length },
-          ] as const).map(t => (
-            <button key={t.id} onClick={() => { setActiveTab(t.id); setFilterCategory('all'); setFilterStatus('all'); }}
-              style={{ padding: '8px 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: activeTab === t.id ? 'var(--card-bg-solid)' : 'transparent', color: activeTab === t.id ? 'var(--text-primary)' : 'var(--text-secondary)', boxShadow: activeTab === t.id ? '0 1px 6px var(--shadow-color)' : 'none', transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 6 }}>
-              {t.icon} {t.label}
-              <span style={{ fontSize: 11, fontWeight: 700, background: activeTab === t.id ? 'var(--primary-light)' : 'var(--sidebar-hover)', color: activeTab === t.id ? 'var(--primary)' : 'var(--text-tertiary)', borderRadius: 20, padding: '1px 7px' }}>{t.count}</span>
-            </button>
-          ))}
-        </div>
+          {/* Affirmation input row */}
+          {activeTab === 'affirmations' && (
+            <div style={{ marginBottom: 22 }}>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <input style={{ ...inputStyle, flex: 1 }} value={newAffirmation} onChange={e => setNewAffirmation(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
+                  placeholder="I am capable of achieving everything I set my mind to..." />
+                <button onClick={() => { if (newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
+                  style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: '#af52de', color: '#fff', fontWeight: 600, cursor: 'pointer' }}><Plus size={16} /></button>
+              </div>
+            </div>
+          )}
 
-        {/* Filters */}
-        {activeTab !== 'affirmations' && (
-          <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-            {activeTab === 'bucket' && (
-              <>
-                <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} style={{ ...inputStyle, width: 'auto', fontSize: 13, padding: '6px 12px' }}>
-                  <option value="all">All Categories</option>
-                  {BUCKET_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.icon} {c.label}</option>)}
-                </select>
-                <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ ...inputStyle, width: 'auto', fontSize: 13, padding: '6px 12px' }}>
-                  <option value="all">All</option>
-                  <option value="pending">Pending</option>
-                  <option value="done">Completed</option>
-                </select>
-              </>
-            )}
-            {activeTab === 'goals' && (
-              <>
-                <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} style={{ ...inputStyle, width: 'auto', fontSize: 13, padding: '6px 12px' }}>
-                  <option value="all">All Categories</option>
-                  {GOAL_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.icon} {c.label}</option>)}
-                </select>
-                <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ ...inputStyle, width: 'auto', fontSize: 13, padding: '6px 12px' }}>
-                  <option value="all">All Status</option>
-                  {Object.entries(STATUS_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-                </select>
-              </>
-            )}
-          </div>
-        )}
-
-        {loading ? (
-          <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-            <div style={{ marginBottom: 12, opacity: 0.5, display: 'flex', justifyContent: 'center' }}><Loader2 size={32} /></div>
-            <div style={{ fontSize: 14 }}>Loading your manifest...</div>
-          </div>
-        ) : (
-          <>
-            {/* Bucket List Tab */}
-            {activeTab === 'bucket' && (
-              <div>
-                {filteredBuckets.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                    <div style={{ fontSize: 52, marginBottom: 12, display: 'flex', justifyContent: 'center', color: '#ff9500' }}><CheckCircle2 size={52} /></div>
-                    <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>Your bucket list is empty</div>
-                    <div style={{ fontSize: 14 }}>Add things you want to do before you die</div>
-                    <button onClick={() => setShowModal('add_bucket')} style={{ marginTop: 20, padding: '10px 24px', borderRadius: 12, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>Add First Item</button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {filterCategory === 'all' ? (
-                      BUCKET_CATEGORIES.filter(cat => filteredBuckets.some(b => b.category === cat.value)).map(cat => {
-                        const items = filteredBuckets.filter(b => b.category === cat.value);
-                        return (
-                          <div key={cat.value}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, marginTop: 8 }}>
-                              <span style={{ fontSize: 18 }}>{cat.icon}</span>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: cat.color }}>{cat.label}</span>
-                              <span style={{ fontSize: 12, color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)', borderRadius: 20, padding: '1px 8px' }}>{items.filter(i => !i.completed).length} pending · {items.filter(i => i.completed).length} done</span>
+          {/* Content */}
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)' }}>
+              <div style={{ marginBottom: 12, opacity: 0.4, display: 'flex', justifyContent: 'center' }}><Loader2 size={32} /></div>
+              <div style={{ fontSize: 14 }}>Loading your manifest...</div>
+            </div>
+          ) : (
+            <>
+              {/* Bucket List Tab */}
+              {activeTab === 'bucket' && (
+                <div>
+                  {filteredBuckets.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)' }}>
+                      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'center' }}>
+                        <div style={{ width: 80, height: 80, borderRadius: 24, background: '#ff950018', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <CheckCircle2 size={40} color="#ff9500" />
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>Your bucket list is empty</div>
+                      <div style={{ fontSize: 14, maxWidth: 320, margin: '0 auto 20px' }}>Add things you want to do before you die — adventures, experiences, milestones</div>
+                      <button onClick={() => setShowModal('add_bucket')} style={{ padding: '11px 28px', borderRadius: 14, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>Add First Item</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {filterCategory === 'all' ? (
+                        BUCKET_CATEGORIES.filter(cat => filteredBuckets.some(b => b.category === cat.value)).map(cat => {
+                          const items = filteredBuckets.filter(b => b.category === cat.value);
+                          return (
+                            <div key={cat.value}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, marginTop: 8 }}>
+                                <span style={{ fontSize: 16, display: 'flex' }}>{cat.icon}</span>
+                                <span style={{ fontSize: 13, fontWeight: 700, color: cat.color }}>{cat.label}</span>
+                                <span style={{ fontSize: 11, color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)', borderRadius: 20, padding: '1px 8px', fontWeight: 500 }}>{items.filter(i => !i.completed).length} pending · {items.filter(i => i.completed).length} done</span>
+                              </div>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                {items.map(item => (
+                                  <BucketCard key={item.id} item={item}
+                                    onToggle={() => toggleBucket(item)}
+                                    onEdit={() => { setEditingBucket(item); setShowModal('edit_bucket'); }}
+                                    onDelete={() => deleteBucket(item.id)} />
+                                ))}
+                              </div>
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              {items.map(item => (
-                                <BucketCard key={item.id} item={item}
-                                  onToggle={() => toggleBucket(item)}
-                                  onEdit={() => { setEditingBucket(item); setShowModal('edit_bucket'); }}
-                                  onDelete={() => deleteBucket(item.id)} />
-                              ))}
+                          );
+                        })
+                      ) : (
+                        filteredBuckets.map(item => (
+                          <BucketCard key={item.id} item={item}
+                            onToggle={() => toggleBucket(item)}
+                            onEdit={() => { setEditingBucket(item); setShowModal('edit_bucket'); }}
+                            onDelete={() => deleteBucket(item.id)} />
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Goals Tab */}
+              {activeTab === 'goals' && (
+                <div>
+                  {filteredGoals.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)' }}>
+                      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'center' }}>
+                        <div style={{ width: 80, height: 80, borderRadius: 24, background: '#ff2d5518', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Target size={40} color="#ff2d55" />
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>No life goals yet</div>
+                      <div style={{ fontSize: 14, maxWidth: 320, margin: '0 auto 20px' }}>Set big goals — graduate, buy a home, start a business, travel the world</div>
+                      <button onClick={() => setShowModal('add_goal')} style={{ padding: '11px 28px', borderRadius: 14, border: 'none', background: '#ff2d55', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>Set First Goal</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {filteredGoals.map(goal => (
+                        <GoalCard key={goal.id} goal={goal}
+                          onEdit={() => { setEditingGoal(goal); setShowModal('edit_goal'); }}
+                          onDelete={() => deleteGoal(goal.id)}
+                          onProgressChange={v => updateGoalProgress(goal.id, v)} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Affirmations Tab */}
+              {activeTab === 'affirmations' && (
+                <div>
+                  {affirmations.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)' }}>
+                      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'center' }}>
+                        <div style={{ width: 80, height: 80, borderRadius: 24, background: '#af52de18', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Sparkles size={40} color="#af52de" />
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>No affirmations yet</div>
+                      <div style={{ fontSize: 14, maxWidth: 300, margin: '0 auto' }}>Write positive statements to reinforce your mindset and beliefs</div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+                      {affirmations.map((aff, idx) => {
+                        const grads = ['linear-gradient(135deg, #ff2d55, #af52de)', 'linear-gradient(135deg, #007aff, #5ac8fa)', 'linear-gradient(135deg, #ff9500, #ff6b35)', 'linear-gradient(135deg, #34c759, #00c7be)', 'linear-gradient(135deg, #5856d6, #af52de)'];
+                        return (
+                          <div key={aff.id} style={{ background: grads[idx % grads.length], borderRadius: 18, padding: '20px', position: 'relative', minHeight: 110, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                            <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#fff', lineHeight: 1.65 }}>"{aff.text}"</p>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+                              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>{new Date(aff.createdAt).toLocaleDateString()}</span>
+                              <button onClick={() => deleteAffirmation(aff.id)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: 6, width: 26, height: 26, cursor: 'pointer', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={12} /></button>
                             </div>
                           </div>
                         );
-                      })
-                    ) : (
-                      filteredBuckets.map(item => (
-                        <BucketCard key={item.id} item={item}
-                          onToggle={() => toggleBucket(item)}
-                          onEdit={() => { setEditingBucket(item); setShowModal('edit_bucket'); }}
-                          onDelete={() => deleteBucket(item.id)} />
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Goals Tab */}
-            {activeTab === 'goals' && (
-              <div>
-                {filteredGoals.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                    <div style={{ fontSize: 52, marginBottom: 12, display: 'flex', justifyContent: 'center', color: '#ff2d55' }}><Target size={52} /></div>
-                    <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>No life goals yet</div>
-                    <div style={{ fontSize: 14 }}>Set big goals — graduate, buy a home, start a business</div>
-                    <button onClick={() => setShowModal('add_goal')} style={{ marginTop: 20, padding: '10px 24px', borderRadius: 12, border: 'none', background: '#ff2d55', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>Set First Goal</button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {filteredGoals.map(goal => (
-                      <GoalCard key={goal.id} goal={goal}
-                        onEdit={() => { setEditingGoal(goal); setShowModal('edit_goal'); }}
-                        onDelete={() => deleteGoal(goal.id)}
-                        onProgressChange={v => updateGoalProgress(goal.id, v)} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Affirmations Tab */}
-            {activeTab === 'affirmations' && (
-              <div>
-                <div style={{ marginBottom: 20 }}>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    <input style={{ ...inputStyle, flex: 1 }} value={newAffirmation} onChange={e => setNewAffirmation(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter' && newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
-                      placeholder="I am capable of achieving everything I set my mind to..." />
-                    <button onClick={() => { if (newAffirmation.trim()) { createAffirmation(newAffirmation); setNewAffirmation(''); } }}
-                      style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: '#af52de', color: '#fff', fontWeight: 600, cursor: 'pointer' }}><Plus size={16} /></button>
-                  </div>
+                      })}
+                    </div>
+                  )}
                 </div>
-                {affirmations.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                    <div style={{ fontSize: 52, marginBottom: 12, display: 'flex', justifyContent: 'center', color: '#af52de' }}><Sparkles size={52} /></div>
-                    <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>No affirmations yet</div>
-                    <div style={{ fontSize: 14 }}>Write positive statements to reinforce your beliefs</div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-                    {affirmations.map((aff, idx) => {
-                      const grads = ['linear-gradient(135deg, #ff2d55, #af52de)', 'linear-gradient(135deg, #007aff, #5ac8fa)', 'linear-gradient(135deg, #ff9500, #ff6b35)', 'linear-gradient(135deg, #34c759, #00c7be)', 'linear-gradient(135deg, #5856d6, #af52de)'];
-                      return (
-                        <div key={aff.id} style={{ background: grads[idx % grads.length], borderRadius: 16, padding: '20px', position: 'relative', minHeight: 100, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                          <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#fff', lineHeight: 1.6 }}>"{aff.text}"</p>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-                            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)' }}>{new Date(aff.createdAt).toLocaleDateString()}</span>
-                            <button onClick={() => deleteAffirmation(aff.id)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={12} /></button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ── Right sidebar ── */}
+        <div className="manifest-sidebar">
+
+          {/* Stats + overall progress ring */}
+          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 20, padding: '20px', marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20, paddingBottom: 20, borderBottom: '1px solid var(--border-color)' }}>
+              <div style={{ position: 'relative', flexShrink: 0 }}>
+                <CircleProgress value={loading ? 0 : overallPct} size={72} strokeWidth={6} />
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>{loading ? '—' : `${overallPct}%`}</span>
+                </div>
               </div>
-            )}
-          </>
-        )}
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 3 }}>Overall Progress</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{loading ? '...' : `${overallDone} of ${overallTotal} items done`}</div>
+              </div>
+            </div>
+            {([
+              { label: 'Bucket Items', value: loading ? '—' : String(buckets.length), sub: `${bucketDone} done`, color: '#ff9500', icon: <CheckCircle2 size={15} /> },
+              { label: 'Life Goals', value: loading ? '—' : String(goals.length), sub: `${goalsDone} achieved`, color: '#ff2d55', icon: <Target size={15} /> },
+              { label: 'In Progress', value: loading ? '—' : String(goalsInProgress), sub: 'goals active', color: '#007aff', icon: <Rocket size={15} /> },
+              { label: 'Avg Progress', value: loading ? '—' : `${avgGoalProgress}%`, sub: 'across goals', color: '#34c759', icon: <BarChart2 size={15} /> },
+              { label: 'Affirmations', value: loading ? '—' : String(affirmations.length), sub: 'positive statements', color: '#af52de', icon: <Sparkles size={15} /> },
+            ] as const).map((s, i, arr) => (
+              <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: i < arr.length - 1 ? '1px solid var(--border-color)' : 'none' }}>
+                <div style={{ width: 32, height: 32, borderRadius: 10, background: `${s.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: s.color, flexShrink: 0 }}>
+                  {s.icon}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>{s.label}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.sub}</div>
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: s.color, letterSpacing: '-0.5px', flexShrink: 0 }}>{s.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Featured Affirmation */}
+          {featuredAffirmation && (
+            <div style={{ background: 'linear-gradient(135deg, #ff2d55, #af52de)', borderRadius: 20, padding: '18px 20px', marginBottom: 16 }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Sparkles size={11} /> Daily Affirmation
+              </div>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: '#fff', lineHeight: 1.7, fontStyle: 'italic' }}>"{featuredAffirmation.text}"</p>
+            </div>
+          )}
+
+          {/* Active goals progress preview */}
+          {!loading && goals.filter(g => g.status !== 'completed').length > 0 && (
+            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 20, padding: '18px 20px' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 14 }}>Active Goals</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {goals.filter(g => g.status !== 'completed').slice(0, 4).map(goal => {
+                  const cat = GOAL_CATEGORIES.find(c => c.value === goal.category);
+                  return (
+                    <div key={goal.id}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                        <span style={{ fontSize: 16, lineHeight: 1 }}>{goal.emoji}</span>
+                        <span style={{ flex: 1, fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{goal.title}</span>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: cat?.color ?? 'var(--primary)', flexShrink: 0 }}>{goal.progress}%</span>
+                      </div>
+                      <div style={{ height: 5, background: 'var(--sidebar-hover)', borderRadius: 999, overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${goal.progress}%`, background: cat?.color ?? 'var(--primary)', borderRadius: 999, transition: 'width 0.3s ease' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modals */}

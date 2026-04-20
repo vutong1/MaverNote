@@ -947,3 +947,25 @@ section > div {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ── Manifest two-column layout ── */
+.manifest-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 28px;
+  align-items: start;
+}
+
+.manifest-sidebar {
+  position: sticky;
+  top: 76px;
+}
+
+@media (max-width: 900px) {
+  .manifest-layout {
+    grid-template-columns: 1fr;
+  }
+  .manifest-sidebar {
+    position: static;
+  }
+}
