@@ -139,17 +139,6 @@ export default function LandingPage() {
       <style>{`
         .reveal-up{opacity:0;transform:translateY(28px);transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
         .reveal-up.landed{opacity:1;transform:translateY(0)}
-        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-        @keyframes glow-pulse{0%,100%{opacity:.45}50%{opacity:.8}}
-        .hero-glow{animation:glow-pulse 4s ease-in-out infinite}
-        .float-slow{animation:float 6s ease-in-out infinite}
-        @keyframes slide-in-left{from{opacity:0;transform:translateX(-40px)}to{opacity:1;transform:translateX(0)}}
-        @keyframes slide-in-right{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
-        .app-mock-sidebar{animation:slide-in-left .8s .3s both cubic-bezier(.16,1,.3,1)}
-        .app-mock-content{animation:slide-in-right .8s .5s both cubic-bezier(.16,1,.3,1)}
-        @keyframes typewriter{from{width:0}to{width:100%}}
-        .typing-line{overflow:hidden;white-space:nowrap;border-right:2px solid var(--primary);animation:typewriter 2s 1s both steps(40,end),blink-caret .75s step-end infinite}
-        @keyframes blink-caret{from,to{border-color:transparent}50%{border-color:var(--primary)}}
       `}</style>
 
       {/* ═══════════ NAV ═══════════ */}
@@ -189,46 +178,38 @@ export default function LandingPage() {
       </header>
 
       {/* ═══════════ HERO ═══════════ */}
-      <section className="relative pt-32 pb-4 sm:pt-40 sm:pb-8 overflow-hidden">
-        {/* Glow orbs */}
-        <div className="hero-glow absolute -top-32 left-1/2 -translate-x-1/2 w-[700px] h-[700px] rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--primary) 15%, transparent), transparent 70%)' }} />
-        <div className="hero-glow absolute top-20 -left-48 w-[500px] h-[500px] rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, color-mix(in srgb, #af52de 10%, transparent), transparent 70%)', animationDelay: '2s' }} />
-
-        <div className="relative max-w-[1200px] mx-auto px-6 text-center">
+      <section className="relative pt-32 pb-4 sm:pt-44 sm:pb-8">
+        <div className="max-w-[1200px] mx-auto px-6 text-center">
           <Reveal>
-            <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-widest mb-8 px-4 py-1.5 rounded-full border"
-              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 25%, transparent)', background: 'color-mix(in srgb, var(--primary) 6%, transparent)' }}>
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.15em] mb-8 px-4 py-1.5 rounded-full border"
+              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 20%, transparent)', background: 'color-mix(in srgb, var(--primary) 5%, transparent)' }}>
               <Sparkles className="w-3.5 h-3.5" />
               AI-Native Productivity Platform
             </div>
           </Reveal>
 
           <Reveal delay={80}>
-            <h1 className="text-[clamp(40px,8vw,80px)] font-extrabold tracking-[-0.03em] leading-[1.05] mb-7">
-              Your second brain,
+            <h1 className="text-[clamp(38px,7vw,72px)] font-extrabold tracking-[-0.035em] leading-[1.08] mb-6">
+              Manage everything.
               <br />
-              <span className="bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(135deg, var(--primary), #af52de)' }}>
-                supercharged by AI.
+              <span style={{ color: 'var(--primary)' }}>
+                Think clearly.
               </span>
             </h1>
           </Reveal>
 
           <Reveal delay={160}>
-            <p className="text-[18px] sm:text-[20px] max-w-2xl mx-auto mb-12 leading-[1.7]" style={{ color: 'var(--text-secondary)' }}>
-              Tasks, docs, finance, life goals, and relationships — all in one workspace.
-              <br className="hidden sm:block" />
-              Powered by AI that actually understands your workflow.
+            <p className="text-[17px] sm:text-[19px] max-w-[580px] mx-auto mb-11 leading-[1.75]" style={{ color: 'var(--text-secondary)' }}>
+              Tasks, docs, finance, life goals, and relationships — all in one AI-powered workspace. Built for people who ship.
             </p>
           </Reveal>
 
           <Reveal delay={240}>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-6">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-5">
               <Link
                 href="/register"
-                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-3.5 rounded-2xl text-white transition-all hover:brightness-110 shadow-xl shadow-[var(--primary)]/30"
-                style={{ background: 'linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 85%, #af52de))' }}
+                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-3.5 rounded-2xl text-white transition-all hover:opacity-90 shadow-lg"
+                style={{ background: 'var(--primary)' }}
               >
                 Start for free
                 <ArrowRight className="w-4 h-4" />
@@ -242,127 +223,173 @@ export default function LandingPage() {
                 Sign in to workspace
               </Link>
             </div>
-            <p className="text-[12px] flex items-center justify-center gap-1.5" style={{ color: 'var(--text-tertiary)' }}>
-              <ShieldCheck className="w-3 h-3" style={{ color: '#22c55e' }} />
-              Free forever · No credit card · GDPR compliant
+            <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Free forever</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> No credit card</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
             </p>
           </Reveal>
         </div>
       </section>
 
       {/* ═══════════ APP PREVIEW ═══════════ */}
-      <section className="max-w-[1100px] mx-auto px-6 pt-8 pb-28">
+      <section className="max-w-[1200px] mx-auto px-6 pt-12 pb-28">
         <Reveal delay={300}>
-          <div
-            className="w-full rounded-[20px] border overflow-hidden shadow-2xl"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--border-color) 60%, transparent)',
-              background: 'var(--sidebar)',
-              boxShadow: '0 25px 80px -12px color-mix(in srgb, var(--primary) 8%, transparent), 0 0 0 1px color-mix(in srgb, var(--border-color) 40%, transparent)',
-            }}
-          >
-            {/* Titlebar */}
-            <div className="flex items-center gap-2 px-5 py-3.5 border-b" style={{ borderColor: 'var(--border-color)' }}>
-              <div className="flex gap-1.5">
-                <div className="w-[11px] h-[11px] rounded-full bg-[#ff5f57]" />
-                <div className="w-[11px] h-[11px] rounded-full bg-[#febc2e]" />
-                <div className="w-[11px] h-[11px] rounded-full bg-[#28c840]" />
-              </div>
-              <div className="flex-1 flex justify-center">
-                <div className="flex items-center gap-2 px-4 py-1 rounded-lg" style={{ background: 'var(--background)' }}>
-                  <Lock className="w-3 h-3" style={{ color: 'var(--text-tertiary)' }} />
-                  <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>mavernote.com</span>
+          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380 }}>
+            {/* ── Main: Table View ── */}
+            <div
+              className="lg:col-span-3 rounded-2xl border overflow-hidden flex flex-col"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+            >
+              {/* Titlebar */}
+              <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
+                <div className="flex gap-1.5">
+                  <div className="w-[10px] h-[10px] rounded-full bg-[#ff5f57]" />
+                  <div className="w-[10px] h-[10px] rounded-full bg-[#febc2e]" />
+                  <div className="w-[10px] h-[10px] rounded-full bg-[#28c840]" />
+                </div>
+                <div className="flex-1 flex justify-center">
+                  <span className="text-[10px] font-medium px-3 py-0.5 rounded-md" style={{ background: 'var(--background)', color: 'var(--text-tertiary)' }}>mavernote.com</span>
                 </div>
               </div>
-              <div className="w-16" />
-            </div>
-            {/* App body */}
-            <div className="flex" style={{ height: 320 }}>
-              {/* Sidebar */}
-              <div className="app-mock-sidebar w-52 border-r p-4 flex flex-col gap-1" style={{ borderColor: 'var(--border-color)' }}>
-                <div className="text-[10px] font-bold uppercase tracking-widest mb-2 px-2" style={{ color: 'var(--text-tertiary)' }}>Workspace</div>
-                {[
-                  { name: 'Master Hub', active: true },
-                  { name: 'Project Alpha', active: false },
-                  { name: 'Marketing', active: false },
-                  { name: 'Research', active: false },
-                  { name: 'Personal', active: false },
-                ].map((item) => (
-                  <div
-                    key={item.name}
-                    className="px-3 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-2.5 transition-colors"
-                    style={{
-                      color: item.active ? 'white' : 'var(--text-secondary)',
-                      background: item.active ? 'var(--primary)' : 'transparent',
-                    }}
-                  >
-                    {item.active && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                    {item.name}
-                  </div>
-                ))}
-              </div>
-              {/* Content */}
-              <div className="app-mock-content flex-1 p-5 flex flex-col gap-2 overflow-hidden">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[14px] font-bold">Master Hub</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>4 tasks</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {['Table', 'Kanban', 'Calendar'].map((v, i) => (
-                      <span
-                        key={v}
-                        className="text-[10px] px-2.5 py-1 rounded-lg font-medium"
-                        style={{
-                          background: i === 0 ? 'var(--primary)' : 'transparent',
-                          color: i === 0 ? 'white' : 'var(--text-tertiary)',
-                        }}
-                      >
-                        {v}
-                      </span>
-                    ))}
-                  </div>
+              {/* Toolbar */}
+              <div className="flex items-center justify-between px-4 py-2.5 border-b" style={{ borderColor: 'var(--border-color)' }}>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-bold">Master Hub</span>
+                  <span className="text-[9px] px-2 py-0.5 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)' }}>5 tasks</span>
                 </div>
+                <div className="flex items-center gap-1">
+                  {['Table', 'Kanban', 'Calendar', 'Gantt'].map((v, i) => (
+                    <span
+                      key={v}
+                      className="text-[9px] px-2 py-0.5 rounded-md font-semibold"
+                      style={{
+                        background: i === 0 ? 'var(--primary)' : 'transparent',
+                        color: i === 0 ? 'white' : 'var(--text-tertiary)',
+                      }}
+                    >
+                      {v}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {/* Task rows */}
+              <div className="flex-1 p-3 flex flex-col gap-1.5 overflow-hidden">
                 {[
-                  { title: 'Design new onboarding flow', status: 'In process', priority: 'Important', pColor: '#ff9500' },
-                  { title: 'Write API documentation', status: 'Todo', priority: 'Normal', pColor: '#34c759' },
-                  { title: 'Set up CI/CD pipeline', status: 'Completed', priority: 'Important', pColor: '#ff9500' },
-                  { title: 'Review Q2 metrics', status: 'Todo', priority: 'Normal', pColor: '#34c759' },
-                  { title: 'Prepare sprint retrospective', status: 'In process', priority: 'Low', pColor: '#8e8e93' },
+                  { title: 'Design new onboarding flow', status: 'In process', priority: 'High', pColor: '#ff9500', assignee: 'VT' },
+                  { title: 'Write API documentation', status: 'Todo', priority: 'Medium', pColor: '#007aff', assignee: 'AN' },
+                  { title: 'Set up CI/CD pipeline', status: 'Done', priority: 'High', pColor: '#ff9500', assignee: 'VT' },
+                  { title: 'Review Q2 metrics report', status: 'Todo', priority: 'Low', pColor: '#8e8e93', assignee: 'KL' },
+                  { title: 'Prepare sprint retrospective', status: 'In process', priority: 'Medium', pColor: '#007aff', assignee: 'AN' },
                 ].map((task) => (
                   <div
                     key={task.title}
-                    className="flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all hover:border-[var(--primary)]"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg border"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--background)' }}
                   >
                     <div
-                      className="w-[18px] h-[18px] rounded-md border-2 flex-shrink-0 flex items-center justify-center"
+                      className="w-4 h-4 rounded-[5px] border-[1.5px] flex-shrink-0 flex items-center justify-center"
                       style={{
-                        borderColor: task.status === 'Completed' ? 'var(--primary)' : 'var(--border-color)',
-                        background: task.status === 'Completed' ? 'var(--primary)' : 'transparent',
+                        borderColor: task.status === 'Done' ? 'var(--primary)' : 'var(--border-color)',
+                        background: task.status === 'Done' ? 'var(--primary)' : 'transparent',
                       }}
                     >
-                      {task.status === 'Completed' && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
+                      {task.status === 'Done' && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
                     </div>
-                    <span className="text-[12px] font-medium flex-1" style={{
-                      color: task.status === 'Completed' ? 'var(--text-tertiary)' : 'var(--text-primary)',
-                      textDecoration: task.status === 'Completed' ? 'line-through' : 'none',
+                    <span className="text-[11px] font-medium flex-1 truncate" style={{
+                      color: task.status === 'Done' ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                      textDecoration: task.status === 'Done' ? 'line-through' : 'none',
                     }}>
                       {task.title}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
-                      style={{ color: task.pColor, background: `color-mix(in srgb, ${task.pColor} 12%, transparent)` }}>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded font-semibold"
+                      style={{ color: task.pColor, background: `color-mix(in srgb, ${task.pColor} 10%, transparent)` }}>
                       {task.priority}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+                    <span className="text-[9px] px-1.5 py-0.5 rounded font-medium"
                       style={{
-                        color: task.status === 'Completed' ? '#34c759' : task.status === 'In process' ? '#ff9500' : 'var(--text-tertiary)',
-                        background: task.status === 'Completed' ? 'color-mix(in srgb, #34c759 10%, transparent)' : task.status === 'In process' ? 'color-mix(in srgb, #ff9500 10%, transparent)' : 'var(--sidebar-hover)',
+                        color: task.status === 'Done' ? '#34c759' : task.status === 'In process' ? '#ff9500' : 'var(--text-tertiary)',
+                        background: task.status === 'Done' ? 'color-mix(in srgb, #34c759 10%, transparent)' : task.status === 'In process' ? 'color-mix(in srgb, #ff9500 10%, transparent)' : 'var(--sidebar-hover)',
                       }}>
                       {task.status}
                     </span>
+                    <div className="w-5 h-5 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0" style={{ background: 'var(--primary)' }}>{task.assignee}</div>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* ── Right column: 2 stacked panels ── */}
+            <div className="lg:col-span-2 flex flex-col gap-4">
+              {/* Kanban mini */}
+              <div
+                className="flex-1 rounded-2xl border p-4 flex flex-col"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Kanban className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                    <span className="text-[11px] font-bold">Kanban View</span>
+                  </div>
+                  <span className="text-[9px] font-medium px-2 py-0.5 rounded-md" style={{ background: 'var(--background)', color: 'var(--text-tertiary)' }}>3 columns</span>
+                </div>
+                <div className="flex gap-2 flex-1 min-h-0">
+                  {[
+                    { col: 'Todo', color: 'var(--text-tertiary)', items: ['Research competitors', 'Write blog post'] },
+                    { col: 'In progress', color: '#ff9500', items: ['Design system v2', 'User interviews'] },
+                    { col: 'Done', color: '#34c759', items: ['Setup repo', 'Define OKRs', 'Wireframes'] },
+                  ].map((c) => (
+                    <div key={c.col} className="flex-1 flex flex-col gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <div className="w-1.5 h-1.5 rounded-full" style={{ background: c.color }} />
+                        <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>{c.col}</span>
+                        <span className="text-[8px] font-semibold ml-auto" style={{ color: 'var(--text-tertiary)' }}>{c.items.length}</span>
+                      </div>
+                      {c.items.map((item) => (
+                        <div
+                          key={item}
+                          className="px-2 py-1.5 rounded-lg border text-[9px] font-medium truncate"
+                          style={{ borderColor: 'var(--border-color)', background: 'var(--background)', color: 'var(--text-primary)' }}
+                        >
+                          {item}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* AI Quick Capture */}
+              <div
+                className="rounded-2xl border p-4"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+              >
+                <div className="flex items-center gap-2 mb-3">
+                  <Brain className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                  <span className="text-[11px] font-bold">AI Quick Capture</span>
+                </div>
+                <div
+                  className="rounded-xl border px-3 py-2.5 mb-2.5 text-[11px]"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--background)', color: 'var(--text-secondary)' }}
+                >
+                  &quot;Review Q3 budget with Ana by Friday, high priority&quot;
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Review Q3 budget', icon: '✓', color: 'var(--primary)' },
+                    { label: 'Ana', icon: '👤', color: '#5856d6' },
+                    { label: 'Friday', icon: '📅', color: '#ff9500' },
+                    { label: 'High', icon: '⚡', color: '#ff3b30' },
+                  ].map((tag) => (
+                    <span
+                      key={tag.label}
+                      className="inline-flex items-center gap-1 text-[9px] font-semibold px-2 py-0.5 rounded-md"
+                      style={{ color: tag.color, background: `color-mix(in srgb, ${tag.color} 10%, transparent)` }}
+                    >
+                      {tag.icon} {tag.label}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -590,9 +617,7 @@ export default function LandingPage() {
       </section>
 
       {/* ═══════════ FINAL CTA ═══════════ */}
-      <section className="relative py-28 text-center overflow-hidden">
-        <div className="hero-glow absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--primary) 10%, transparent), transparent 70%)' }} />
+      <section className="relative py-28 text-center">
         <Reveal>
           <div className="relative z-[1]">
             <h2 className="text-[36px] sm:text-[48px] font-extrabold tracking-[-0.02em] mb-5">
@@ -604,8 +629,8 @@ export default function LandingPage() {
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4">
               <Link
                 href="/register"
-                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-4 rounded-2xl text-white transition-all hover:brightness-110 shadow-xl shadow-[var(--primary)]/30"
-                style={{ background: 'linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 85%, #af52de))' }}
+                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-4 rounded-2xl text-white transition-all hover:opacity-90 shadow-lg"
+                style={{ background: 'var(--primary)' }}
               >
                 Get started for free
                 <ArrowRight className="w-4 h-4" />
