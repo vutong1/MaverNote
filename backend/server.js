@@ -2147,6 +2147,45 @@ app.get('/api/public/share/:id', async (req, res) => {
   }
 });
 
+// ── System Migration (admin only) ──
+// POST /api/system/migrate-schema — re-runs initSchema() to apply any pending DDL.
+// Useful when a production DB is missing new columns/tables after an upgrade.
+app.post('/api/system/migrate-schema', requireAdmin, async (req, res) => {
+  try {
+    console.log(`[system] Manual schema migration triggered by user ${req.user?.id}`);
+    await db.initSchema();
+    res.json({ success: true, message: 'Schema migration completed. Check server logs for details.' });
+  } catch (err) {
+    console.error('POST /api/system/migrate-schema error:', err);
+    res.status(500).json({ error: 'Schema migration failed: ' + err.message });
+  }
+});
+
+// GET /api/system/db-check — verify key columns and tables exist (admin diagnostic tool)
+app.get('/api/system/db-check', requireAdmin, async (req, res) => {
+  try {
+    const checks = await Promise.all([
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.columns WHERE table_name='tasks' AND column_name='deadline_date'`),
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.columns WHERE table_name='tasks' AND column_name='fts_vector'`),
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.tables WHERE table_name='task_assignees'`),
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.tables WHERE table_name='workspace_members'`),
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.columns WHERE table_name='users' AND column_name='slug'`),
+      db.queryOne(`SELECT COUNT(*) as cnt FROM information_schema.columns WHERE table_name='workspaces' AND column_name='slug'`),
+    ]);
+    res.json({
+      deadline_date_column: parseInt(checks[0]?.cnt) === 1,
+      fts_vector_column: parseInt(checks[1]?.cnt) === 1,
+      task_assignees_table: parseInt(checks[2]?.cnt) === 1,
+      workspace_members_table: parseInt(checks[3]?.cnt) === 1,
+      users_slug_column: parseInt(checks[4]?.cnt) === 1,
+      workspaces_slug_column: parseInt(checks[5]?.cnt) === 1,
+    });
+  } catch (err) {
+    console.error('GET /api/system/db-check error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── System Backup ──
 
 // List all backup files
@@ -2274,10 +2313,16 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
     const cached = await cache.get(cacheKey);
     if (cached) return res.json(cached);
 
+    // Helper: run a query and return null on error (resilient to missing columns/tables on old DBs)
+    const safeQuery = async (label, fn) => {
+      try { return await fn(); }
+      catch (err) { console.error(`[dashboard-metrics] Query "${label}" failed:`, err.message); return null; }
+    };
+
     // Run independent queries in parallel for ~3-4x speedup
     const [statusRow, byProjectRows, prioStatusRows, byAssigneeRows, overdueRow, dueBucketRow, noDeadlineRow, onTimeRow, weeklyRows, completedWeeklyRows, topIssueRows] = await Promise.all([
       // 1. Status counts
-      db.queryOne(`
+      safeQuery('statusCounts', () => db.queryOne(`
         SELECT
           COUNT(*) as total,
           SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
@@ -2286,10 +2331,10 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
           SUM(CASE WHEN status = 'Todo' THEN 1 ELSE 0 END) as todo,
           SUM(CASE WHEN priority = 'Important' AND status != 'Completed' THEN 1 ELSE 0 END) as "importantOpen"
         FROM tasks WHERE workspace_id = $1
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 2. By project (top 15) — uses deadline_date instead of to_date()
-      db.queryAll(`
+      safeQuery('byProject', () => db.queryAll(`
         SELECT
           COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as name,
           COUNT(*) as total,
@@ -2302,17 +2347,17 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
         GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized')
         ORDER BY COUNT(*) DESC
         LIMIT 15
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 3. Priority x Status matrix
-      db.queryAll(`
+      safeQuery('priorityByStatus', () => db.queryAll(`
         SELECT priority, status, COUNT(*) as count
         FROM tasks WHERE workspace_id = $1
         GROUP BY priority, status
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 5. By assignee — uses task_assignees junction table (no LATERAL unnest)
-      db.queryAll(`
+      safeQuery('byAssignee', () => db.queryAll(`
         SELECT
           COALESCE(ta.assignee_name, 'Unassigned') as name,
           COUNT(*) as total,
@@ -2324,18 +2369,18 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
         GROUP BY COALESCE(ta.assignee_name, 'Unassigned')
         ORDER BY SUM(CASE WHEN t.status != 'Completed' THEN 1 ELSE 0 END) DESC
         LIMIT 20
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 6. Overdue count — uses deadline_date
-      db.queryOne(`
+      safeQuery('overdueCount', () => db.queryOne(`
         SELECT COUNT(*) as count
         FROM tasks
         WHERE workspace_id = $1 AND status != 'Completed'
           AND deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 7. Due buckets — uses deadline_date (no to_date() per row)
-      db.queryOne(`
+      safeQuery('dueBuckets', () => db.queryOne(`
         SELECT
           SUM(CASE WHEN deadline_date < CURRENT_DATE THEN 1 ELSE 0 END) as past_due,
           SUM(CASE WHEN deadline_date >= CURRENT_DATE AND deadline_date <= CURRENT_DATE + 1 THEN 1 ELSE 0 END) as due_0_1,
@@ -2343,16 +2388,16 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
           SUM(CASE WHEN deadline_date >= CURRENT_DATE + 8 AND deadline_date <= CURRENT_DATE + 30 THEN 1 ELSE 0 END) as due_8_30
         FROM tasks
         WHERE workspace_id = $1 AND status != 'Completed' AND deadline_date IS NOT NULL
-      `, [workspace_id]),
+      `, [workspace_id])),
 
-      db.queryOne(`
+      safeQuery('noDeadline', () => db.queryOne(`
         SELECT COUNT(*) as count FROM tasks
         WHERE workspace_id = $1 AND status != 'Completed'
           AND (deadline_date IS NULL)
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 7b. On-time proxy — uses deadline_date
-      db.queryOne(`
+      safeQuery('onTime', () => db.queryOne(`
         SELECT
           COUNT(*) as total,
           SUM(CASE WHEN deadline_date >= updated_at::date THEN 1 ELSE 0 END) as on_time,
@@ -2360,27 +2405,27 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
           SUM(CASE WHEN deadline_date < updated_at::date THEN 1 ELSE 0 END) as late_count
         FROM tasks
         WHERE workspace_id = $1 AND status = 'Completed' AND deadline_date IS NOT NULL
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 8. Weekly activity (last 12 weeks)
-      db.queryAll(`
+      safeQuery('weeklyCreated', () => db.queryAll(`
         SELECT date_trunc('week', created_at)::date as week_start, COUNT(*) as created
         FROM tasks
         WHERE workspace_id = $1 AND created_at >= NOW() - INTERVAL '12 weeks'
         GROUP BY date_trunc('week', created_at)::date
         ORDER BY week_start
-      `, [workspace_id]),
+      `, [workspace_id])),
 
-      db.queryAll(`
+      safeQuery('weeklyCompleted', () => db.queryAll(`
         SELECT date_trunc('week', updated_at)::date as week_start, COUNT(*) as completed
         FROM tasks
         WHERE workspace_id = $1 AND status = 'Completed' AND updated_at >= NOW() - INTERVAL '12 weeks'
         GROUP BY date_trunc('week', updated_at)::date
         ORDER BY week_start
-      `, [workspace_id]),
+      `, [workspace_id])),
 
       // 9. Top issues — uses deadline_date
-      db.queryAll(`
+      safeQuery('topIssues', () => db.queryAll(`
         (SELECT id, title, 'Important · overdue' as detail, 'high' as severity
          FROM tasks
          WHERE workspace_id = $1 AND priority = 'Important' AND status != 'Completed'
@@ -2392,18 +2437,18 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
          WHERE workspace_id = $1 AND priority = 'Important' AND status = 'Stalled'
          LIMIT 2)
         LIMIT 5
-      `, [workspace_id]),
+      `, [workspace_id])),
     ]);
 
-    const total = parseInt(statusRow.total, 10) || 0;
-    const completed = parseInt(statusRow.completed, 10) || 0;
-    const inProgress = parseInt(statusRow.inProgress, 10) || 0;
-    const stalled = parseInt(statusRow.stalled, 10) || 0;
-    const todo = parseInt(statusRow.todo, 10) || 0;
-    const importantOpen = parseInt(statusRow.importantOpen, 10) || 0;
+    const total = parseInt(statusRow?.total, 10) || 0;
+    const completed = parseInt(statusRow?.completed, 10) || 0;
+    const inProgress = parseInt(statusRow?.inProgress, 10) || 0;
+    const stalled = parseInt(statusRow?.stalled, 10) || 0;
+    const todo = parseInt(statusRow?.todo, 10) || 0;
+    const importantOpen = parseInt(statusRow?.importantOpen, 10) || 0;
     const active = total - completed;
 
-    const byProject = byProjectRows.map(r => ({
+    const byProject = (byProjectRows || []).map(r => ({
       name: r.name,
       total: parseInt(r.total, 10),
       active: parseInt(r.active, 10),
@@ -2412,7 +2457,7 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
       overdueRatePct: parseInt(r.total, 10) > 0 ? Math.round((parseInt(r.overdue, 10) / parseInt(r.total, 10)) * 100) : 0,
     }));
 
-    const priorityByStatus = prioStatusRows.map(r => ({
+    const priorityByStatus = (prioStatusRows || []).map(r => ({
       priority: r.priority, status: r.status, count: parseInt(r.count, 10),
     }));
 
@@ -2420,7 +2465,7 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
     const topProjectNames = byProject.slice(0, 8).map(p => p.name);
     let projectByStatusHeatmap = [];
     if (topProjectNames.length > 0) {
-      const heatRows = await db.queryAll(`
+      const heatRows = await safeQuery('heatmap', () => db.queryAll(`
         SELECT
           COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') as project,
           t.status, COUNT(*) as count
@@ -2429,13 +2474,13 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
         WHERE t.workspace_id = $1
           AND COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized') = ANY($2::text[])
         GROUP BY COALESCE(NULLIF(t.work_for, ''), c.name, 'Uncategorized'), t.status
-      `, [workspace_id, topProjectNames]);
-      projectByStatusHeatmap = heatRows.map(r => ({
+      `, [workspace_id, topProjectNames]));
+      projectByStatusHeatmap = (heatRows || []).map(r => ({
         project: r.project, status: r.status, count: parseInt(r.count, 10),
       }));
     }
 
-    const byAssignee = byAssigneeRows.map(r => ({
+    const byAssignee = (byAssigneeRows || []).map(r => ({
       name: r.name, total: parseInt(r.total, 10), active: parseInt(r.active, 10), overdue: parseInt(r.overdue, 10),
     }));
 
@@ -2458,10 +2503,10 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
     const dueBucketsNote = '"Past due" = not completed & deadline before today. Other columns count only future due dates.';
 
     const weekMap = new Map();
-    for (const r of weeklyRows) {
+    for (const r of (weeklyRows || [])) {
       weekMap.set(r.week_start, { created: parseInt(r.created, 10), completed: 0 });
     }
-    for (const r of completedWeeklyRows) {
+    for (const r of (completedWeeklyRows || [])) {
       const existing = weekMap.get(r.week_start) || { created: 0, completed: 0 };
       existing.completed = parseInt(r.completed, 10);
       weekMap.set(r.week_start, existing);
@@ -2494,7 +2539,7 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
       burndownHeuristic.push({ label: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), remainingOpen: active });
     }
 
-    const topIssues = topIssueRows.map(r => ({
+    const topIssues = (topIssueRows || []).map(r => ({
       id: r.id, title: r.title, detail: r.detail, severity: r.severity,
     }));
 

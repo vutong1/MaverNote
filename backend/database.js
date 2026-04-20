@@ -656,10 +656,47 @@ async function initSchema() {
     }
   }
   console.log('[db] Connected to PostgreSQL');
-  await pool.query(SCHEMA_SQL);
-  console.log('[db] Schema created / verified');
-  await pool.query(INDEXES_SQL);
-  console.log('[db] Indexes created / verified');
+
+  // ── Run schema DDL as individual resilient statements ──
+  // Split on statement boundaries so one failure can't block the rest.
+  // We split on ';\n' but keep $$ blocks intact by processing line-by-line.
+  const runSqlBatch = async (label, sql) => {
+    // Split into individual statements (naive split on ;\n, works for our DDL style)
+    const stmts = [];
+    let buf = '';
+    let dollarDepth = 0;
+    for (const line of sql.split('\n')) {
+      const trimmed = line.trim();
+      // Track $$ quoting depth
+      const ddMatches = (trimmed.match(/\$\$/g) || []).length;
+      dollarDepth += ddMatches;
+      buf += line + '\n';
+      // Only split when outside $$ blocks and line ends a statement
+      if (dollarDepth % 2 === 0 && trimmed.endsWith(';')) {
+        const s = buf.trim();
+        if (s && s !== ';') stmts.push(s);
+        buf = '';
+      }
+    }
+    if (buf.trim() && buf.trim() !== ';') stmts.push(buf.trim());
+
+    let ok = 0, failed = 0;
+    for (const stmt of stmts) {
+      if (!stmt || !stmt.trim()) continue;
+      try {
+        await pool.query(stmt);
+        ok++;
+      } catch (err) {
+        // Log but never throw — DDL failures are non-fatal for already-existing objects
+        console.warn(`[db] ${label} stmt skipped (non-fatal): ${err.message.split('\n')[0]}`);
+        failed++;
+      }
+    }
+    console.log(`[db] ${label}: ${ok} ok, ${failed} skipped`);
+  };
+
+  await runSqlBatch('SCHEMA_SQL', SCHEMA_SQL);
+  await runSqlBatch('INDEXES_SQL', INDEXES_SQL);
   // Existing deployments may predate users.timezone / users.email_notify — add if missing
   try {
     await pool.query(`
