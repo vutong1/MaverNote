@@ -716,7 +716,7 @@ function NotesPage() {
             {/* Scrollable content */}
             <div className="flex-1 overflow-y-auto">
               {/* RightDock is 60px wide on desktop — pad right so content isn't hidden behind it */}
-              <div className="mx-auto py-8" style={{ maxWidth: 720, padding: '32px 24px 100px', paddingRight: 'max(24px, env(safe-area-inset-right))' }}>
+              <div className="w-full" style={{ padding: '32px 48px 100px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
 
                 {/* Emoji icon */}
                 <div className="relative inline-block mb-2">
