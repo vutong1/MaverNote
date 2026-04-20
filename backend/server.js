@@ -1001,6 +1001,18 @@ app.put('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
       if (req.body.parent_id === req.params.id) {
         return res.status(400).json({ error: 'Category cannot be its own parent' });
       }
+      if (req.body.parent_id) {
+        // Check for indirect circular references (A→B→C→A)
+        let check = await db.queryOne('SELECT id, parent_id FROM categories WHERE id = $1', [req.body.parent_id]);
+        let depth = 0;
+        while (check && check.parent_id && depth < 100) {
+          if (check.parent_id === req.params.id) {
+            return res.status(400).json({ error: 'Circular parent reference detected' });
+          }
+          check = await db.queryOne('SELECT id, parent_id FROM categories WHERE id = $1', [check.parent_id]);
+          depth++;
+        }
+      }
       fieldUpdates.push('parent_id');
       updates.push(`parent_id = $${paramIdx++}`);
       params.push(req.body.parent_id);
@@ -3314,6 +3326,9 @@ function validateTimeVisualItemsPayload(rawItems) {
     }
     if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 480) {
       throw Object.assign(new Error('durationMinutes must be 1–480'), { httpStatus: 400 });
+    }
+    if (startMinute + durationMinutes > 480) {
+      throw Object.assign(new Error('startMinute + durationMinutes must not exceed 480'), { httpStatus: 400 });
     }
     seen.add(taskId);
     out.push({
