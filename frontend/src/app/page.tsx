@@ -11,6 +11,7 @@ import {
   Layers, Globe, Share2, Database, Bell, Target, Star, BarChart2,
   ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint, Lock, EyeOff, Server,
   Sparkles, ChevronRight, Play, Check, MousePointerClick,
+  Monitor, Smartphone, Laptop, Apple,
 } from 'lucide-react';
 
 /* ─── Scroll-reveal hook ──────────────────────────────────────────────── */
@@ -224,8 +225,8 @@ export default function LandingPage() {
               </Link>
             </div>
             <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Free forever</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> No credit card</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Freemium</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Open Source</span>
               <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
             </p>
           </Reveal>
@@ -403,7 +404,7 @@ export default function LandingPage() {
             {[
               { value: 8, suffix: '+', label: 'View modes' },
               { value: 5, suffix: '', label: 'AI assistants' },
-              { value: 100, suffix: '%', label: 'Free forever' },
+              { value: 6, suffix: '', label: 'Platforms', display: 'Web+5' },
               { value: 0, suffix: '', label: 'Data sold', display: 'Zero' },
             ].map((s) => (
               <div key={s.label} className="text-center py-6 px-4 rounded-2xl border" style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}>
@@ -637,12 +638,59 @@ export default function LandingPage() {
               </Link>
             </div>
             <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Free forever</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> No credit card</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Freemium</span>
+              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Open Source</span>
               <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
             </p>
           </div>
         </Reveal>
+      </section>
+
+      {/* ═══════════ PLATFORMS ═══════════ */}
+      <section className="max-w-[1200px] mx-auto px-6 pb-24">
+        <Reveal>
+          <div className="text-center mb-10">
+            <h2 className="text-[28px] sm:text-[32px] font-extrabold tracking-[-0.02em] mb-3">Available everywhere</h2>
+            <p className="text-[15px]" style={{ color: 'var(--text-secondary)' }}>Web is live now. Native apps are on the way.</p>
+          </div>
+        </Reveal>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            { icon: <Monitor className="w-5 h-5" />, name: 'Web', status: 'live', statusLabel: 'Available now' },
+            { icon: <Smartphone className="w-5 h-5" />, name: 'iOS', status: 'soon', statusLabel: 'Coming soon' },
+            { icon: <Smartphone className="w-5 h-5" />, name: 'Android', status: 'soon', statusLabel: 'Coming soon' },
+            { icon: <Laptop className="w-5 h-5" />, name: 'macOS', status: 'soon', statusLabel: 'Coming soon' },
+            { icon: <Laptop className="w-5 h-5" />, name: 'Windows', status: 'soon', statusLabel: 'Coming soon' },
+            { icon: <Laptop className="w-5 h-5" />, name: 'Linux', status: 'soon', statusLabel: 'Coming soon' },
+          ].map((p, i) => (
+            <Reveal key={p.name} delay={i * 50}>
+              <div
+                className="flex flex-col items-center gap-2.5 py-5 px-3 rounded-2xl border text-center transition-all hover:-translate-y-0.5 hover:shadow-md"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}
+              >
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: p.status === 'live' ? 'color-mix(in srgb, var(--primary) 10%, transparent)' : 'var(--sidebar-hover)',
+                    color: p.status === 'live' ? 'var(--primary)' : 'var(--text-tertiary)',
+                  }}
+                >
+                  {p.icon}
+                </div>
+                <span className="text-[13px] font-semibold">{p.name}</span>
+                <span
+                  className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                  style={{
+                    color: p.status === 'live' ? '#22c55e' : 'var(--text-tertiary)',
+                    background: p.status === 'live' ? 'color-mix(in srgb, #22c55e 10%, transparent)' : 'var(--sidebar-hover)',
+                  }}
+                >
+                  {p.statusLabel}
+                </span>
+              </div>
+            </Reveal>
+          ))}
+        </div>
       </section>
 
       {/* ═══════════ FOOTER ═══════════ */}
