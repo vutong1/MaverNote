@@ -25,10 +25,14 @@ import RichTextEditor from '@/components/RichTextEditor';
 
 // ── Simple toast ──────────────────────────────────────────────────────────────
 function Toast({ msg, onDone }: { msg: string; onDone: () => void }) {
+  // Store callback in ref so the timer is started exactly once on mount and
+  // never restarts when the parent re-renders (e.g. while the user is typing).
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
   useEffect(() => {
-    const t = setTimeout(onDone, 3000);
+    const t = setTimeout(() => onDoneRef.current(), 3000);
     return () => clearTimeout(t);
-  }, [onDone]);
+  }, []); // intentionally empty — fire once
   return (
     <div className="fixed bottom-6 left-1/2 z-[200] px-4 py-2.5 rounded-xl shadow-xl text-sm font-medium text-white pointer-events-none"
       style={{ transform: 'translateX(-50%)', background: 'rgba(20,20,20,0.92)', backdropFilter: 'blur(8px)' }}>
@@ -400,7 +404,7 @@ function NotesPage() {
     const url = prompt('Paste a cover image URL (https://…):');
     if (!url) return;
     const trimmed = url.trim();
-    if (!trimmed.match(/^https?:\/\//i)) {
+    if (!trimmed.match(/^https:\/\//i)) {
       showToast('Only https:// URLs are allowed');
       return;
     }
@@ -469,12 +473,15 @@ function NotesPage() {
 
       {/* ── Sidebar ───────────────────────────────────────────────────────── */}
       <aside
-        className={`flex-shrink-0 flex flex-col border-r border-[var(--border-color)] overflow-hidden transition-transform duration-200 ease-out
+        className={`flex-shrink-0 flex flex-col border-r border-[var(--border-color)] overflow-hidden
           ${isMobile ? 'fixed left-0 top-0 bottom-0 z-40 shadow-2xl' : 'relative'}`}
         style={{
-          width: 264,
+          // Mobile: slide in/out with transform (width stays 264 to avoid layout jumps)
+          // Desktop: collapse width to 0 so the flex layout reflows correctly
+          width: isMobile ? 264 : (sidebarOpen ? 264 : 0),
           background: 'var(--sidebar)',
-          transform: isMobile && !sidebarOpen ? 'translateX(-100%)' : 'translateX(0)',
+          transform: isMobile ? (sidebarOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
+          transition: isMobile ? 'transform 0.2s ease-out' : 'width 0.2s ease-out',
         }}
       >
         {/* Header */}

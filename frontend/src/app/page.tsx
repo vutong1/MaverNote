@@ -182,7 +182,7 @@ export default function LandingPage() {
       <section className="relative pt-32 pb-4 sm:pt-44 sm:pb-8">
         <div className="max-w-[1200px] mx-auto px-6 text-center">
           <Reveal>
-            <div className="text-[13px] font-bold tracking-[-0.01em] mb-8" style={{ color: 'var(--text-secondary)' }}>
+            <div className="text-[15px] font-semibold tracking-[0.18em] uppercase mb-8" style={{ color: 'var(--text-secondary)' }}>
               MaverNote
             </div>
           </Reveal>
