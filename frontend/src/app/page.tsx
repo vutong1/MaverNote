@@ -9,7 +9,7 @@ import {
   CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
   Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat, 
   Layers, Globe, Share2, Database, Move, Info, Bell, Target, Star, BarChart2,
-  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint
+  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint, Lock, EyeOff, Server
 } from 'lucide-react';
 
 
@@ -406,11 +406,88 @@ export default function LandingPage() {
       </section>
 
 
+      {/* GDPR / Privacy */}
+      <section className="border-t py-20" style={{ borderColor: 'var(--border-color)' }}>
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="text-center mb-12">
+            <div className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-widest mb-4 px-3 py-1 rounded-full border" style={{ color: '#22c55e', borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 8%, transparent)' }}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              GDPR Compliant · Privacy First
+            </div>
+            <h2 className="text-[36px] font-bold tracking-tight mb-4">Your data belongs to you. Full stop.</h2>
+            <p className="text-[17px] max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
+              MaverNote is built on a simple principle: we are a tool, not a data broker. We never collect, sell, or share your personal data — ever.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12">
+            {[
+              {
+                icon: <EyeOff className="w-5 h-5" />,
+                title: 'Zero data collection',
+                desc: 'We do not track your behavior, sell your information, or use your data to train AI models. Your workspace is yours alone.',
+              },
+              {
+                icon: <Lock className="w-5 h-5" />,
+                title: '100% encrypted at rest',
+                desc: 'All data stored in your workspace — tasks, documents, finances, notes — is encrypted at rest using AES-256.',
+              },
+              {
+                icon: <Globe className="w-5 h-5" />,
+                title: 'Encrypted in transit',
+                desc: 'Every connection to MaverNote is protected by TLS 1.3. Your data is never transmitted in plain text.',
+              },
+              {
+                icon: <Server className="w-5 h-5" />,
+                title: 'You control your data',
+                desc: 'Export or permanently delete your account and all associated data at any time — no questions asked.',
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="p-5 rounded-xl border"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
+              >
+                <div
+                  className="w-10 h-10 rounded-lg flex items-center justify-center mb-4"
+                  style={{ background: 'color-mix(in srgb, #22c55e 10%, transparent)', color: '#22c55e' }}
+                >
+                  {item.icon}
+                </div>
+                <h4 className="text-[15px] font-semibold mb-1.5">{item.title}</h4>
+                <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* GDPR compliance statement */}
+          <div
+            className="rounded-2xl border p-8 flex flex-col sm:flex-row items-start gap-6"
+            style={{ borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 5%, transparent)' }}
+          >
+            <div className="flex-shrink-0">
+              <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: 'color-mix(in srgb, #22c55e 15%, transparent)' }}>
+                <ShieldCheck className="w-7 h-7" style={{ color: '#22c55e' }} />
+              </div>
+            </div>
+            <div>
+              <h3 className="text-[18px] font-bold mb-2">Full GDPR compliance</h3>
+              <p className="text-[14px] leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
+                MaverNote complies with the General Data Protection Regulation (GDPR). We collect only the minimum data necessary to provide the service (your email and hashed password). We do not use cookies for tracking, do not share data with third parties, and do not run analytics that identify individual users.
+              </p>
+              <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                As a user, you have the right to access, correct, and permanently delete all data associated with your account at any time. Passwords are hashed with bcrypt (cost factor 12) and are never stored or recoverable in plain text.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* CTA */}
       <section className="border-t py-20 text-center" style={{ borderColor: 'var(--border-color)' }}>
         <h2 className="text-[32px] font-bold tracking-tight mb-4">Ready to get organized?</h2>
         <p className="text-[16px] mb-8" style={{ color: 'var(--text-secondary)' }}>
-          Create your free account in seconds. No credit card required.
+          Create your free account in seconds. No credit card required. No data sold. Ever.
         </p>
         <Link
           href="/register"
@@ -430,6 +507,12 @@ export default function LandingPage() {
               <CheckSquare className="w-3 h-3 text-white" />
             </div>
             <span className="text-[13px] font-medium">MaverNote</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="w-3 h-3" style={{ color: '#22c55e' }} />
+            <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+              GDPR Compliant · No data collected · AES-256 encrypted
+            </p>
           </div>
           <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
             &copy; {new Date().getFullYear()} MaverNote. All rights reserved.
