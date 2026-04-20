@@ -120,7 +120,6 @@ function ShareModal({
   };
 
   const handleRevoke = async () => {
-    if (!confirm('Revoke this share link? Anyone with the link will lose access.')) return;
     setLoading(true);
     try { await onRevokeShare(); }
     finally { setLoading(false); }
@@ -218,6 +217,96 @@ function stringToColor(s: string): string {
   return `hsl(${Math.abs(h) % 360}, 60%, 45%)`;
 }
 
+const fmtDate = (s: string) => new Date(s).toLocaleDateString(undefined, {
+  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
+function CommentRow({
+  c,
+  indent,
+  currentUserId,
+  editing,
+  submitting,
+  onSetEditing,
+  onSaveEdit,
+  onDelete,
+  onReply,
+}: {
+  c: NoteComment;
+  indent?: boolean;
+  currentUserId: string;
+  editing: { id: string; content: string } | null;
+  submitting: boolean;
+  onSetEditing: (v: { id: string; content: string } | null) => void;
+  onSaveEdit: () => void;
+  onDelete: (id: string) => void;
+  onReply: (c: NoteComment) => void;
+}) {
+  const isOwn = c.user_id === currentUserId;
+  return (
+    <div className={`flex gap-2.5 ${indent ? 'pl-8 mt-1' : 'mt-3'}`}>
+      <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white"
+        style={{ background: stringToColor(c.user_name), marginTop: 2 }}>
+        {c.user_name.charAt(0).toUpperCase()}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-baseline gap-2 mb-0.5">
+          <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{c.user_name}</span>
+          <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{fmtDate(c.created_at)}</span>
+          {c.is_edited === 1 && <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>(edited)</span>}
+        </div>
+        {editing?.id === c.id ? (
+          <div className="flex flex-col gap-1.5">
+            <textarea
+              value={editing.content}
+              onChange={e => onSetEditing({ ...editing, content: e.target.value })}
+              className="w-full text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] p-2 outline-none resize-none"
+              style={{ color: 'var(--text-primary)' }}
+              rows={2}
+              autoFocus
+            />
+            <div className="flex gap-1.5">
+              <button onClick={onSaveEdit} disabled={submitting}
+                className="text-xs px-2.5 py-1 rounded-lg text-white disabled:opacity-50"
+                style={{ background: 'var(--primary)' }}>Save</button>
+              <button onClick={() => onSetEditing(null)}
+                className="text-xs px-2.5 py-1 rounded-lg hover:bg-[var(--sidebar-hover)]"
+                style={{ color: 'var(--text-secondary)' }}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <p className="text-sm leading-relaxed whitespace-pre-wrap break-words"
+              style={{ color: 'var(--text-secondary)' }}>{c.content}</p>
+            <div className="flex items-center gap-3 mt-1">
+              {!indent && (
+                <button onClick={() => onReply(c)}
+                  className="flex items-center gap-1 text-[11px] hover:underline"
+                  style={{ color: 'var(--text-tertiary)' }}>
+                  <Reply size={11} /> Reply
+                </button>
+              )}
+              {isOwn && (
+                <>
+                  <button onClick={() => onSetEditing({ id: c.id, content: c.content })}
+                    className="flex items-center gap-1 text-[11px] hover:underline"
+                    style={{ color: 'var(--text-tertiary)' }}>
+                    <Pencil size={10} /> Edit
+                  </button>
+                  <button onClick={() => onDelete(c.id)}
+                    className="flex items-center gap-1 text-[11px] hover:underline text-red-400">
+                    <Trash2 size={10} /> Delete
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CommentsPanel({
   noteId,
   currentUserId,
@@ -237,6 +326,9 @@ function CommentsPanel({
   const [submitting, setSubmitting] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Stable ref so CommentRow callbacks don't go stale
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
 
   useEffect(() => {
     setLoading(true);
@@ -278,82 +370,13 @@ function CommentsPanel({
     if (!confirm('Delete this comment?')) return;
     try {
       await api.notes.deleteComment(id);
-      setComments(prev => { const next = prev.filter(c => c.id !== id); onCountChange(next.length); return next; });
+      // Also remove replies so count stays accurate (backend cascades them)
+      setComments(prev => { const next = prev.filter(c => c.id !== id && c.parent_comment_id !== id); onCountChange(next.length); return next; });
     } catch { /* silent */ }
   };
 
   const topLevel = comments.filter(c => !c.parent_comment_id);
   const repliesOf = (id: string) => comments.filter(c => c.parent_comment_id === id);
-
-  const fmtDate = (s: string) => new Date(s).toLocaleDateString(undefined, {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
-
-  const CommentRow = ({ c, indent = false }: { c: NoteComment; indent?: boolean }) => {
-    const isOwn = c.user_id === currentUserId;
-    return (
-      <div className={`flex gap-2.5 ${indent ? 'pl-8 mt-1' : 'mt-3'}`}>
-        <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white"
-          style={{ background: stringToColor(c.user_name), marginTop: 2 }}>
-          {c.user_name.charAt(0).toUpperCase()}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-2 mb-0.5">
-            <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{c.user_name}</span>
-            <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{fmtDate(c.created_at)}</span>
-            {c.is_edited === 1 && <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>(edited)</span>}
-          </div>
-          {editing?.id === c.id ? (
-            <div className="flex flex-col gap-1.5">
-              <textarea
-                value={editing.content}
-                onChange={e => setEditing(prev => prev ? { ...prev, content: e.target.value } : null)}
-                className="w-full text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] p-2 outline-none resize-none"
-                style={{ color: 'var(--text-primary)' }}
-                rows={2}
-                autoFocus
-              />
-              <div className="flex gap-1.5">
-                <button onClick={handleSaveEdit} disabled={submitting}
-                  className="text-xs px-2.5 py-1 rounded-lg text-white disabled:opacity-50"
-                  style={{ background: 'var(--primary)' }}>Save</button>
-                <button onClick={() => setEditing(null)}
-                  className="text-xs px-2.5 py-1 rounded-lg hover:bg-[var(--sidebar-hover)]"
-                  style={{ color: 'var(--text-secondary)' }}>Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words"
-                style={{ color: 'var(--text-secondary)' }}>{c.content}</p>
-              <div className="flex items-center gap-3 mt-1">
-                {!indent && (
-                  <button onClick={() => { setReplyTo(c); textareaRef.current?.focus(); }}
-                    className="flex items-center gap-1 text-[11px] hover:underline"
-                    style={{ color: 'var(--text-tertiary)' }}>
-                    <Reply size={11} /> Reply
-                  </button>
-                )}
-                {isOwn && (
-                  <>
-                    <button onClick={() => setEditing({ id: c.id, content: c.content })}
-                      className="flex items-center gap-1 text-[11px] hover:underline"
-                      style={{ color: 'var(--text-tertiary)' }}>
-                      <Pencil size={10} /> Edit
-                    </button>
-                    <button onClick={() => handleDelete(c.id)}
-                      className="flex items-center gap-1 text-[11px] hover:underline text-red-400">
-                      <Trash2 size={10} /> Delete
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className="flex flex-col border-t border-[var(--border-color)] flex-shrink-0"
@@ -383,8 +406,14 @@ function CommentsPanel({
         ) : (
           topLevel.map(c => (
             <div key={c.id}>
-              <CommentRow c={c} />
-              {repliesOf(c.id).map(r => <CommentRow key={r.id} c={r} indent />)}
+              <CommentRow c={c} currentUserId={currentUserId} editing={editing} submitting={submitting}
+                onSetEditing={setEditing} onSaveEdit={handleSaveEdit} onDelete={handleDelete}
+                onReply={r => { setReplyTo(r); textareaRef.current?.focus(); }} />
+              {repliesOf(c.id).map(r => (
+                <CommentRow key={r.id} c={r} indent currentUserId={currentUserId} editing={editing} submitting={submitting}
+                  onSetEditing={setEditing} onSaveEdit={handleSaveEdit} onDelete={handleDelete}
+                  onReply={r2 => { setReplyTo(r2); textareaRef.current?.focus(); }} />
+              ))}
             </div>
           ))
         )}
@@ -644,6 +673,8 @@ function NotesPage() {
       setNoteShare(undefined); setCommentCount(0); setShowComments(false);
       return;
     }
+    setCurrentNote(null);
+    setTitleValue('');
     setShowComments(false);
     setNoteShare(undefined);
     api.notes.get(selectedId)
@@ -792,8 +823,10 @@ function NotesPage() {
 
   const buildBreadcrumbs = (noteId: string): Note[] => {
     const crumbs: Note[] = [];
+    const visited = new Set<string>();
     let cur: Note | undefined = notes.find(n => n.id === noteId);
-    while (cur) {
+    while (cur && !visited.has(cur.id)) {
+      visited.add(cur.id);
       crumbs.unshift(cur);
       cur = cur.parent_id ? notes.find(n => n.id === cur!.parent_id) : undefined;
     }
@@ -816,10 +849,10 @@ function NotesPage() {
     <div className="flex overflow-hidden" style={{ height: '100dvh', background: 'var(--background)' }}>
       {toast && <Toast msg={toast} onDone={() => setToast(null)} />}
 
-      {showShareModal && currentNote && noteShare !== undefined && (
+      {showShareModal && currentNote && (
         <ShareModal
           note={currentNote}
-          share={noteShare ?? null}
+          share={noteShare === undefined ? null : noteShare}
           onCreateShare={handleCreateShare}
           onRevokeShare={handleRevokeShare}
           onClose={() => setShowShareModal(false)}
@@ -1062,39 +1095,33 @@ function NotesPage() {
             {/* Scrollable */}
             <div className="flex-1 overflow-y-auto flex flex-col">
               <div className="min-h-full flex flex-col"
-                style={{ padding: '16px 48px 40px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
+                style={{ padding: '12px 48px 40px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
 
-                {/* Emoji */}
-                <div className="relative inline-block mb-1">
-                  <button
-                    onClick={() => setShowEmojiPicker(v => !v)}
-                    className="rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors p-1 leading-none"
-                    style={{ fontSize: 44 }} title="Change icon">
-                    {currentNote.icon || <span style={{ fontSize: 36, opacity: 0.2 }}>📄</span>}
-                  </button>
-                  {showEmojiPicker && (
-                    <EmojiPicker
-                      onSelect={handleEmojiSelect}
-                      onClose={() => setShowEmojiPicker(false)}
-                    />
+                {/* Emoji + title row */}
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="relative inline-block flex-shrink-0">
+                    <button
+                      onClick={() => setShowEmojiPicker(v => !v)}
+                      className="rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors p-1 leading-none"
+                      style={{ fontSize: 30 }} title="Change icon">
+                      {currentNote.icon || <span style={{ fontSize: 26, opacity: 0.2 }}>📄</span>}
+                    </button>
+                    {showEmojiPicker && (
+                      <EmojiPicker
+                        onSelect={handleEmojiSelect}
+                        onClose={() => setShowEmojiPicker(false)}
+                      />
+                    )}
+                  </div>
+
+                  {/* Section badge */}
+                  {currentNote.type === 'section' && (
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium"
+                      style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
+                      <Folder size={11} /> Section
+                    </div>
                   )}
                 </div>
-
-                {!currentNote.cover_url && (
-                  <button onClick={handleAddCover}
-                    className="flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg mb-1 transition-colors hover:bg-[var(--sidebar-hover)] self-start"
-                    style={{ color: 'var(--text-tertiary)' }}>
-                    <ImageIcon size={12} /> Add cover
-                  </button>
-                )}
-
-                {/* Section badge */}
-                {currentNote.type === 'section' && (
-                  <div className="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium self-start"
-                    style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
-                    <Folder size={11} /> Section
-                  </div>
-                )}
 
                 {/* Title */}
                 <textarea
@@ -1105,10 +1132,8 @@ function NotesPage() {
                   placeholder={currentNote.type === 'section' ? 'Section title' : 'Untitled'}
                   rows={1}
                   className="w-full bg-transparent outline-none font-bold leading-tight break-words resize-none overflow-hidden"
-                  style={{ fontSize: 'clamp(26px, 5vw, 40px)', color: 'var(--text-primary)', marginBottom: 8 }}
+                  style={{ fontSize: 'clamp(26px, 5vw, 40px)', color: 'var(--text-primary)', marginBottom: 10 }}
                 />
-
-                <div className="border-t border-[var(--border-color)] mb-4" style={{ opacity: 0.2 }} />
 
                 <RichTextEditor
                   key={currentNote.id}

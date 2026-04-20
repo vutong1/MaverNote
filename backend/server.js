@@ -2102,20 +2102,21 @@ app.get('/api/notes/:id', requireAuth, async (req, res) => {
 
 app.post('/api/notes', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { title, content, icon, cover_url, parent_id, workspace_id, sort_order } = req.body || {};
+    const { title, content, icon, cover_url, parent_id, workspace_id, sort_order, type } = req.body || {};
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
     if (parent_id) {
       const parent = await db.queryOne('SELECT id FROM notes WHERE id = $1 AND workspace_id = $2', [parent_id, workspace_id]);
       if (!parent) return res.status(400).json({ error: 'Parent note not found' });
     }
+    const noteType = type === 'section' ? 'section' : 'page';
     const id = uuidv4();
     const now = new Date().toISOString();
     await db.execute(
-      `INSERT INTO notes (id, title, content, icon, cover_url, parent_id, workspace_id, created_by, sort_order, is_favorite, is_archived, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,0,$10,$10)`,
+      `INSERT INTO notes (id, title, content, icon, cover_url, parent_id, workspace_id, created_by, sort_order, type, is_favorite, is_archived, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,0,$11,$11)`,
       [id, (title || 'Untitled').slice(0, 500), content || '', icon || '', cover_url || '',
-       parent_id || null, workspace_id, req.user.id, sort_order ?? 0, now]
+       parent_id || null, workspace_id, req.user.id, sort_order ?? 0, noteType, now]
     );
     const note = await db.queryOne('SELECT * FROM notes WHERE id = $1', [id]);
     broadcastEntityChange(workspace_id, 'note', 'created', id, note);
