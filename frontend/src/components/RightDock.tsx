@@ -112,8 +112,8 @@ export default function RightDock() {
 
   if (!mounted) return null;
 
-  // Don't show on login/register pages
-  if (pathname === '/login' || pathname === '/register' || pathname === '/workspaces') return null;
+  // Don't show on login/register/workspaces/home pages
+  if (pathname === '/login' || pathname === '/register' || pathname === '/workspaces' || pathname === '/') return null;
 
   return (
     <div
