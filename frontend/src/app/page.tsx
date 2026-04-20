@@ -528,6 +528,13 @@ export default function LandingPage() {
                 {item}
               </Link>
             ))}
+            <Link
+              href="/privacy"
+              className="text-[12px] transition-colors hover:text-[var(--primary)]"
+              style={{ color: 'var(--text-tertiary)' }}
+            >
+              Privacy Policy
+            </Link>
           </nav>
         </div>
       </footer>

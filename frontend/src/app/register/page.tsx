@@ -143,6 +143,14 @@ function RegisterForm() {
             {loading ? 'Creating...' : 'Create account'}
           </button>
 
+          <p className="text-center text-[12px] leading-relaxed" style={{ color: 'var(--text-tertiary)' }}>
+            By creating an account you agree to our{' '}
+            <Link href="/privacy" className="text-[var(--primary)] hover:underline">
+              Privacy Policy
+            </Link>
+            . We never sell your data or use it to train AI models.
+          </p>
+
           <p className="text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
             Already have an account?{' '}
             <Link href={loginHref} className="font-medium text-[var(--primary)] hover:underline">
