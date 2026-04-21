@@ -426,15 +426,14 @@ function attachNotificationRoutes(app) {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    // HTTP/2 doesn't support Transfer-Encoding but setting it causes nginx to downgrade to HTTP/1.1
-    // which is needed for proper SSE streaming. Only set if not HTTP/2.
-    if (req.httpVersion !== '2.0') {
-      res.setHeader('Transfer-Encoding', 'chunked');
-    }
+    // Do NOT set Transfer-Encoding manually — Express/Node handles chunked encoding
+    // automatically for HTTP/1.1. Setting it explicitly in a Nginx HTTP/2 proxy chain
+    // triggers ERR_HTTP2_PROTOCOL_ERROR because HTTP/2 forbids Transfer-Encoding.
     if (typeof res.flushHeaders === 'function') res.flushHeaders();
     sseClients.set(res, { userId: sseUser.id, workspaceIds });
     res.write(`data: ${JSON.stringify({ type: 'connected', t: Date.now() })}\n\n`);
-    const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { clearInterval(keep); sseClients.delete(res); } }, 25000);
+    // 15 s keepalive — well under the typical 60 s Nginx proxy_read_timeout.
+    const keep = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { clearInterval(keep); sseClients.delete(res); } }, 15000);
     req.on('close', () => { clearInterval(keep); sseClients.delete(res); });
     req.socket?.on('error', () => { clearInterval(keep); sseClients.delete(res); });
     res.on('error', () => { clearInterval(keep); sseClients.delete(res); });

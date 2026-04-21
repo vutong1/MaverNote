@@ -259,29 +259,20 @@ router.post('/refresh', requireAuth, async (req, res) => {
 
 // GET /api/auth/ws-ticket — short-lived JWT for WebSocket authentication
 router.get('/ws-ticket', requireAuth, (req, res) => {
+  if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
   try {
-    if (req.user.id === '__api_token__') return res.status(400).json({ error: 'API tokens cannot use WebSocket' });
-    // token_version is already on req.user from requireAuth (no extra DB query needed)
-    const tv = typeof req.user.token_version === 'number' ? req.user.token_version : Number(req.user.token_version ?? 0);
-    if (!Number.isFinite(tv)) {
-      console.error('GET /api/auth/ws-ticket: invalid token_version on req.user:', req.user.token_version);
-      return res.status(500).json({ error: 'Internal server error: invalid session state' });
-    }
-    let ticket;
-    try {
-      ticket = jwt.sign(
-        { sub: req.user.id, email: req.user.email, role: req.user.role, tv },
-        JWT_SECRET,
-        { expiresIn: '5m' },
-      );
-    } catch (signErr) {
-      console.error('GET /api/auth/ws-ticket jwt.sign error:', signErr);
-      return res.status(500).json({ error: 'Failed to create session ticket' });
-    }
+    // Fallback to 0 if token_version is somehow NaN/Infinity — never a hard 500.
+    const rawTv = Number(req.user.token_version ?? 0);
+    const tv = Number.isFinite(rawTv) ? rawTv : 0;
+    const ticket = jwt.sign(
+      { sub: req.user.id, email: req.user.email ?? '', role: req.user.role ?? 'member', tv },
+      JWT_SECRET,
+      { expiresIn: '5m' },
+    );
     res.json({ ticket });
   } catch (err) {
-    console.error('GET /api/auth/ws-ticket error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('[ws-ticket] error — id:', req.user?.id, 'tv:', req.user?.token_version, 'err:', err?.message);
+    res.status(500).json({ error: 'Failed to create WebSocket ticket' });
   }
 });
 

@@ -158,7 +158,10 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
     const base = [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
-        // When collaborating, Yjs handles undo/redo history
+        // TipTap v3 StarterKit bundles Link and Underline — disable them here so our
+        // custom-configured versions below are the sole registrations.
+        link: false,
+        underline: false,
         ...(ydoc ? { history: false } : {}),
       }),
       Underline,
