@@ -1289,12 +1289,15 @@ export default function Sidebar({
           </div>,
           document.body
         )}
-      <WorkspaceMembersModal
-        open={showWsMembers}
-        onClose={() => setShowWsMembers(false)}
-        workspaceId={currentWorkspace?.id ?? ''}
-        workspaceName={currentWorkspace?.name ?? ''}
-      />
+      {typeof document !== 'undefined' && createPortal(
+        <WorkspaceMembersModal
+          open={showWsMembers}
+          onClose={() => setShowWsMembers(false)}
+          workspaceId={currentWorkspace?.id ?? ''}
+          workspaceName={currentWorkspace?.name ?? ''}
+        />,
+        document.body
+      )}
     </aside>
   );
 }
