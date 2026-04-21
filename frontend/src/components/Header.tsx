@@ -25,11 +25,14 @@ import {
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
+import SyncWorkspaceMenu from '@/components/SyncWorkspaceMenu';
 
 interface HeaderProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   categoryName: string;
+  /** Current project (category) id; required for the cross-workspace Sync menu. */
+  categoryId?: string | null;
   stats: { total: number; completed: number; inProgress: number; stalled: number } | null;
   onToggleSidebar?: () => void;
   showViewModeTabs?: boolean;
@@ -41,6 +44,7 @@ export default function Header({
   viewMode,
   onViewModeChange,
   categoryName,
+  categoryId,
   stats,
   onToggleSidebar,
   showViewModeTabs = false,
@@ -166,6 +170,7 @@ export default function Header({
             </div>
           )}
 
+          <SyncWorkspaceMenu categoryId={categoryId ?? null} />
           {onManageMembers && (
             <button
               type="button"
