@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Check,
   Copy,
+  Crown,
   ExternalLink,
   Globe,
   Link2,
@@ -13,9 +14,9 @@ import {
   UserPlus,
   Trash2,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, WorkspaceInviteMemberResult } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
-import type { CategoryMember } from '@/types';
+import type { CategoryMember, WorkspaceMember } from '@/types';
 import AccessLevelPicker from '@/components/AccessLevelPicker';
 import type { AccessLevel } from '@/components/AccessLevelPicker';
 
@@ -41,13 +42,23 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('view');
 
-  // Member invite state
+  // Category member invite state
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'viewer' | 'member' | 'admin'>('member');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
   const [members, setMembers] = useState<CategoryMember[]>([]);
   const [membersLoaded, setMembersLoaded] = useState(false);
+
+  // Workspace member invite state (used when categoryId === null — Master Hub mode)
+  const [wsInviteEmail, setWsInviteEmail] = useState('');
+  const [wsInviteRole, setWsInviteRole] = useState<'admin' | 'member'>('member');
+  const [wsInviting, setWsInviting] = useState(false);
+  const [wsInviteError, setWsInviteError] = useState('');
+  const [wsPendingLink, setWsPendingLink] = useState('');
+  const [wsCopiedLink, setWsCopiedLink] = useState(false);
+  const [wsMembers, setWsMembers] = useState<WorkspaceMember[]>([]);
+  const [wsMembersLoaded, setWsMembersLoaded] = useState(false);
 
   const loadShares = useCallback(async () => {
     if (!open) return;
@@ -112,6 +123,64 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
       .then(data => { setMembers(data); setMembersLoaded(true); })
       .catch(() => setMembersLoaded(true));
   }, [open, categoryId]);
+
+  // Load workspace members when in Master Hub mode (categoryId === null)
+  useEffect(() => {
+    if (!open || categoryId || !workspaceId) { setWsMembers([]); setWsMembersLoaded(false); return; }
+    api.workspaces.listMembers(workspaceId)
+      .then(data => { setWsMembers(data); setWsMembersLoaded(true); })
+      .catch(() => setWsMembersLoaded(true));
+  }, [open, categoryId, workspaceId]);
+
+  const handleWsInvite = async () => {
+    if (!wsInviteEmail.trim()) return;
+    setWsInviting(true);
+    setWsInviteError('');
+    setWsPendingLink('');
+    try {
+      const result: WorkspaceInviteMemberResult = await api.workspaces.inviteMember(
+        workspaceId,
+        wsInviteEmail.trim(),
+        wsInviteRole,
+      );
+      if ('pending_invite' in result && result.pending_invite) {
+        setWsPendingLink(result.accept_url ?? '');
+        setWsInviteEmail('');
+        return;
+      }
+      setWsInviteEmail('');
+      const data = await api.workspaces.listMembers(workspaceId);
+      setWsMembers(data);
+    } catch (e) {
+      setWsInviteError(e instanceof Error ? e.message : 'Failed to invite');
+    } finally {
+      setWsInviting(false);
+    }
+  };
+
+  const handleWsChangeRole = async (userId: string, role: string) => {
+    try {
+      await api.workspaces.updateMember(workspaceId, userId, role);
+      setWsMembers(prev => prev.map(m => m.user_id === userId ? { ...m, role: role as WorkspaceMember['role'] } : m));
+    } catch (e) {
+      console.error('Role change failed', e);
+    }
+  };
+
+  const handleWsRemoveMember = async (userId: string) => {
+    try {
+      await api.workspaces.removeMember(workspaceId, userId);
+      setWsMembers(prev => prev.filter(m => m.user_id !== userId));
+    } catch (e) {
+      console.error('Remove failed', e);
+    }
+  };
+
+  const handleCopyWsLink = () => {
+    navigator.clipboard.writeText(wsPendingLink);
+    setWsCopiedLink(true);
+    setTimeout(() => setWsCopiedLink(false), 2000);
+  };
 
   const handleInvite = async () => {
     if (!inviteEmail.trim() || !categoryId) return;
@@ -197,6 +266,120 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
           </div>
 
           <div className="px-5 sm:px-6 py-4 overflow-y-auto min-h-0 flex-1 space-y-5">
+            {/* ── Workspace member invite (Master Hub mode) ── */}
+            {!categoryId && (
+              <section>
+                <p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
+                  Invite collaborators
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={wsInviteEmail}
+                    onChange={e => { setWsInviteEmail(e.target.value); setWsInviteError(''); setWsPendingLink(''); }}
+                    onKeyDown={e => { if (e.key === 'Enter') handleWsInvite(); }}
+                    placeholder="Add people by email..."
+                    className="flex-1 min-w-0 px-3 py-2.5 text-[13px] rounded-xl border outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  />
+                  <select
+                    value={wsInviteRole}
+                    onChange={e => setWsInviteRole(e.target.value as 'admin' | 'member')}
+                    className="px-2 py-2 text-[12px] rounded-xl border font-medium cursor-pointer"
+                    style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  >
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={wsInviting || !wsInviteEmail.trim()}
+                    onClick={handleWsInvite}
+                    className="btn-apple-primary px-3 py-2.5 text-[12px] shrink-0 flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <UserPlus size={14} />
+                    {wsInviting ? '…' : 'Invite'}
+                  </button>
+                </div>
+                {wsInviteError && (
+                  <p className="text-[12px] mt-1.5" style={{ color: 'var(--danger)' }}>{wsInviteError}</p>
+                )}
+                {wsPendingLink && (
+                  <div className="mt-2 p-3 rounded-xl border" style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)' }}>
+                    <p className="text-[12px] mb-2" style={{ color: 'var(--text-secondary)' }}>
+                      This email isn&apos;t registered yet. Share this invite link:
+                    </p>
+                    <div className="flex items-center gap-1 rounded-lg border px-2 py-1.5" style={{ borderColor: 'var(--border-color)' }}>
+                      <input
+                        readOnly
+                        value={wsPendingLink}
+                        className="flex-1 text-[11px] bg-transparent outline-none truncate min-w-0"
+                        style={{ color: 'var(--text-primary)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCopyWsLink}
+                        className={`shrink-0 p-1.5 rounded-lg transition-colors ${wsCopiedLink ? 'text-[var(--success)] bg-[rgba(52,199,89,0.12)]' : 'hover:bg-[var(--sidebar-hover)]'}`}
+                        style={{ color: wsCopiedLink ? undefined : 'var(--text-tertiary)' }}
+                      >
+                        {wsCopiedLink ? <Check size={14} /> : <Copy size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] mt-2 leading-relaxed" style={{ color: 'var(--text-tertiary)' }}>
+                  Workspace members get access to all projects and content.
+                </p>
+
+                {/* Workspace members list */}
+                {wsMembersLoaded && wsMembers.length > 0 && (
+                  <div className="mt-3 space-y-1 max-h-[180px] overflow-y-auto">
+                    {wsMembers.map(m => (
+                      <div key={m.user_id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors group">
+                        <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[12px] font-semibold text-white" style={{ background: 'var(--primary)' }}>
+                          {(m.name || m.email || '?')[0].toUpperCase()}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                            {m.name || 'Unnamed'}
+                          </p>
+                          <p className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>
+                            {m.email}
+                          </p>
+                        </div>
+                        {m.role === 'owner' ? (
+                          <span className="text-[11px] px-2 py-0.5 rounded-md font-medium flex items-center gap-1 shrink-0" style={{ color: 'var(--warning)', background: 'color-mix(in srgb, var(--warning) 10%, transparent)' }}>
+                            <Crown size={11} /> Owner
+                          </span>
+                        ) : (
+                          <select
+                            value={m.role}
+                            onChange={e => handleWsChangeRole(m.user_id, e.target.value)}
+                            className="text-[11px] px-2 py-1 rounded-lg border font-medium cursor-pointer"
+                            style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                          >
+                            <option value="member">Member</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        )}
+                        {m.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() => handleWsRemoveMember(m.user_id)}
+                            className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--danger-light)]"
+                            style={{ color: 'var(--danger)' }}
+                            title="Remove member"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* ── People invite section (Google Docs style) ── */}
             {categoryId && (
               <section>
