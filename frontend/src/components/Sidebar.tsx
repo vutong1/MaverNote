@@ -27,6 +27,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import WorkspaceMembersModal from '@/components/WorkspaceMembersModal';
 
 interface SidebarProps {
   categories: Category[];
@@ -532,6 +533,7 @@ export default function Sidebar({
   const router = useRouter();
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
   const wsDropdownRef = useRef<HTMLDivElement>(null);
+  const [showWsMembers, setShowWsMembers] = useState(false);
 
   // Close workspace dropdown on outside click
   useEffect(() => {
@@ -797,6 +799,18 @@ export default function Sidebar({
                     </button>
                   ))}
                   <div className="border-t my-1" style={{ borderColor: 'var(--border-light)' }} />
+                  {(currentWorkspace?.role === 'owner' || currentWorkspace?.role === 'admin') && (
+                    <button
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-[var(--bg-hover)] transition-colors text-left"
+                      style={{ color: 'var(--text-secondary)' }}
+                      onClick={() => { setWsDropdownOpen(false); setShowWsMembers(true); }}
+                    >
+                      <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 bg-[var(--bg-hover)]">
+                        <Users size={13} style={{ color: 'var(--text-secondary)' }} />
+                      </div>
+                      Workspace Members
+                    </button>
+                  )}
                   <button
                     className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-[var(--bg-hover)] transition-colors text-left"
                     style={{ color: 'var(--text-secondary)' }}
@@ -1275,6 +1289,12 @@ export default function Sidebar({
           </div>,
           document.body
         )}
+      <WorkspaceMembersModal
+        open={showWsMembers}
+        onClose={() => setShowWsMembers(false)}
+        workspaceId={currentWorkspace?.id ?? ''}
+        workspaceName={currentWorkspace?.name ?? ''}
+      />
     </aside>
   );
 }
