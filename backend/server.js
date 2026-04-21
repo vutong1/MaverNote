@@ -1487,7 +1487,7 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     await logActivity(existing.workspace_id, req.user.id, userU?.name || req.user.email || '', 'update', 'task', req.params.id, task.title);
     const parsed = parseTaskRow(task);
     broadcastEntityChange(existing.workspace_id, 'task', 'update', req.params.id, parsed);
-    mirrorTaskUpdate(req.params.id, req.body).catch(e => console.error('[sync] mirrorTaskUpdate error:', e));
+    mirrorTaskUpdate(req.params.id, req.body, task.updated_at).catch(e => console.error('[sync] mirrorTaskUpdate error:', e));
     res.json(parsed);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1547,11 +1547,12 @@ async function getActivePairsForTask(taskId) {
 
 // Transitive closure via BFS. Solves sync chain A↔B↔C: an update on A reaches
 // both B (1-hop) and C (2-hop). Visited set keeps topology cycles finite.
+// Hard cap at 50 pairs prevents abuse with unrealistically long sync chains.
 async function getTransitivePairsForTask(sourceTaskId) {
   const visited = new Set([sourceTaskId]);
   const out = [];
   const queue = [sourceTaskId];
-  while (queue.length) {
+  while (queue.length && out.length < 50) {
     const cur = queue.shift();
     const direct = await getActivePairsForTask(cur);
     for (const p of direct) {
@@ -1573,16 +1574,6 @@ async function getActiveSyncsForCategory(categoryId) {
       CASE WHEN left_category_id = $1 THEN 'left' ELSE 'right' END AS side
     FROM project_syncs WHERE active = 1 AND (left_category_id = $1 OR right_category_id = $1)
   `, [categoryId]);
-}
-
-// Look up the paired comment on the other side of a given sync.
-async function findPairedCommentInSync(client, syncId, sourceCommentId) {
-  const row = await client.queryOne(`
-    SELECT CASE WHEN left_comment_id = $1 THEN right_comment_id ELSE left_comment_id END AS paired
-    FROM comment_sync_pairs
-    WHERE sync_id = $2 AND (left_comment_id = $1 OR right_comment_id = $1)
-  `, [sourceCommentId, syncId]);
-  return row?.paired || null;
 }
 
 // Find-or-create a tag in target workspace by name (tags are UNIQUE(workspace_id, name)).
@@ -1806,17 +1797,19 @@ async function mirrorTaskUpdate(sourceTaskId, updates, sourceUpdatedAt) {
     paramsBase.push(typeof r === 'string' ? r : normalizeRemindersForStore(Array.isArray(r) ? r : []));
   }
   if (setParts.length === 0) return;
-  // Advance updated_at to source's timestamp so further hops see us as "older" and
-  // keep propagating only if they're still behind source.
-  setParts.push(`updated_at = $${idx++}`);
+  // updated_at mirrors source timestamp. The WHERE guard (updated_at < sourceUpdatedAt)
+  // is last-write-wins: skip the update if paired task was edited more recently.
+  const setUpdatedAtIdx = idx++;
+  setParts.push(`updated_at = $${setUpdatedAtIdx}`);
   paramsBase.push(sourceUpdatedAt);
-  const updatedAtParamIdx = idx++;
+  const whereUpdatedAtIdx = idx++;
   paramsBase.push(sourceUpdatedAt);
+  const whereIdIdx = idx;
 
   for (const pair of pairs) {
     try {
       const params = [...paramsBase, pair.paired_task_id];
-      const sql = `UPDATE tasks SET ${setParts.join(', ')} WHERE id = $${idx} AND updated_at < $${updatedAtParamIdx}`;
+      const sql = `UPDATE tasks SET ${setParts.join(', ')} WHERE id = $${whereIdIdx} AND updated_at < $${whereUpdatedAtIdx}`;
       await db.execute(sql, params);
       const row = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [pair.paired_task_id]);
       if (row) broadcastEntityChange(pair.paired_workspace_id, 'task', 'update', pair.paired_task_id, parseTaskRow(row));
@@ -1857,9 +1850,12 @@ async function mirrorCommentCreate(sourceCommentId, skipSyncIds = new Set()) {
     // Resolve parent_comment_id on the target side via comment_sync_pairs of this sync.
     let parentOnTarget = null;
     if (src.parent_comment_id) {
-      parentOnTarget = await db.transaction(async (client) =>
-        findPairedCommentInSync(client, pair.sync_id, src.parent_comment_id)
-      );
+      const parentPairRow = await db.queryOne(`
+        SELECT CASE WHEN left_comment_id = $1 THEN right_comment_id ELSE left_comment_id END AS paired
+        FROM comment_sync_pairs
+        WHERE sync_id = $2 AND (left_comment_id = $1 OR right_comment_id = $1)
+      `, [src.parent_comment_id, pair.sync_id]);
+      parentOnTarget = parentPairRow?.paired || null;
     }
     // Skip if a comment pair already exists for this sync (idempotent guard).
     const existing = await db.queryOne(
@@ -1900,7 +1896,7 @@ async function getTransitiveCommentPairs(sourceCommentId) {
   const visited = new Set([sourceCommentId]);
   const out = [];
   const queue = [sourceCommentId];
-  while (queue.length) {
+  while (queue.length && out.length < 50) {
     const cur = queue.shift();
     const rows = await db.queryAll(`
       SELECT p.sync_id,
@@ -3963,6 +3959,7 @@ app.post('/api/tasks/:id/comments', requireAuth, writeLimiter, async (req, res) 
 
     const newComment = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [id]);
     broadcastEntityChange(task.workspace_id, 'comment', 'create', id, { ...newComment, task_id: req.params.id });
+    mirrorCommentCreate(id).catch(e => console.error('[sync] mirrorCommentCreate error:', e));
     res.json(newComment);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -3984,11 +3981,13 @@ app.put('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
 
     const plainContent = String(content).trim();
     const htmlContent = content_html ? String(content_html).slice(0, 50000) : (comment.content_html || '');
+    const nowIso = new Date().toISOString();
     await db.execute('UPDATE task_comments SET content = $1, content_html = $2, updated_at = $3::timestamptz WHERE id = $4',
-      [plainContent, htmlContent, new Date().toISOString(), req.params.id]);
+      [plainContent, htmlContent, nowIso, req.params.id]);
 
     const updatedComment = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [req.params.id]);
     broadcastEntityChange(comment.workspace_id, 'comment', 'update', req.params.id, updatedComment);
+    mirrorCommentUpdate(req.params.id, plainContent, htmlContent, nowIso).catch(e => console.error('[sync] mirrorCommentUpdate error:', e));
     res.json(updatedComment);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -4007,8 +4006,11 @@ app.delete('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
         return res.status(403).json({ error: 'Can only delete your own comments' });
       }
     }
+    // Collect mirror targets BEFORE delete (cascade will remove comment_sync_pairs rows).
+    const mirrorCommentTargets = await collectMirrorCommentDeleteTargets(req.params.id);
     await db.execute('DELETE FROM task_comments WHERE id = $1', [req.params.id]);
     broadcastEntityChange(comment.workspace_id, 'comment', 'delete', req.params.id, { id: req.params.id, task_id: comment.task_id });
+    applyMirrorCommentDeletes(mirrorCommentTargets).catch(e => console.error('[sync] applyMirrorCommentDeletes error:', e));
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -4172,6 +4174,7 @@ app.post('/api/tasks/:id/dependencies', requireAuth, writeLimiter, async (req, r
       if (insertErr.code === '23505') return res.status(409).json({ error: 'Dependency already exists' });
       throw insertErr;
     }
+    mirrorDependencyCreate(req.params.id, depends_on_id, type).catch(e => console.error('[sync] mirrorDependencyCreate error:', e));
     res.status(201).json({ id, task_id: req.params.id, depends_on_id, type, workspace_id: task.workspace_id });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -4185,6 +4188,7 @@ app.delete('/api/tasks/:id/dependencies/:depId', requireAuth, writeLimiter, asyn
     if (!dep) return res.status(404).json({ error: 'Dependency not found' });
     await assertWorkspaceAccess(req.user.id, dep.workspace_id);
     await db.execute('DELETE FROM task_dependencies WHERE id = $1', [req.params.depId]);
+    mirrorDependencyDelete(req.params.id, dep.depends_on_id, dep.type).catch(e => console.error('[sync] mirrorDependencyDelete error:', e));
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -4637,6 +4641,7 @@ app.put('/api/tasks/:id/tags', requireAuth, writeLimiter, async (req, res) => {
     });
     const updatedTags = await db.queryAll('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = $1', [req.params.id]);
     broadcastEntityChange(task.workspace_id, 'task', 'update', req.params.id, { id: req.params.id, tags: updatedTags });
+    mirrorTaskTagsUpdate(req.params.id).catch(e => console.error('[sync] mirrorTaskTagsUpdate error:', e));
     res.json(updatedTags);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
