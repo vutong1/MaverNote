@@ -94,7 +94,7 @@ function EditableDetailField({
         fontWeight: isDanger ? 600 : 400,
       }}
       onClick={(e) => { e.stopPropagation(); setEditing(true); }}
-      title="Click để chỉnh sửa"
+      title="Click to edit"
     >
       {value || <span style={{ color: 'var(--text-tertiary)' }}>—</span>}
     </div>

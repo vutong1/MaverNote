@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
 import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
 import TaskDetailModal from '@/components/TaskDetailModal';
+import ConfirmModal from '@/components/ConfirmModal';
 
 import { Task } from '@/types';
 
@@ -159,7 +160,7 @@ function InlineTitle({ value, onSave }: { value: string; onSave: (v: string) => 
       }}
       onClick={(e) => { e.stopPropagation(); setEditing(true); }}
       onPointerDown={(e) => e.stopPropagation()}
-      title="Click để chỉnh sửa tiêu đề"
+      title="Click to rename"
     >
       {value || <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>Untitled</span>}
     </div>
@@ -273,6 +274,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [editingColId, setEditingColId] = useState<string | null>(null);
+  const [deleteColConfirmKey, setDeleteColConfirmKey] = useState<string | null>(null);
 
   // Pre-compute flat task list per column (depth-first tree walk) for use in reorder
   const colTasksMap = useMemo(() => {
@@ -371,9 +373,12 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
   };
 
   const handleDeleteColumn = (key: string) => {
-    if (confirm('Xóa cột này? Các task trong cột sẽ bị ẩn khỏi view.')) {
-      setColumns(columns.filter(c => c.key !== key));
-    }
+    setDeleteColConfirmKey(key);
+  };
+
+  const handleDeleteColumnConfirmed = () => {
+    if (deleteColConfirmKey) setColumns(columns.filter(c => c.key !== deleteColConfirmKey));
+    setDeleteColConfirmKey(null);
   };
 
   const handleRenameColumn = (key: string, label: string) => {
@@ -609,6 +614,15 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
           onUpdateTask={onUpdateTask}
         />
       )}
+
+      <ConfirmModal
+        open={!!deleteColConfirmKey}
+        title="Delete column?"
+        message="Tasks in this column will be hidden from view. You can restore them by recreating a column with the same name."
+        confirmLabel="Delete"
+        onConfirm={handleDeleteColumnConfirmed}
+        onCancel={() => setDeleteColConfirmKey(null)}
+      />
     </>
   );
 }

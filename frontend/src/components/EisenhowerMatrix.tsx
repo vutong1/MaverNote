@@ -165,7 +165,7 @@ function InlineTitle({ value, accent, onSave }: { value: string; accent: string;
         overflowWrap: 'anywhere'
       }}
       onClick={(e) => { e.stopPropagation(); setEditing(true); }}
-      title="Click để chỉnh sửa tiêu đề"
+      title="Click to rename"
     >
       {value || <span className="italic" style={{ color: 'var(--text-tertiary)' }}>Untitled</span>}
     </div>
