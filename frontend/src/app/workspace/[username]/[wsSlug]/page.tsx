@@ -19,6 +19,7 @@ import FolderView from '@/components/FolderView';
 import TaskDetailModal from '@/components/TaskDetailModal';
 import ShareModal from '@/components/ShareModal';
 import CategoryMembersModal from '@/components/CategoryMembersModal';
+import ConfirmModal from '@/components/ConfirmModal';
 import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
@@ -161,6 +162,7 @@ function WorkspaceInner() {
   const [showShare, setShowShare] = useState(false);
   const [manageMembersCategoryId, setManageMembersCategoryId] = useState<string | null>(null);
   const [undoInFlight, setUndoInFlight] = useState(false);
+  const [deleteTaskConfirmId, setDeleteTaskConfirmId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const undoStack = useRef<Array<{ label: string; undo: () => Promise<void> }>>([]);
 
@@ -369,7 +371,11 @@ function WorkspaceInner() {
   };
 
   const handleDeleteTask = async (id: string) => {
-    if (!confirm('Delete this task?')) return;
+    setDeleteTaskConfirmId(id);
+  };
+
+  const handleDeleteTaskConfirmed = async (id: string) => {
+    setDeleteTaskConfirmId(null);
     const snapshot = tasks.find((t) => t.id === id);
     try {
       await api.tasks.delete(id);
@@ -1040,6 +1046,15 @@ function WorkspaceInner() {
         onClose={() => setManageMembersCategoryId(null)}
         categoryId={manageMembersCategoryId || ''}
         categoryName={categories.find(c => c.id === manageMembersCategoryId)?.name || ''}
+      />
+
+      <ConfirmModal
+        open={!!deleteTaskConfirmId}
+        title="Delete task?"
+        message="This task will be permanently deleted. You can undo this action right after."
+        confirmLabel="Delete"
+        onConfirm={() => deleteTaskConfirmId && handleDeleteTaskConfirmed(deleteTaskConfirmId)}
+        onCancel={() => setDeleteTaskConfirmId(null)}
       />
 
       <QuickCaptureBar

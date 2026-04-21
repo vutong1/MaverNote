@@ -209,6 +209,7 @@ function PageContent() {
             <Badge color="blue">
               <Radio size={10} className="mr-1" />
               {overview.sseConnectedClients} SSE client{overview.sseConnectedClients !== 1 ? 's' : ''}
+            </Badge>
           </div>
         )}
 
