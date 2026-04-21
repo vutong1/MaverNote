@@ -161,7 +161,7 @@ router.post('/register', async (req, res) => {
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     // Notify admins about new pending user
     try {
-      const admins = await queryAll("SELECT email FROM users WHERE role = 'admin' AND email_notify != ''");
+      const admins = await queryAll("SELECT email, email_notify FROM users WHERE role = 'admin' AND email_notify != ''");
       const adminUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/admin`;
       for (const admin of admins) {
         void sendEmail({ to: admin.email_notify || admin.email, template: 'newUserPendingAdmin', data: { userName: displayName, userEmail: emailStr, adminUrl } });

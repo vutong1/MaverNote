@@ -350,8 +350,7 @@ async function runReminderTick() {
           // Email assigned users who have email_notify configured
           if (emailEnabled && memberEmailMap.size > 0) {
             try {
-              let assignedIds = [];
-              try { assignedIds = JSON.parse(row.assigned_user_ids || '[]'); } catch (_) {}
+              const assignedIds = Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [];
               const recipients = (Array.isArray(assignedIds) ? assignedIds : [])
                 .map((id) => memberEmailMap.get(String(id)))
                 .filter(Boolean);
