@@ -317,6 +317,37 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS tasks_assignees_trigger ON tasks;
 CREATE TRIGGER tasks_assignees_trigger AFTER INSERT OR UPDATE ON tasks
   FOR EACH ROW EXECUTE FUNCTION tasks_assignees_sync();
+
+-- ── Project Sync: link projects across workspaces so tasks mirror both ways ──
+CREATE TABLE IF NOT EXISTS project_syncs (
+  id TEXT PRIMARY KEY,
+  left_category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  right_category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  left_workspace_id TEXT NOT NULL,
+  right_workspace_id TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  deactivated_at TIMESTAMPTZ,
+  CHECK (left_category_id <> right_category_id)
+);
+CREATE TABLE IF NOT EXISTS task_sync_pairs (
+  sync_id TEXT NOT NULL REFERENCES project_syncs(id) ON DELETE CASCADE,
+  left_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  right_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (sync_id, left_task_id, right_task_id),
+  CHECK (left_task_id <> right_task_id)
+);
+-- Comment pairs: needed to resolve parent_comment_id when mirroring threaded replies.
+CREATE TABLE IF NOT EXISTS comment_sync_pairs (
+  sync_id TEXT NOT NULL REFERENCES project_syncs(id) ON DELETE CASCADE,
+  left_comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  right_comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (sync_id, left_comment_id, right_comment_id),
+  CHECK (left_comment_id <> right_comment_id)
+);
 `;
 
 const INDEXES_SQL = `
@@ -391,6 +422,18 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_priority ON tasks(workspace_id, priority
 -- deadline_date indexes: eliminates to_date() at query time on 1B+ rows
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_deadline ON tasks(workspace_id, deadline_date) WHERE deadline_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_overdue ON tasks(workspace_id, deadline_date) WHERE status != 'Completed' AND deadline_date IS NOT NULL;
+
+-- Project sync lookup: find active syncs from either side + find paired tasks fast
+CREATE INDEX IF NOT EXISTS idx_project_syncs_left ON project_syncs(left_category_id) WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_project_syncs_right ON project_syncs(right_category_id) WHERE active = 1;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_project_syncs_unique_pair
+  ON project_syncs(LEAST(left_category_id, right_category_id), GREATEST(left_category_id, right_category_id))
+  WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_task_sync_pairs_left ON task_sync_pairs(left_task_id);
+CREATE INDEX IF NOT EXISTS idx_task_sync_pairs_right ON task_sync_pairs(right_task_id);
+CREATE INDEX IF NOT EXISTS idx_comment_sync_pairs_left ON comment_sync_pairs(left_comment_id);
+CREATE INDEX IF NOT EXISTS idx_comment_sync_pairs_right ON comment_sync_pairs(right_comment_id);
+CREATE INDEX IF NOT EXISTS idx_comment_sync_pairs_sync ON comment_sync_pairs(sync_id);
 
 -- ── User Settings (personal data per user, cross-device) ────────────────────
 CREATE TABLE IF NOT EXISTS user_settings (

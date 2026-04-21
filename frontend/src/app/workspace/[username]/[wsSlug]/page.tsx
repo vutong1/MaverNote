@@ -821,6 +821,7 @@ function WorkspaceInner() {
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           categoryName={selectedCatName}
+          categoryId={selectedCategory}
           stats={stats}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
           showViewModeTabs={showTaskViews}

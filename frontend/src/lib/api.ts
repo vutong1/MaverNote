@@ -103,6 +103,26 @@ export const api = {
       fetchJSON<import('@/types').AssignableUser[]>(`/workspaces/${id}/assignable-users`),
   },
 
+  projectSyncs: {
+    list: (categoryId: string) =>
+      fetchJSON<Array<{
+        id: string;
+        created_at: string;
+        partner_category_id: string;
+        partner_category_name: string;
+        partner_workspace_id: string;
+        partner_workspace_name: string;
+        partner_workspace_color: string;
+      }>>(`/project-syncs?category_id=${encodeURIComponent(categoryId)}`),
+    create: (leftCategoryId: string, rightCategoryId: string) =>
+      fetchJSON<{ id: string }>('/project-syncs', {
+        method: 'POST',
+        body: JSON.stringify({ left_category_id: leftCategoryId, right_category_id: rightCategoryId }),
+      }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/project-syncs/${id}`, { method: 'DELETE' }),
+  },
+
   categories: {
     list: (workspaceId: string) => fetchJSON<import('@/types').Category[]>(`/categories?workspace_id=${encodeURIComponent(workspaceId)}`),
     create: (data: Partial<import('@/types').Category> & { workspace_id: string }) =>

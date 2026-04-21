@@ -537,7 +537,11 @@ export default function Sidebar({
   useEffect(() => {
     if (!wsDropdownOpen) return;
     const handler = (e: PointerEvent) => {
-      if (wsDropdownRef.current && !wsDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Element | null;
+      if (!target) return;
+      const insideTrigger = wsDropdownRef.current?.contains(target);
+      const insidePortal = target.closest?.('[data-ws-dropdown]');
+      if (!insideTrigger && !insidePortal) {
         setWsDropdownOpen(false);
       }
     };

@@ -751,6 +751,12 @@ app.delete('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) 
       }
     }
     await db.execute('DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    // Deactivate any project syncs this user created that touch the workspace they just lost access to.
+    // Tasks already cloned stay in place on both sides (#5); they just stop mirroring.
+    await db.execute(`
+      UPDATE project_syncs SET active = 0, deactivated_at = NOW()
+      WHERE active = 1 AND created_by = $1 AND (left_workspace_id = $2 OR right_workspace_id = $2)
+    `, [req.params.userId, req.params.id]);
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1385,6 +1391,8 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     await logActivity(workspace_id, req.user.id, user?.name || req.user.email || '', 'create', 'task', id, title.trim());
     const parsed = parseTaskRow(task);
     broadcastEntityChange(workspace_id, 'task', 'create', id, parsed);
+    // Propagate to synced projects in other workspaces (best-effort, non-blocking for response)
+    mirrorTaskCreate(id).catch(e => console.error('[sync] mirrorTaskCreate error:', e));
     res.json(parsed);
   } catch (err) {
     // Retry logic above should handle most race conditions
@@ -1478,6 +1486,7 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     await logActivity(existing.workspace_id, req.user.id, userU?.name || req.user.email || '', 'update', 'task', req.params.id, task.title);
     const parsed = parseTaskRow(task);
     broadcastEntityChange(existing.workspace_id, 'task', 'update', req.params.id, parsed);
+    mirrorTaskUpdate(req.params.id, req.body).catch(e => console.error('[sync] mirrorTaskUpdate error:', e));
     res.json(parsed);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1492,6 +1501,8 @@ app.delete('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Task not found' });
     await assertWorkspaceAccess(req.user.id, existing.workspace_id);
     const taskBytes = Buffer.byteLength(JSON.stringify(existing), 'utf8');
+    // Collect mirror targets BEFORE delete — ON DELETE CASCADE will drop pairs otherwise
+    const mirrorTargets = await collectMirrorDeleteTargets(req.params.id);
     await db.transaction(async (client) => {
       await client.execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [req.params.id]);
       await client.execute('DELETE FROM tasks WHERE id = $1', [req.params.id]);
@@ -1500,10 +1511,639 @@ app.delete('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     const userD = req.user.id !== '__api_token__' ? await db.queryOne('SELECT name FROM users WHERE id = $1', [req.user.id]) : null;
     await logActivity(existing.workspace_id, req.user.id, userD?.name || req.user.email || '', 'delete', 'task', req.params.id, existing.title);
     broadcastEntityChange(existing.workspace_id, 'task', 'delete', req.params.id, { id: req.params.id });
+    applyMirrorDeletes(mirrorTargets).catch(e => console.error('[sync] applyMirrorDeletes error:', e));
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('DELETE /api/tasks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Project Sync: cross-workspace task mirroring ─────────────────────────
+// Fields copied when mirroring task changes. Workspace-specific fields
+// (category_id, workspace_id, parent_task_id, sort_order, task_number,
+// sprint_id, assigned_user_ids) are intentionally NOT mirrored.
+const SYNC_MIRROR_FIELDS = [
+  'title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees',
+  'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents',
+  'result', 'external_links', 'description', 'start_date', 'start_time',
+  'end_time',
+];
+
+// Direct (1-hop) pairs. Each row exposes the partner task id + its sync id.
+async function getActivePairsForTask(taskId) {
+  return db.queryAll(`
+    SELECT p.sync_id,
+      CASE WHEN p.left_task_id = $1 THEN p.right_task_id ELSE p.left_task_id END AS paired_task_id,
+      CASE WHEN p.left_task_id = $1 THEN s.right_workspace_id ELSE s.left_workspace_id END AS paired_workspace_id,
+      CASE WHEN p.left_task_id = $1 THEN s.right_category_id ELSE s.left_category_id END AS paired_category_id
+    FROM task_sync_pairs p
+    INNER JOIN project_syncs s ON s.id = p.sync_id
+    WHERE s.active = 1 AND (p.left_task_id = $1 OR p.right_task_id = $1)
+  `, [taskId]);
+}
+
+// Transitive closure via BFS. Solves sync chain A↔B↔C: an update on A reaches
+// both B (1-hop) and C (2-hop). Visited set keeps topology cycles finite.
+async function getTransitivePairsForTask(sourceTaskId) {
+  const visited = new Set([sourceTaskId]);
+  const out = [];
+  const queue = [sourceTaskId];
+  while (queue.length) {
+    const cur = queue.shift();
+    const direct = await getActivePairsForTask(cur);
+    for (const p of direct) {
+      if (visited.has(p.paired_task_id)) continue;
+      visited.add(p.paired_task_id);
+      out.push(p);
+      queue.push(p.paired_task_id);
+    }
+  }
+  return out;
+}
+
+async function getActiveSyncsForCategory(categoryId) {
+  if (!categoryId) return [];
+  return db.queryAll(`
+    SELECT id AS sync_id,
+      CASE WHEN left_category_id = $1 THEN right_category_id ELSE left_category_id END AS other_category_id,
+      CASE WHEN left_category_id = $1 THEN right_workspace_id ELSE left_workspace_id END AS other_workspace_id,
+      CASE WHEN left_category_id = $1 THEN 'left' ELSE 'right' END AS side
+    FROM project_syncs WHERE active = 1 AND (left_category_id = $1 OR right_category_id = $1)
+  `, [categoryId]);
+}
+
+// Look up the paired comment on the other side of a given sync.
+async function findPairedCommentInSync(client, syncId, sourceCommentId) {
+  const row = await client.queryOne(`
+    SELECT CASE WHEN left_comment_id = $1 THEN right_comment_id ELSE left_comment_id END AS paired
+    FROM comment_sync_pairs
+    WHERE sync_id = $2 AND (left_comment_id = $1 OR right_comment_id = $1)
+  `, [sourceCommentId, syncId]);
+  return row?.paired || null;
+}
+
+// Find-or-create a tag in target workspace by name (tags are UNIQUE(workspace_id, name)).
+async function findOrCreateTag(client, name, color, workspaceId) {
+  const existing = await client.queryOne('SELECT id FROM tags WHERE workspace_id = $1 AND name = $2', [workspaceId, name]);
+  if (existing) return existing.id;
+  const id = uuidv4();
+  try {
+    await client.execute('INSERT INTO tags (id, name, color, workspace_id) VALUES ($1, $2, $3, $4)', [id, name, color || '#007aff', workspaceId]);
+    return id;
+  } catch (err) {
+    if (err.code === '23505') {
+      const retry = await client.queryOne('SELECT id FROM tags WHERE workspace_id = $1 AND name = $2', [workspaceId, name]);
+      return retry?.id || null;
+    }
+    throw err;
+  }
+}
+
+// Copy tags from source task to target task (in target workspace). Replaces existing assignments.
+async function copyTaskTags(client, sourceTaskId, targetTaskId, targetWorkspaceId) {
+  const srcTags = await client.queryAll(
+    'SELECT t.name, t.color FROM task_tags tt INNER JOIN tags t ON t.id = tt.tag_id WHERE tt.task_id = $1',
+    [sourceTaskId]
+  );
+  await client.execute('DELETE FROM task_tags WHERE task_id = $1', [targetTaskId]);
+  for (const t of srcTags) {
+    const tagId = await findOrCreateTag(client, t.name, t.color, targetWorkspaceId);
+    if (tagId) {
+      await client.execute(
+        'INSERT INTO task_tags (task_id, tag_id, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [targetTaskId, tagId, targetWorkspaceId]
+      );
+    }
+  }
+}
+
+// Copy all comments (thread order preserved) from source task to target task,
+// and create comment_sync_pairs rows so future edits/replies can be mirrored.
+// This is used during initial-sync bulk clone + subtree clone.
+async function copyTaskComments(client, sourceTaskId, targetTaskId, targetWorkspaceId, syncId, sourceIsLeft) {
+  const srcComments = await client.queryAll(
+    'SELECT * FROM task_comments WHERE task_id = $1 ORDER BY created_at ASC',
+    [sourceTaskId]
+  );
+  const idMap = new Map(); // source comment id → new cloned id
+  for (const c of srcComments) {
+    const newId = uuidv4();
+    const newParent = c.parent_comment_id ? (idMap.get(c.parent_comment_id) || null) : null;
+    await client.execute(
+      'INSERT INTO task_comments (id, task_id, user_id, content, content_html, parent_comment_id, mentions, workspace_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)',
+      [newId, targetTaskId, c.user_id, c.content, c.content_html, newParent,
+       c.mentions ? (typeof c.mentions === 'string' ? c.mentions : JSON.stringify(c.mentions)) : '[]',
+       targetWorkspaceId, c.created_at, c.updated_at]
+    );
+    idMap.set(c.id, newId);
+    const leftId = sourceIsLeft ? c.id : newId;
+    const rightId = sourceIsLeft ? newId : c.id;
+    await client.execute(
+      'INSERT INTO comment_sync_pairs (sync_id, left_comment_id, right_comment_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [syncId, leftId, rightId]
+    );
+  }
+}
+
+// Copy task_dependencies to target, translating endpoints via the same sync's task pairs.
+// Silently skips any dep where either endpoint has no pair (keeps it best-effort).
+async function copyTaskDependencies(client, sourceTaskId, targetTaskId, syncId, targetWorkspaceId) {
+  const deps = await client.queryAll(
+    'SELECT * FROM task_dependencies WHERE task_id = $1',
+    [sourceTaskId]
+  );
+  for (const d of deps) {
+    const pair = await client.queryOne(`
+      SELECT CASE WHEN left_task_id = $1 THEN right_task_id ELSE left_task_id END AS paired
+      FROM task_sync_pairs WHERE sync_id = $2 AND (left_task_id = $1 OR right_task_id = $1)
+    `, [d.depends_on_id, syncId]);
+    if (!pair?.paired) continue;
+    try {
+      await client.execute(
+        'INSERT INTO task_dependencies (id, task_id, depends_on_id, type, workspace_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
+        [uuidv4(), targetTaskId, pair.paired, d.type, targetWorkspaceId]
+      );
+    } catch (err) {
+      console.error('[sync] copyTaskDependencies insert failed:', err.message);
+    }
+  }
+}
+
+// Clone a single task row (no children, no tags, no comments, no deps) — returns new id.
+async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId, parentTaskIdInTarget) {
+  const newId = uuidv4();
+  await client.execute('SELECT id FROM workspaces WHERE id = $1 FOR UPDATE', [targetWorkspaceId]);
+  const maxNum = await client.queryOne(
+    'SELECT COALESCE(MAX(task_number), 0) + 1 AS next FROM tasks WHERE workspace_id = $1',
+    [targetWorkspaceId]
+  );
+  const maxOrder = await client.queryOne(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM tasks WHERE workspace_id = $1',
+    [targetWorkspaceId]
+  );
+  const cfJson = source.custom_fields && typeof source.custom_fields === 'object'
+    ? JSON.stringify(source.custom_fields)
+    : (source.custom_fields || '{}');
+  const remindersJson = source.reminders && typeof source.reminders === 'object'
+    ? JSON.stringify(source.reminders)
+    : (source.reminders || '[]');
+  await client.execute(`
+    INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, '[]'::jsonb)
+  `, [
+    newId, maxNum.next, source.title, source.priority, source.status,
+    source.time_to_do || '', source.work_for || '', source.assignees || '',
+    source.notes || '', source.estimate_deadline || '', source.end_date || '',
+    source.overdue || 'Normal', source.documents || '', source.result || '',
+    source.external_links || '', source.description || '',
+    targetCategoryId, maxOrder.next, cfJson,
+    source.start_date || '', source.start_time || '', source.end_time || '',
+    remindersJson, targetWorkspaceId, parentTaskIdInTarget || null,
+  ]);
+  return newId;
+}
+
+// Clone a task AND its entire subtree (via parent_task_id recursion) into target,
+// copying tags + comments + dependencies per node, and creating pair rows for all.
+// sourceIsLeft: true when source project is the `left_category_id` side of this sync.
+async function cloneTaskSubtree(client, sourceTask, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, parentTaskIdInTarget) {
+  const newId = await cloneTaskRow(client, sourceTask, targetWorkspaceId, targetCategoryId, parentTaskIdInTarget);
+  const leftTaskId = sourceIsLeft ? sourceTask.id : newId;
+  const rightTaskId = sourceIsLeft ? newId : sourceTask.id;
+  await client.execute(
+    'INSERT INTO task_sync_pairs (sync_id, left_task_id, right_task_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+    [syncId, leftTaskId, rightTaskId]
+  );
+  await copyTaskTags(client, sourceTask.id, newId, targetWorkspaceId);
+  await copyTaskComments(client, sourceTask.id, newId, targetWorkspaceId, syncId, sourceIsLeft);
+  await copyTaskDependencies(client, sourceTask.id, newId, syncId, targetWorkspaceId);
+
+  const children = await client.queryAll('SELECT * FROM tasks WHERE parent_task_id = $1 ORDER BY sort_order', [sourceTask.id]);
+  for (const child of children) {
+    await cloneTaskSubtree(client, child, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, newId);
+  }
+  return newId;
+}
+
+// Called after a task is created. Propagates through sync graph recursively,
+// skipping syncs we've already hopped through (so A↔B↔C fan-out works without
+// re-cloning back to origin).
+async function mirrorTaskCreate(sourceTaskId, skipSyncIds = new Set()) {
+  const source = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [sourceTaskId]);
+  if (!source || !source.category_id) return;
+  const syncs = await getActiveSyncsForCategory(source.category_id);
+  if (syncs.length === 0) return;
+
+  for (const sync of syncs) {
+    if (skipSyncIds.has(sync.sync_id)) continue;
+    // Defensive: if pair already exists for this task + sync, skip (shouldn't happen
+    // with the skipSyncIds guard but prevents duplication on any edge case).
+    const existingPair = await db.queryOne(
+      'SELECT 1 FROM task_sync_pairs WHERE sync_id = $1 AND (left_task_id = $2 OR right_task_id = $2)',
+      [sync.sync_id, sourceTaskId]
+    );
+    if (existingPair) continue;
+
+    // Resolve parent_task_id on the target side via the same sync's task pairs
+    // (so subtasks land under the right parent in the paired project).
+    let parentInTarget = null;
+    if (source.parent_task_id) {
+      const parentPair = await db.queryOne(`
+        SELECT CASE WHEN left_task_id = $1 THEN right_task_id ELSE left_task_id END AS paired
+        FROM task_sync_pairs WHERE sync_id = $2 AND (left_task_id = $1 OR right_task_id = $1)
+      `, [source.parent_task_id, sync.sync_id]);
+      parentInTarget = parentPair?.paired || null;
+    }
+
+    try {
+      let newId;
+      await db.transaction(async (client) => {
+        newId = await cloneTaskRow(client, source, sync.other_workspace_id, sync.other_category_id, parentInTarget);
+        const leftId = sync.side === 'left' ? sourceTaskId : newId;
+        const rightId = sync.side === 'left' ? newId : sourceTaskId;
+        await client.execute(
+          'INSERT INTO task_sync_pairs (sync_id, left_task_id, right_task_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [sync.sync_id, leftId, rightId]
+        );
+      });
+      const mirrored = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [newId]);
+      if (mirrored) broadcastEntityChange(sync.other_workspace_id, 'task', 'create', newId, parseTaskRow(mirrored));
+      // Recurse into next hop of the sync graph, skipping this sync.
+      await mirrorTaskCreate(newId, new Set([...skipSyncIds, sync.sync_id]));
+    } catch (err) {
+      console.error('[sync] mirrorTaskCreate failed for sync', sync.sync_id, ':', err.message);
+    }
+  }
+}
+
+// Mirror task updates to all transitively paired tasks. The conditional
+// `updated_at < $source_updated_at` prevents clobbering a pair that was edited
+// more recently on its own side (last-write-wins, eventual consistency).
+async function mirrorTaskUpdate(sourceTaskId, updates, sourceUpdatedAt) {
+  const pairs = await getTransitivePairsForTask(sourceTaskId);
+  if (pairs.length === 0) return;
+
+  const setParts = [];
+  const paramsBase = [];
+  let idx = 1;
+  for (const f of SYNC_MIRROR_FIELDS) {
+    if (updates[f] !== undefined) {
+      setParts.push(`${f} = $${idx++}`);
+      paramsBase.push(updates[f]);
+    }
+  }
+  if (updates.custom_fields !== undefined) {
+    setParts.push(`custom_fields = $${idx++}`);
+    const cf = updates.custom_fields;
+    paramsBase.push(typeof cf === 'string' ? cf : JSON.stringify(cf || {}));
+  }
+  if (updates.reminders !== undefined) {
+    setParts.push(`reminders = $${idx++}`);
+    const r = updates.reminders;
+    paramsBase.push(typeof r === 'string' ? r : normalizeRemindersForStore(Array.isArray(r) ? r : []));
+  }
+  if (setParts.length === 0) return;
+  // Advance updated_at to source's timestamp so further hops see us as "older" and
+  // keep propagating only if they're still behind source.
+  setParts.push(`updated_at = $${idx++}`);
+  paramsBase.push(sourceUpdatedAt);
+  const updatedAtParamIdx = idx++;
+  paramsBase.push(sourceUpdatedAt);
+
+  for (const pair of pairs) {
+    try {
+      const params = [...paramsBase, pair.paired_task_id];
+      const sql = `UPDATE tasks SET ${setParts.join(', ')} WHERE id = $${idx} AND updated_at < $${updatedAtParamIdx}`;
+      await db.execute(sql, params);
+      const row = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [pair.paired_task_id]);
+      if (row) broadcastEntityChange(pair.paired_workspace_id, 'task', 'update', pair.paired_task_id, parseTaskRow(row));
+    } catch (err) {
+      console.error('[sync] mirrorTaskUpdate failed for pair', pair.paired_task_id, ':', err.message);
+    }
+  }
+}
+
+// Called BEFORE source task deletion. Returns paired task ids + workspace ids
+// (transitively) so caller can delete + broadcast after the source goes away.
+async function collectMirrorDeleteTargets(sourceTaskId) {
+  const pairs = await getTransitivePairsForTask(sourceTaskId);
+  return pairs.map(p => ({ id: p.paired_task_id, workspace_id: p.paired_workspace_id }));
+}
+
+async function applyMirrorDeletes(targets) {
+  for (const t of targets) {
+    try {
+      await db.execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [t.id]);
+      await db.execute('DELETE FROM tasks WHERE id = $1', [t.id]);
+      broadcastEntityChange(t.workspace_id, 'task', 'delete', t.id, { id: t.id });
+    } catch (err) {
+      console.error('[sync] applyMirrorDeletes failed for', t.id, ':', err.message);
+    }
+  }
+}
+
+// ── Comment mirroring ─────────────────────────────────────────────────────
+
+async function mirrorCommentCreate(sourceCommentId, skipSyncIds = new Set()) {
+  const src = await db.queryOne('SELECT * FROM task_comments WHERE id = $1', [sourceCommentId]);
+  if (!src) return;
+  // Find all direct task-pair hops from the source's task.
+  const pairs = await getActivePairsForTask(src.task_id);
+  for (const pair of pairs) {
+    if (skipSyncIds.has(pair.sync_id)) continue;
+    // Resolve parent_comment_id on the target side via comment_sync_pairs of this sync.
+    let parentOnTarget = null;
+    if (src.parent_comment_id) {
+      parentOnTarget = await db.transaction(async (client) =>
+        findPairedCommentInSync(client, pair.sync_id, src.parent_comment_id)
+      );
+    }
+    // Skip if a comment pair already exists for this sync (idempotent guard).
+    const existing = await db.queryOne(
+      'SELECT 1 FROM comment_sync_pairs WHERE sync_id = $1 AND (left_comment_id = $2 OR right_comment_id = $2)',
+      [pair.sync_id, sourceCommentId]
+    );
+    if (existing) continue;
+    try {
+      const newId = uuidv4();
+      await db.execute(
+        'INSERT INTO task_comments (id, task_id, user_id, content, content_html, parent_comment_id, mentions, workspace_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)',
+        [newId, pair.paired_task_id, src.user_id, src.content, src.content_html || '', parentOnTarget,
+         src.mentions ? (typeof src.mentions === 'string' ? src.mentions : JSON.stringify(src.mentions)) : '[]',
+         pair.paired_workspace_id, src.created_at, src.updated_at]
+      );
+      // Figure out which side of this sync the source task lives on to order the pair correctly.
+      const syncRow = await db.queryOne('SELECT left_category_id FROM project_syncs WHERE id = $1', [pair.sync_id]);
+      const srcTask = await db.queryOne('SELECT category_id FROM tasks WHERE id = $1', [src.task_id]);
+      const sourceIsLeft = syncRow?.left_category_id === srcTask?.category_id;
+      const leftC = sourceIsLeft ? sourceCommentId : newId;
+      const rightC = sourceIsLeft ? newId : sourceCommentId;
+      await db.execute(
+        'INSERT INTO comment_sync_pairs (sync_id, left_comment_id, right_comment_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [pair.sync_id, leftC, rightC]
+      );
+      const full = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [newId]);
+      if (full) broadcastEntityChange(pair.paired_workspace_id, 'comment', 'create', newId, { ...full, task_id: pair.paired_task_id });
+      // Recurse into next hop.
+      await mirrorCommentCreate(newId, new Set([...skipSyncIds, pair.sync_id]));
+    } catch (err) {
+      console.error('[sync] mirrorCommentCreate failed for sync', pair.sync_id, ':', err.message);
+    }
+  }
+}
+
+// Transitive closure of paired comments via BFS over comment_sync_pairs.
+async function getTransitiveCommentPairs(sourceCommentId) {
+  const visited = new Set([sourceCommentId]);
+  const out = [];
+  const queue = [sourceCommentId];
+  while (queue.length) {
+    const cur = queue.shift();
+    const rows = await db.queryAll(`
+      SELECT p.sync_id,
+        CASE WHEN p.left_comment_id = $1 THEN p.right_comment_id ELSE p.left_comment_id END AS paired
+      FROM comment_sync_pairs p
+      INNER JOIN project_syncs s ON s.id = p.sync_id
+      WHERE s.active = 1 AND (p.left_comment_id = $1 OR p.right_comment_id = $1)
+    `, [cur]);
+    for (const r of rows) {
+      if (visited.has(r.paired)) continue;
+      visited.add(r.paired);
+      out.push(r.paired);
+      queue.push(r.paired);
+    }
+  }
+  return out;
+}
+
+async function mirrorCommentUpdate(sourceCommentId, content, contentHtml, sourceUpdatedAt) {
+  const paired = await getTransitiveCommentPairs(sourceCommentId);
+  for (const pid of paired) {
+    try {
+      await db.execute(
+        'UPDATE task_comments SET content = $1, content_html = $2, updated_at = $3 WHERE id = $4 AND updated_at < $3',
+        [content, contentHtml || '', sourceUpdatedAt, pid]
+      );
+      const row = await db.queryOne('SELECT tc.*, u.name as user_name, u.email as user_email FROM task_comments tc LEFT JOIN users u ON u.id = tc.user_id WHERE tc.id = $1', [pid]);
+      if (row) broadcastEntityChange(row.workspace_id, 'comment', 'update', pid, row);
+    } catch (err) {
+      console.error('[sync] mirrorCommentUpdate failed for pair', pid, ':', err.message);
+    }
+  }
+}
+
+async function collectMirrorCommentDeleteTargets(sourceCommentId) {
+  const ids = await getTransitiveCommentPairs(sourceCommentId);
+  if (ids.length === 0) return [];
+  const rows = await db.queryAll(
+    `SELECT id, task_id, workspace_id FROM task_comments WHERE id = ANY($1::text[])`,
+    [ids]
+  );
+  return rows;
+}
+
+async function applyMirrorCommentDeletes(targets) {
+  for (const t of targets) {
+    try {
+      await db.execute('DELETE FROM task_comments WHERE id = $1', [t.id]);
+      broadcastEntityChange(t.workspace_id, 'comment', 'delete', t.id, { id: t.id, task_id: t.task_id });
+    } catch (err) {
+      console.error('[sync] applyMirrorCommentDeletes failed for', t.id, ':', err.message);
+    }
+  }
+}
+
+// ── Tag + Dependency mirroring ────────────────────────────────────────────
+
+// PUT /api/tasks/:id/tags replaces the full tag set on a task. Mirror the same
+// semantics to all transitively paired tasks, resolving tag names in each target
+// workspace via find-or-create.
+async function mirrorTaskTagsUpdate(sourceTaskId) {
+  const pairs = await getTransitivePairsForTask(sourceTaskId);
+  if (pairs.length === 0) return;
+  const srcTags = await db.queryAll(
+    'SELECT t.name, t.color FROM task_tags tt INNER JOIN tags t ON t.id = tt.tag_id WHERE tt.task_id = $1',
+    [sourceTaskId]
+  );
+  for (const pair of pairs) {
+    try {
+      await db.transaction(async (client) => {
+        await client.execute('DELETE FROM task_tags WHERE task_id = $1', [pair.paired_task_id]);
+        for (const t of srcTags) {
+          const tagId = await findOrCreateTag(client, t.name, t.color, pair.paired_workspace_id);
+          if (tagId) {
+            await client.execute(
+              'INSERT INTO task_tags (task_id, tag_id, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+              [pair.paired_task_id, tagId, pair.paired_workspace_id]
+            );
+          }
+        }
+      });
+      const updated = await db.queryAll('SELECT t.* FROM tags t INNER JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = $1', [pair.paired_task_id]);
+      broadcastEntityChange(pair.paired_workspace_id, 'task', 'update', pair.paired_task_id, { id: pair.paired_task_id, tags: updated });
+    } catch (err) {
+      console.error('[sync] mirrorTaskTagsUpdate failed for pair', pair.paired_task_id, ':', err.message);
+    }
+  }
+}
+
+// On dependency create: for each sync where BOTH endpoints have a pair, insert an
+// equivalent dependency row. Skip silently otherwise (best-effort).
+async function mirrorDependencyCreate(sourceTaskId, dependsOnId, type) {
+  const aPairs = await getActivePairsForTask(sourceTaskId);
+  for (const ap of aPairs) {
+    const bPair = await db.queryOne(`
+      SELECT CASE WHEN left_task_id = $1 THEN right_task_id ELSE left_task_id END AS paired
+      FROM task_sync_pairs WHERE sync_id = $2 AND (left_task_id = $1 OR right_task_id = $1)
+    `, [dependsOnId, ap.sync_id]);
+    if (!bPair?.paired) continue;
+    try {
+      await db.execute(
+        'INSERT INTO task_dependencies (id, task_id, depends_on_id, type, workspace_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
+        [uuidv4(), ap.paired_task_id, bPair.paired, type, ap.paired_workspace_id]
+      );
+    } catch (err) {
+      console.error('[sync] mirrorDependencyCreate failed for sync', ap.sync_id, ':', err.message);
+    }
+  }
+}
+
+async function mirrorDependencyDelete(sourceTaskId, dependsOnId, type) {
+  const aPairs = await getActivePairsForTask(sourceTaskId);
+  for (const ap of aPairs) {
+    const bPair = await db.queryOne(`
+      SELECT CASE WHEN left_task_id = $1 THEN right_task_id ELSE left_task_id END AS paired
+      FROM task_sync_pairs WHERE sync_id = $2 AND (left_task_id = $1 OR right_task_id = $1)
+    `, [dependsOnId, ap.sync_id]);
+    if (!bPair?.paired) continue;
+    try {
+      await db.execute(
+        'DELETE FROM task_dependencies WHERE task_id = $1 AND depends_on_id = $2 AND type = $3',
+        [ap.paired_task_id, bPair.paired, type]
+      );
+    } catch (err) {
+      console.error('[sync] mirrorDependencyDelete failed for sync', ap.sync_id, ':', err.message);
+    }
+  }
+}
+
+// ── Project Sync endpoints ────────────────────────────────────────────────
+app.get('/api/project-syncs', requireAuth, async (req, res) => {
+  try {
+    const { category_id } = req.query;
+    if (!category_id) return res.status(400).json({ error: 'category_id is required' });
+    const cat = await db.queryOne('SELECT workspace_id FROM categories WHERE id = $1', [category_id]);
+    if (!cat) return res.status(404).json({ error: 'Category not found' });
+    await assertWorkspaceAccess(req.user.id, cat.workspace_id);
+
+    const rows = await db.queryAll(`
+      SELECT s.id, s.created_at,
+        CASE WHEN s.left_category_id = $1 THEN s.right_category_id ELSE s.left_category_id END AS partner_category_id,
+        CASE WHEN s.left_category_id = $1 THEN s.right_workspace_id ELSE s.left_workspace_id END AS partner_workspace_id,
+        c.name AS partner_category_name,
+        w.name AS partner_workspace_name,
+        w.color AS partner_workspace_color
+      FROM project_syncs s
+      LEFT JOIN categories c ON c.id = (CASE WHEN s.left_category_id = $1 THEN s.right_category_id ELSE s.left_category_id END)
+      LEFT JOIN workspaces w ON w.id = (CASE WHEN s.left_category_id = $1 THEN s.right_workspace_id ELSE s.left_workspace_id END)
+      WHERE s.active = 1 AND (s.left_category_id = $1 OR s.right_category_id = $1)
+      ORDER BY s.created_at DESC
+    `, [category_id]);
+    res.json(rows);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/project-syncs error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/project-syncs', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { left_category_id, right_category_id } = req.body || {};
+    if (!left_category_id || !right_category_id) return res.status(400).json({ error: 'left_category_id and right_category_id are required' });
+    if (left_category_id === right_category_id) return res.status(400).json({ error: 'Cannot sync a category with itself' });
+
+    const leftCat = await db.queryOne('SELECT id, workspace_id FROM categories WHERE id = $1', [left_category_id]);
+    const rightCat = await db.queryOne('SELECT id, workspace_id FROM categories WHERE id = $1', [right_category_id]);
+    if (!leftCat || !rightCat) return res.status(404).json({ error: 'One or both categories not found' });
+    if (leftCat.workspace_id === rightCat.workspace_id) return res.status(400).json({ error: 'Cannot sync projects within the same workspace' });
+
+    // Caller must be a member of BOTH workspaces
+    await assertWorkspaceAccess(req.user.id, leftCat.workspace_id);
+    await assertWorkspaceAccess(req.user.id, rightCat.workspace_id);
+
+    // Reject if an active sync already exists between these two projects
+    const existing = await db.queryOne(`
+      SELECT id FROM project_syncs
+      WHERE active = 1 AND (
+        (left_category_id = $1 AND right_category_id = $2) OR
+        (left_category_id = $2 AND right_category_id = $1)
+      )
+    `, [left_category_id, right_category_id]);
+    if (existing) return res.status(409).json({ error: 'These projects are already synced' });
+
+    const syncId = uuidv4();
+    await db.transaction(async (client) => {
+      await client.execute(`
+        INSERT INTO project_syncs (id, left_category_id, right_category_id, left_workspace_id, right_workspace_id, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [syncId, left_category_id, right_category_id, leftCat.workspace_id, rightCat.workspace_id, req.user.id]);
+
+      // Clone left tasks → right (full subtree + tags + comments + deps)
+      const leftRoots = await client.queryAll(
+        'SELECT * FROM tasks WHERE category_id = $1 AND parent_task_id IS NULL ORDER BY sort_order',
+        [left_category_id]
+      );
+      for (const t of leftRoots) {
+        await cloneTaskSubtree(client, t, rightCat.workspace_id, right_category_id, syncId, true, null);
+      }
+
+      // Clone right tasks → left
+      const rightRoots = await client.queryAll(
+        'SELECT * FROM tasks WHERE category_id = $1 AND parent_task_id IS NULL ORDER BY sort_order',
+        [right_category_id]
+      );
+      for (const t of rightRoots) {
+        await cloneTaskSubtree(client, t, leftCat.workspace_id, left_category_id, syncId, false, null);
+      }
+    });
+
+    // Broadcast category-level invalidation so both workspace UIs refetch task lists
+    broadcastEntityChange(leftCat.workspace_id, 'task', 'bulk', left_category_id, { category_id: left_category_id });
+    broadcastEntityChange(rightCat.workspace_id, 'task', 'bulk', right_category_id, { category_id: right_category_id });
+
+    const sync = await db.queryOne('SELECT * FROM project_syncs WHERE id = $1', [syncId]);
+    res.json(sync);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/project-syncs error:', err);
+    res.status(500).json({ error: 'Internal server error', detail: process.env.NODE_ENV !== 'production' ? err.message : undefined });
+  }
+});
+
+app.delete('/api/project-syncs/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const sync = await db.queryOne('SELECT * FROM project_syncs WHERE id = $1 AND active = 1', [req.params.id]);
+    if (!sync) return res.status(404).json({ error: 'Sync not found or already disconnected' });
+
+    // Caller must have access to at least one side to disconnect
+    let hasAccess = false;
+    try { await assertWorkspaceAccess(req.user.id, sync.left_workspace_id); hasAccess = true; } catch { /* ignore */ }
+    if (!hasAccess) {
+      try { await assertWorkspaceAccess(req.user.id, sync.right_workspace_id); hasAccess = true; } catch { /* ignore */ }
+    }
+    if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
+    await db.execute(
+      'UPDATE project_syncs SET active = 0, deactivated_at = NOW() WHERE id = $1',
+      [req.params.id]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/project-syncs/:id error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
