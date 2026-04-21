@@ -658,9 +658,10 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
           invitedByUserId: req.user.id,
         });
         const wsRow = await db.queryOne('SELECT name FROM workspaces WHERE id = $1', [req.params.id]);
+        const inviter = await db.queryOne('SELECT name, email FROM users WHERE id = $1', [req.user.id]);
         const frontend = process.env.FRONTEND_URL || 'http://localhost:3000';
         const acceptUrl = `${String(frontend).replace(/\/$/, '')}/invite/workspace?token=${encodeURIComponent(rawToken)}`;
-        void workspaceInvites.sendInviteEmail(emailNorm, wsRow?.name || 'Workspace', acceptUrl);
+        void workspaceInvites.sendInviteEmail(emailNorm, wsRow?.name || 'Workspace', acceptUrl, inviter?.name || inviter?.email, newRole);
         return res.status(202).json({
           pending_invite: true,
           invite_id: inviteId,
@@ -4868,39 +4869,19 @@ app.put('/api/auth/profile/settings', requireAuth, writeLimiter, async (req, res
   }
 });
 
-// ── Send email notification via SMTP ─────────────────────────────────────
+// ── Send test email via configured provider (Mailtrap / SMTP) ────────────────
 
 app.post('/api/notifications/test-email', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const smtpHost = process.env.SMTP_HOST;
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
-    if (!smtpHost || !smtpUser || !smtpPass) {
-      return res.status(503).json({ error: 'SMTP not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS env vars.' });
-    }
     const user = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.user.id]);
-    const toEmail = user?.email_notify || user?.email;
+    const toEmail = (user?.email_notify || '').trim() || (user?.email || '').trim();
     if (!toEmail) return res.status(400).json({ error: 'No email address configured for this user' });
-
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: parseInt(process.env.SMTP_PORT || '587', 10),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: { user: smtpUser, pass: smtpPass },
-    });
-    try {
-      await transporter.sendMail({
-        from: smtpUser,
-        to: toEmail,
-        subject: 'MaverNote — Test Email Notification',
-        text: 'This is a test email from MaverNote. Your email notifications are working correctly.',
-        html: '<p>This is a test email from <b>MaverNote</b>. Your email notifications are working correctly.</p>',
-      });
-      res.json({ ok: true, to: toEmail });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
+    const { sendEmail } = require('./email');
+    const ok = await sendEmail({ to: toEmail, template: 'testEmail', data: { recipientEmail: toEmail } });
+    if (!ok) return res.status(503).json({ error: 'Email service is disabled or not configured. Enable it and set up a provider in the Notifications settings.' });
+    res.json({ ok: true, to: toEmail });
   } catch (err) {
+    console.error('POST /api/notifications/test-email error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

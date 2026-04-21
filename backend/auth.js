@@ -2,8 +2,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const nodemailer = require('nodemailer');
 const speakeasy = require('speakeasy');
+const { sendEmail } = require('./email');
 const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute, transaction, generateSlug, findUniqueUserSlug } = require('./database');
@@ -159,6 +159,14 @@ router.post('/register', async (req, res) => {
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
+    // Notify admins about new pending user
+    try {
+      const admins = await queryAll("SELECT email FROM users WHERE role = 'admin' AND email_notify != ''");
+      const adminUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/admin`;
+      for (const admin of admins) {
+        void sendEmail({ to: admin.email_notify || admin.email, template: 'newUserPendingAdmin', data: { userName: displayName, userEmail: emailStr, adminUrl } });
+      }
+    } catch (e) { console.error('[auth] Admin notify error:', e.message); }
     res.status(201).json({ user: sanitizeUser(user), message: 'Account created. Awaiting admin approval.' });
   } catch (err) { console.error('POST /api/auth/register error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -383,6 +391,8 @@ router.post('/admin/users/:id/approve', requireAuth, requireAdmin, async (req, r
     const target = await queryOne('SELECT * FROM users WHERE id = $1', [req.params.id]);
     if (!target) return res.status(404).json({ error: 'User not found' });
     await execute('UPDATE users SET approved = 1, updated_at = NOW() WHERE id = $1', [req.params.id]);
+    // Email user that their account was approved
+    void sendEmail({ to: target.email, template: 'accountApproved', data: { userName: target.name || target.email } });
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
     res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('POST /api/admin/users/:id/approve error:', err); res.status(500).json({ error: 'Internal server error' }); }
@@ -437,17 +447,6 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
   } catch (err) { console.error('GET /api/admin/stats error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
-// Password Reset
-function createMailTransport() {
-  const host = process.env.SMTP_HOST;
-  const port = parseInt(process.env.SMTP_PORT || '587', 10);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || user;
-  if (!host || !user || !pass) return null;
-  return { transport: nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } }), from };
-}
-
 // POST /api/auth/forgot-password
 router.post('/forgot-password', async (req, res) => {
   try {
@@ -465,20 +464,12 @@ router.post('/forgot-password', async (req, res) => {
     await execute('INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)', [uuidv4(), user.id, tokenHash, expiresAt]);
     const frontendOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
     const resetUrl = `${frontendOrigin}/reset-password?token=${rawToken}`;
-    const mailer = createMailTransport();
-    if (mailer) {
-      try {
-        await mailer.transport.sendMail({
-          from: mailer.from, to: user.email,
-          subject: 'Reset your MaverNote password',
-          text: `Hi ${user.name || user.email},\n\nClick the link below to reset your password (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, please ignore this email.`,
-          html: `<p>Hi ${(user.name || user.email).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')},</p><p>Click below to reset your password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
-        });
-      } catch (mailErr) { console.error('[Auth] Failed to send reset email:', mailErr); }
-    } else {
-      console.log(`[Auth][DEV] Password reset link generated for ${user.email}`);
-      console.log(`[Auth][DEV] Reset URL: ${resetUrl}`);
-    }
+    console.log(`[Auth] Password reset requested for ${user.email}, URL: ${resetUrl}`);
+    void sendEmail({
+      to: user.email,
+      template: 'passwordReset',
+      data: { userName: user.name || user.email, resetUrl, expiryHours: 1 },
+    });
     res.json({ success: true, message: 'If that email exists, a reset link has been sent.' });
   } catch (err) { console.error('POST /api/auth/forgot-password error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
