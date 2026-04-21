@@ -5883,8 +5883,11 @@ app.get('/api/relationships/:id/interactions', requireAuth, async (req, res) => 
     const contact = await db.queryOne('SELECT id FROM relationships WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     if (!contact) return res.status(404).json({ error: 'Not found' });
     const interactions = await db.queryAll(
-      'SELECT * FROM relationship_interactions WHERE relationship_id = $1 ORDER BY interaction_date DESC',
-      [req.params.id]
+      `SELECT ri.* FROM relationship_interactions ri
+       JOIN relationships r ON r.id = ri.relationship_id
+       WHERE ri.relationship_id = $1 AND r.user_id = $2
+       ORDER BY ri.interaction_date DESC`,
+      [req.params.id, req.user.id]
     );
     res.json({ interactions: interactions.map(i => ({ ...i, karma_delta: Number(i.karma_delta) })) });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
