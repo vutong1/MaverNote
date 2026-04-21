@@ -263,11 +263,50 @@ export const api = {
   settings: {
     notifications: {
       get: () =>
-        fetchJSON<{ webhookUrl: string; webhookSecretSet: boolean; maxNagLoops: number }>(
+        fetchJSON<{
+          webhookUrl: string;
+          webhookSecretSet: boolean;
+          maxNagLoops: number;
+          emailEnabled: boolean;
+          emailProvider: 'mailtrap' | 'smtp';
+          emailFromName: string;
+          emailFromAddress: string;
+          mailtrapTokenSet: boolean;
+          smtpHost: string;
+          smtpPort: string;
+          smtpUser: string;
+          smtpPassSet: boolean;
+        }>(
           '/settings/notifications'
         ),
-      put: (body: { webhookUrl?: string; webhookSecret?: string; maxNagLoops?: number }) =>
-        fetchJSON<{ webhookUrl: string; webhookSecretSet: boolean; maxNagLoops: number }>(
+      put: (body: {
+        webhookUrl?: string;
+        webhookSecret?: string;
+        maxNagLoops?: number;
+        email_enabled?: boolean;
+        email_provider?: 'mailtrap' | 'smtp';
+        email_from_name?: string;
+        email_from_address?: string;
+        mailtrap_token?: string;
+        smtp_host?: string;
+        smtp_port?: string;
+        smtp_user?: string;
+        smtp_pass?: string;
+      }) =>
+        fetchJSON<{
+          webhookUrl: string;
+          webhookSecretSet: boolean;
+          maxNagLoops: number;
+          emailEnabled: boolean;
+          emailProvider: 'mailtrap' | 'smtp';
+          emailFromName: string;
+          emailFromAddress: string;
+          mailtrapTokenSet: boolean;
+          smtpHost: string;
+          smtpPort: string;
+          smtpUser: string;
+          smtpPassSet: boolean;
+        }>(
           '/settings/notifications',
           { method: 'PUT', body: JSON.stringify(body) }
         ),
@@ -295,6 +334,9 @@ export const api = {
         remindersByType: Record<string, number>;
         vnWallMinute: string;
         serverTime: string;
+        emailEnabled: boolean;
+        emailProvider: string;
+        emailProviderReady: boolean;
       }>('/notifications/overview'),
     deliveryLog: (params?: { limit?: number; offset?: number }) => {
       const q = new URLSearchParams();

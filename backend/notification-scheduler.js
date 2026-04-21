@@ -5,6 +5,7 @@ const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
 const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
+const { sendEmail, loadEmailSettings, saveEmailSettings } = require('./email');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -204,8 +205,8 @@ async function aggregateActiveReminderStats() {
 }
 
 async function loadSettingsTick() {
-  const rows = await queryAll("SELECT key, value FROM app_settings WHERE key IN ('webhook_url', 'webhook_secret', 'max_nag_loops')");
-  const m = { webhook_url: '', webhook_secret: '', max_nag_loops: '10' };
+  const rows = await queryAll("SELECT key, value FROM app_settings WHERE key IN ('webhook_url', 'webhook_secret', 'max_nag_loops', 'email_enabled')");
+  const m = { webhook_url: '', webhook_secret: '', max_nag_loops: '10', email_enabled: '0' };
   for (const r of rows) { if (r.key in m) m[r.key] = r.value; }
   return m;
 }
@@ -319,10 +320,21 @@ async function runReminderTick() {
     const url = (settings.webhook_url || '').trim();
     const secret = settings.webhook_secret || '';
     const maxNag = Math.max(1, Math.min(100, Number(settings.max_nag_loops) || 10));
+    const emailEnabled = settings.email_enabled === '1';
     const nowKey = currentVnMinuteKey();
     const firedAtMs = Date.now();
     await forEachWorkspaceWithOpenReminders(async (wsId) => {
-      const rows = await queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]);
+      const [rows, wsRow, emailMembers] = await Promise.all([
+        queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders, assigned_user_ids FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]),
+        queryOne('SELECT name FROM workspaces WHERE id = $1', [wsId]),
+        emailEnabled
+          ? queryAll("SELECT u.id, u.email_notify FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND u.email_notify != ''", [wsId])
+          : Promise.resolve([]),
+      ]);
+      const wsName = wsRow?.name || '';
+      /** Map<userId, email_notify_address> for fast lookup */
+      const memberEmailMap = new Map(emailMembers.map((m) => [m.id, m.email_notify]));
+
       for (const row of rows) {
         const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
         const reminders = parseRemindersJson(row.reminders);
@@ -335,6 +347,25 @@ async function runReminderTick() {
           await execute('INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)', [uuidv4(), task.id, plan.rid, plan.dedupe, firedAtMs]);
           broadcastSse({ type: 'reminder', title: 'Task reminder', body: task.title, taskId: task.id, reminderId: rem.id || plan.rid }, wsId);
           void postWebhook(url, secret, payload);
+          // Email assigned users who have email_notify configured
+          if (emailEnabled && memberEmailMap.size > 0) {
+            try {
+              let assignedIds = [];
+              try { assignedIds = JSON.parse(row.assigned_user_ids || '[]'); } catch (_) {}
+              const recipients = (Array.isArray(assignedIds) ? assignedIds : [])
+                .map((id) => memberEmailMap.get(String(id)))
+                .filter(Boolean);
+              if (recipients.length > 0) {
+                void sendEmail({
+                  to: recipients,
+                  template: 'taskReminder',
+                  data: { taskTitle: task.title, workspaceName: wsName, deadline: task.estimate_deadline || task.end_date || '' },
+                });
+              }
+            } catch (emailErr) {
+              console.error('[notifications] reminder email error:', emailErr.message);
+            }
+          }
         }
       }
     });
@@ -415,13 +446,27 @@ function attachNotificationRoutes(app) {
       const webhookUrl = await getSetting('webhook_url', '');
       const hasSecret = Boolean(await getSetting('webhook_secret', ''));
       const maxNagLoops = Number(await getSetting('max_nag_loops', '10')) || 10;
-      res.json({ webhookUrl, webhookSecretSet: hasSecret, maxNagLoops: Math.max(1, Math.min(100, maxNagLoops)) });
+      const emailSettings = await loadEmailSettings();
+      res.json({
+        webhookUrl,
+        webhookSecretSet: hasSecret,
+        maxNagLoops: Math.max(1, Math.min(100, maxNagLoops)),
+        emailEnabled: emailSettings.enabled,
+        emailProvider: emailSettings.provider,
+        emailFromName: emailSettings.fromName,
+        emailFromAddress: emailSettings.fromAddress,
+        mailtrapTokenSet: Boolean(emailSettings.mailtrapToken),
+        smtpHost: emailSettings.smtpHost,
+        smtpPort: emailSettings.smtpPort,
+        smtpUser: emailSettings.smtpUser,
+        smtpPassSet: Boolean(emailSettings.smtpPass),
+      });
     } catch (err) { console.error('GET /api/settings/notifications', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
   app.put('/api/settings/notifications', requireAdmin, async (req, res) => {
     try {
-      const { webhookUrl, webhookSecret, maxNagLoops } = req.body || {};
+      const { webhookUrl, webhookSecret, maxNagLoops, ...emailUpdates } = req.body || {};
       if (webhookUrl !== undefined) {
         const u = String(webhookUrl || '').trim();
         if (u && !/^https?:\/\//i.test(u)) return res.status(400).json({ error: 'Webhook URL must start with http:// or https://' });
@@ -433,10 +478,24 @@ function attachNotificationRoutes(app) {
         if (!Number.isFinite(n)) return res.status(400).json({ error: 'maxNagLoops must be a number' });
         await setSetting('max_nag_loops', String(Math.max(1, Math.min(100, Math.round(n)))));
       }
+      // Save email settings (provider, token, SMTP config, etc.)
+      const emailFields = ['email_enabled','email_provider','email_from_name','email_from_address','mailtrap_token','smtp_host','smtp_port','smtp_user','smtp_pass'];
+      const emailBody = {};
+      for (const k of emailFields) { if (k in emailUpdates) emailBody[k] = emailUpdates[k]; }
+      if (Object.keys(emailBody).length > 0) await saveEmailSettings(emailBody);
+
       const wOut = await getSetting('webhook_url', '');
       const hs = Boolean(await getSetting('webhook_secret', ''));
       const nag = Number(await getSetting('max_nag_loops', '10')) || 10;
-      res.json({ webhookUrl: wOut, webhookSecretSet: hs, maxNagLoops: Math.max(1, Math.min(100, nag)) });
+      const emailSettings = await loadEmailSettings();
+      res.json({
+        webhookUrl: wOut, webhookSecretSet: hs, maxNagLoops: Math.max(1, Math.min(100, nag)),
+        emailEnabled: emailSettings.enabled, emailProvider: emailSettings.provider,
+        emailFromName: emailSettings.fromName, emailFromAddress: emailSettings.fromAddress,
+        mailtrapTokenSet: Boolean(emailSettings.mailtrapToken),
+        smtpHost: emailSettings.smtpHost, smtpPort: emailSettings.smtpPort,
+        smtpUser: emailSettings.smtpUser, smtpPassSet: Boolean(emailSettings.smtpPass),
+      });
     } catch (err) { console.error('PUT /api/settings/notifications', err); res.status(500).json({ error: 'Internal server error' }); }
   });
 
@@ -464,6 +523,7 @@ function attachNotificationRoutes(app) {
       const logCount = Number(logRow?.n) || 0;
       let nextInv = null;
       try { const ni = reminderScheduleJob && reminderScheduleJob.nextInvocation(); nextInv = ni ? ni.toISOString() : null; } catch (_) {}
+      const emailSettings = await loadEmailSettings();
       res.json({
         timezone: VN_TZ, cronRule: '* * * * *', cronDescription: 'Every minute at second 0 (Asia/Ho_Chi_Minh)',
         schedulerRunning: Boolean(reminderScheduleJob), nextCronInvocation: nextInv,
@@ -476,6 +536,12 @@ function attachNotificationRoutes(app) {
         deliveryLogRowCount: logCount, tasksWithReminderRows: agg.tasksWithReminders,
         activeRemindersTotal: agg.totalActive, remindersByType: agg.byType,
         vnWallMinute: currentVnMinuteKey(), serverTime: new Date().toISOString(),
+        emailEnabled: emailSettings.enabled,
+        emailProvider: emailSettings.provider,
+        emailProviderReady: Boolean(emailSettings.enabled && (
+          emailSettings.provider === 'mailtrap' ? emailSettings.mailtrapToken :
+          emailSettings.provider === 'smtp' ? (emailSettings.smtpHost && emailSettings.smtpUser && emailSettings.smtpPass) : false
+        )),
       });
     } catch (err) { console.error('GET /api/notifications/overview', err); res.status(500).json({ error: 'Internal server error' }); }
   });

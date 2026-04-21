@@ -3,7 +3,7 @@
  * Accept via link token (must sign in with the same email) or auto-claim on register/login.
  */
 const crypto = require('crypto');
-const nodemailer = require('nodemailer');
+const { sendEmail } = require('./email');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./database');
 
@@ -11,16 +11,6 @@ const INVITE_TTL_DAYS = Number(process.env.WORKSPACE_INVITE_TTL_DAYS || '14') ||
 
 function hashToken(raw) {
   return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
-}
-
-function createMailTransport() {
-  const host = process.env.SMTP_HOST;
-  const port = parseInt(process.env.SMTP_PORT || '587', 10);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || user;
-  if (!host || !user || !pass) return null;
-  return { transport: nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } }), from };
 }
 
 function maskEmail(e) {
@@ -131,25 +121,12 @@ async function acceptInviteWithToken(rawToken, userId, userEmailNormalized) {
   return { ok: true, workspace_id: inv.workspace_id };
 }
 
-function sendInviteEmail(toEmail, workspaceName, acceptUrl) {
-  const mailer = createMailTransport();
-  if (!mailer) return false;
-  const subject = `You're invited to workspace "${workspaceName}" on MaverNote`;
-  const text = `You've been invited to collaborate on "${workspaceName}".\n\nOpen this link to join (sign in with this email):\n${acceptUrl}\n\nThis link expires in ${INVITE_TTL_DAYS} days.`;
-  const safeName = String(workspaceName).replace(/</g, '');
-  return mailer.transport
-    .sendMail({
-      from: mailer.from,
-      to: toEmail,
-      subject,
-      text,
-      html: `<p>You've been invited to collaborate on <strong>${safeName}</strong>.</p><p><a href="${acceptUrl}">Accept invitation</a></p><p>Or paste: ${acceptUrl}</p>`,
-    })
-    .then(() => true)
-    .catch((e) => {
-      console.error('[workspace-invites] email send failed:', e.message);
-      return false;
-    });
+function sendInviteEmail(toEmail, workspaceName, acceptUrl, inviterName, role) {
+  return sendEmail({
+    to: toEmail,
+    template: 'workspaceInvite',
+    data: { inviterName: inviterName || 'A team member', workspaceName, role: role || 'member', acceptUrl, expiryDays: INVITE_TTL_DAYS },
+  });
 }
 
 module.exports = {
