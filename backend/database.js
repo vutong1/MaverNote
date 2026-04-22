@@ -23,7 +23,15 @@ const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL ||
     'postgresql://mavernote:mavernote@postgres:5432/mavernote',
-  max: parseInt(process.env.DB_POOL_MAX || '30', 10),
+  // When running under cluster.js each worker gets its own pool.
+  // DB_POOL_MAX is the *total* target; we divide by CLUSTER_WORKERS so we
+  // don't exceed postgres max_connections (default 100).
+  // Override with DB_POOL_MAX_PER_WORKER to set the per-worker ceiling directly.
+  max: parseInt(process.env.DB_POOL_MAX_PER_WORKER || '0', 10) ||
+    Math.max(5, Math.floor(
+      parseInt(process.env.DB_POOL_MAX || '80', 10) /
+      Math.max(1, parseInt(process.env.CLUSTER_WORKERS || '0', 10) || require('os').cpus().length)
+    )),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
   statement_timeout: 30000,
@@ -31,6 +39,12 @@ const pool = new Pool({
 
 pool.on('error', (err) => {
   console.error('[db] Unexpected pool error:', err.message);
+});
+
+pool.on('connect', () => {
+  // Log pool size on first connect so we can verify the effective max in logs
+  const max = pool.options?.max ?? pool.totalCount;
+  if (pool.totalCount === 1) console.log(`[db] Pool connected — max=${max} connections per worker`);
 });
 
 async function queryOne(sql, params = []) {
@@ -413,6 +427,14 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_status ON tasks(workspace_id, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_category ON tasks(workspace_id, category_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_work_for ON tasks(workspace_id, work_for);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_tasknum ON tasks(workspace_id, task_number);
+-- High-frequency sort / filter combos
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_sort ON tasks(workspace_id, sort_order, task_number);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_updated ON tasks(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_start ON tasks(workspace_id, start_date);
+CREATE INDEX IF NOT EXISTS idx_activity_ws_created ON activity_log(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_docs_ws_updated ON docs(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_time_entries_ws_start ON time_entries(workspace_id, start_time DESC);
+CREATE INDEX IF NOT EXISTS idx_task_comments_task_created ON task_comments(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_sortorder ON tasks(workspace_id, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_created ON tasks(workspace_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_updated ON tasks(workspace_id, updated_at DESC);
