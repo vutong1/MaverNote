@@ -38,7 +38,6 @@ import {
   Users,
   X,
   Bell,
-  Hash,
   CheckSquare,
   Square,
   Link,
