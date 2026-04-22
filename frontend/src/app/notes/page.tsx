@@ -644,6 +644,8 @@ function NotesPage() {
   const [isMobile, setIsMobile] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [pane2Open, setPane2Open] = useState(true);
+
   // 3-pane: what is shown in pane 2
   const [paneTwoRootId, setPaneTwoRootId] = useState<string | null>(null);
   const [paneTwoStack, setPaneTwoStack] = useState<(string | null)[]>([null]);
@@ -1099,7 +1101,11 @@ function NotesPage() {
       {/* ── Pane 2: Page list ───────────────────────────────────────────── */}
       {!isMobile && (
         <div className="flex-shrink-0 flex flex-col border-r border-[var(--border-color)] overflow-hidden"
-          style={{ width: P2, background: 'color-mix(in srgb, var(--sidebar) 50%, var(--background))' }}>
+          style={{
+            width: pane2Open ? P2 : 0,
+            background: 'color-mix(in srgb, var(--sidebar) 50%, var(--background))',
+            transition: 'width 0.2s ease-out',
+          }}>
 
           {/* Header */}
           <div className="flex items-center gap-2 px-3 pt-4 pb-3 flex-shrink-0 border-b border-[var(--border-color)]">
@@ -1127,6 +1133,12 @@ function NotesPage() {
               className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex-shrink-0"
               style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }} title="New page here">
               <Plus size={14} />
+            </button>
+            <button
+              onClick={() => setPane2Open(false)}
+              className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex-shrink-0"
+              style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }} title="Collapse panel">
+              <ChevronLeft size={14} />
             </button>
           </div>
 
@@ -1162,6 +1174,17 @@ function NotesPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* ── Pane 2 expand handle ────────────────────────────────────────── */}
+      {!isMobile && !pane2Open && (
+        <button
+          onClick={() => setPane2Open(true)}
+          className="flex-shrink-0 flex items-center justify-center border-r border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors"
+          style={{ width: 16, background: 'color-mix(in srgb, var(--sidebar) 50%, var(--background))' }}
+          title="Expand panel">
+          <ChevronRight size={10} style={{ color: 'var(--text-tertiary)' }} />
+        </button>
       )}
 
       {/* ── Pane 3: Editor ──────────────────────────────────────────────── */}

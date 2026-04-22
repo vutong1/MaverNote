@@ -104,7 +104,7 @@ export type CategoryDropAction =
 
 export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt';
 
-export type ColumnDataType = 'task' | 'text' | 'time_estimate' | 'date' | 'dropdown';
+export type ColumnDataType = 'task' | 'text' | 'time_estimate' | 'date' | 'dropdown' | 'number' | 'checkbox' | 'url';
 
 export interface DropdownOption {
   value: string;
