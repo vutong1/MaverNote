@@ -217,7 +217,8 @@ const MermaidBlock = TiptapNode.create({
   },
 });
 
-
+import {
+  AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
