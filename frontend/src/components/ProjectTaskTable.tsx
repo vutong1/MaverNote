@@ -38,6 +38,10 @@ import {
   Users,
   X,
   Bell,
+  Hash,
+  CheckSquare,
+  Square,
+  Link,
 } from 'lucide-react';
 
 interface ProjectTaskTableProps {
@@ -1482,6 +1486,140 @@ function CustomDropdownCell({
   );
 }
 
+function NumberCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => {
+    const num = draft.trim();
+    if (num === '' || !isNaN(Number(num))) onSave(num);
+    setEditing(false);
+  };
+
+  useEffect(() => { if (editing) inputRef.current?.focus(); }, [editing]);
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        type="text"
+        inputMode="decimal"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none text-right text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+      />
+    );
+  }
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 text-right text-[var(--text-primary)] outline-none focus:ring-1 focus:ring-[var(--primary)]"
+      onClick={(e) => { e.stopPropagation(); start(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {value !== '' ? <span className="tabular-nums">{value}</span> : <span className="text-[var(--text-tertiary)]">—</span>}
+    </div>
+  );
+}
+
+function CheckboxCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const checked = value === 'true' || value === '1';
+  const toggle = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.stopPropagation();
+    onSave(checked ? 'false' : 'true');
+  };
+  return (
+    <div className="flex items-center justify-center">
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={checked}
+        className="flex items-center justify-center w-5 h-5 rounded transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-1"
+        style={checked ? { color: 'var(--primary)' } : { color: 'var(--text-tertiary)' }}
+        onClick={toggle}
+        onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(e); } }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {checked ? <CheckSquare size={15} strokeWidth={2} /> : <Square size={15} strokeWidth={1.5} />}
+      </button>
+    </div>
+  );
+}
+
+function UrlCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => { onSave(draft.trim()); setEditing(false); };
+
+  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        type="url"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        placeholder="https://"
+      />
+    );
+  }
+  return (
+    <div
+      className="editable-cell text-xs flex items-center gap-1 min-w-0"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {value ? (
+        <>
+          <a
+            href={value}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 text-[var(--primary)] hover:underline truncate min-w-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Link size={11} className="shrink-0" />
+            <span className="truncate">{value.replace(/^https?:\/\//, '')}</span>
+          </a>
+          <button
+            type="button"
+            className="shrink-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] p-0.5 rounded"
+            onClick={(e) => { e.stopPropagation(); start(); }}
+            aria-label="Edit URL"
+          >
+            <Pencil size={10} />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors flex items-center gap-1"
+          onClick={(e) => { e.stopPropagation(); start(); }}
+        >
+          <Link size={11} />
+          <span>Add URL</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function formatReminderSummary(r: Reminder): { title: string; detail: string } {
   switch (r.type) {
     case 'absolute': {
@@ -2444,6 +2582,30 @@ export default function ProjectTaskTable({
               />
             );
           }
+          if (dt === 'number') {
+            return (
+              <NumberCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
+          if (dt === 'checkbox') {
+            return (
+              <CheckboxCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
+          if (dt === 'url') {
+            return (
+              <UrlCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
           return (
             <EditableCell
               value={val}
@@ -2876,6 +3038,9 @@ export default function ProjectTaskTable({
               {([
                 { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-[var(--text-tertiary)]" />, label: 'Text' },
                 { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-[var(--primary)]" />, label: 'Task' },
+                { type: 'number' as ColumnDataType, icon: <Hash size={14} className="text-cyan-500" />, label: 'Number' },
+                { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={14} className="text-teal-500" />, label: 'Checkbox' },
+                { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL' },
                 { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-[var(--orange)]" />, label: 'Time Estimate' },
                 { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-[var(--green)]" />, label: 'Date' },
                 { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-[var(--purple)]" />, label: 'Dropdown List' },
@@ -2918,6 +3083,9 @@ export default function ProjectTaskTable({
                 {([
                   { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
                   { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                  { type: 'number' as ColumnDataType, icon: <Hash size={14} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
+                  { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={14} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
+                  { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
                   { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
                   { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
                   { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },

@@ -26,7 +26,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { ColumnConfig, ColumnDataType, DropdownOption, FilterConfig, SortConfig, ViewMode, SavedView } from '@/types';
-import { FileText, Clock, Calendar, List, Type } from 'lucide-react';
+import { FileText, Clock, Calendar, List, Type, Hash, CheckSquare, Link } from 'lucide-react';
 import { NATIVE_TASK_FIELDS } from '@/lib/column-layouts';
 
 interface ToolbarProps {
@@ -515,6 +515,9 @@ export default function Toolbar({
                         {([
                           { type: 'task' as ColumnDataType, icon: <FileText size={13} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
                           { type: 'text' as ColumnDataType, icon: <Type size={13} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                          { type: 'number' as ColumnDataType, icon: <Hash size={13} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
+                          { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={13} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
+                          { type: 'url' as ColumnDataType, icon: <Link size={13} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
                           { type: 'time_estimate' as ColumnDataType, icon: <Clock size={13} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
                           { type: 'date' as ColumnDataType, icon: <Calendar size={13} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
                           { type: 'dropdown' as ColumnDataType, icon: <List size={13} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
