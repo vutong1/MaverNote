@@ -168,7 +168,7 @@ function PageContent() {
     if (!isAdmin) return;
     try {
       setTestEmailRes('Sending test email...');
-      const res = await api.notifications.testEmail();
+      const res = await api.profileSettings.testEmail();
       setTestEmailRes(`✓ Test email queued to ${res.to}`);
     } catch (e: any) { setTestEmailRes('✗ ' + (e.message || 'Failed')); }
   };
