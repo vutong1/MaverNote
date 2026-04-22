@@ -76,7 +76,7 @@ function safeJsonParse(str, fallback) {
 
 // SQL Injection Protection: Whitelist allowed fields for dynamic UPDATE queries
 const ALLOWED_UPDATE_FIELDS = {
-  workspaces: new Set(['name', 'description', 'color', 'icon', 'updated_at']),
+  workspaces: new Set(['name', 'description', 'color', 'icon', 'slug', 'updated_at']),
   // categories schema: id, name, type, parent_id, sort_order, workspace_id, created_at
   categories: new Set(['name', 'type', 'sort_order', 'parent_id']),
   // tasks schema: all updatable columns (workspace_id and task_number are intentionally excluded)
