@@ -35,8 +35,9 @@ import {
   getLayoutForScopeApi,
   setLayoutForScopeApi,
   buildAllTasksColumns,
+  migrateColumns,
 } from '@/lib/column-layouts';
-import { formatTodayDMY, formatTomorrowDMY } from '@/lib/task-buckets';
+import { formatTodayDMY, formatTomorrowDMY, formatVnNow, formatVnTodayDMY, formatVnTomorrowDMY } from '@/lib/task-buckets';
 
 function isCategoryUnderAncestor(flat: Category[], nodeId: string, ancestorId: string): boolean {
   let cur: Category | undefined = flat.find((c) => c.id === nodeId);
@@ -669,7 +670,7 @@ function WorkspaceInner() {
   const handleAddInBucket = async (bucket: 'today' | 'upcoming') => {
     if (isDocumentCategory || isFolderCategory) return;
     const payload: Partial<Task> = { ...scopedTaskPayload() };
-    payload.start_date = bucket === 'today' ? formatTodayDMY() : formatTomorrowDMY();
+    payload.start_datetime = bucket === 'today' ? formatVnNow() : (formatVnTomorrowDMY() + ' 09:00');
     try {
       const newTask = await api.tasks.create({ ...payload, workspace_id: workspaceId });
       await loadData();
@@ -689,7 +690,7 @@ function WorkspaceInner() {
       ...(scoped.work_for ? { work_for: taskData.work_for || scoped.work_for } : {}),
       ...(scoped.category_id ? { category_id: scoped.category_id } : {}),
       title: (taskData.title || 'Draft Action Item').trim(),
-      start_date: formatTodayDMY(),
+      start_datetime: formatVnNow(),
     };
     try {
       const newTask = await api.tasks.create({ ...payload, workspace_id: workspaceId });
@@ -791,7 +792,7 @@ function WorkspaceInner() {
     if (config.filters && Array.isArray(config.filters)) setFilters(config.filters as FilterConfig[]);
     if (config.sort !== undefined) setSort(config.sort as SortConfig | null);
     if (config.groupBy !== undefined) setGroupBy(config.groupBy as string | null);
-    if (config.columns && Array.isArray(config.columns)) setColumns(config.columns as ColumnConfig[]);
+    if (config.columns && Array.isArray(config.columns)) setColumns(migrateColumns(config.columns as ColumnConfig[]));
     if (config.viewMode && typeof config.viewMode === 'string') setViewMode(config.viewMode as ViewMode);
   }, [setColumns, setViewMode]);
 

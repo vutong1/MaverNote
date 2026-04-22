@@ -39,6 +39,32 @@ export function formatTomorrowDMY(): string {
   return formatDateDMY(t);
 }
 
+/** Current date+time in Vietnam timezone (UTC+7) as "DD/MM/YYYY HH:mm". */
+export function formatVnNow(): string {
+  const now = new Date();
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const d = String(vn.getUTCDate()).padStart(2, '0');
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const y = vn.getUTCFullYear();
+  const h = String(vn.getUTCHours()).padStart(2, '0');
+  const mi = String(vn.getUTCMinutes()).padStart(2, '0');
+  return `${d}/${m}/${y} ${h}:${mi}`;
+}
+
+/** Vietnam date only "DD/MM/YYYY" shifted to UTC+7. */
+export function formatVnTodayDMY(): string {
+  const now = new Date();
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return `${String(vn.getUTCDate()).padStart(2, '0')}/${String(vn.getUTCMonth() + 1).padStart(2, '0')}/${vn.getUTCFullYear()}`;
+}
+
+/** Vietnam tomorrow "DD/MM/YYYY" shifted to UTC+7. */
+export function formatVnTomorrowDMY(): string {
+  const now = new Date();
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000);
+  return `${String(vn.getUTCDate()).padStart(2, '0')}/${String(vn.getUTCMonth() + 1).padStart(2, '0')}/${vn.getUTCFullYear()}`;
+}
+
 /** True when a task is strictly overdue (deadline/end passed, or flagged overdue). */
 export function isOverdueBucket(task: Task, now: Date = new Date()): boolean {
   if (task.status === 'Completed') return false;

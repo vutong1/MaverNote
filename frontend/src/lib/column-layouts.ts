@@ -21,6 +21,40 @@ export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'external_links', label: 'External Links', width: 130, visible: true, resizable: true },
 ];
 
+/**
+ * Migrate legacy column keys that were replaced:
+ *   start_date  → start_datetime
+ *   start_time  → (removed, folded into start_datetime)
+ *   end_time    → end_datetime
+ * This guards against stale localStorage/DB layouts that still carry old keys.
+ */
+const LEGACY_KEY_MAP: Record<string, string | null> = {
+  start_date: 'start_datetime',
+  start_time: null,        // merged into start_datetime — drop
+  end_time: 'end_datetime',
+};
+
+export function migrateColumns(cols: ColumnConfig[]): ColumnConfig[] {
+  const seen = new Set<string>();
+  const result: ColumnConfig[] = [];
+  for (const col of cols) {
+    const mapped = Object.prototype.hasOwnProperty.call(LEGACY_KEY_MAP, col.key)
+      ? LEGACY_KEY_MAP[col.key]
+      : col.key;
+    if (mapped === null) continue; // drop removed keys
+    if (seen.has(mapped)) continue; // dedup (e.g. if both start_date and start_datetime existed)
+    seen.add(mapped);
+    result.push(mapped !== col.key ? { ...col, key: mapped } : col);
+  }
+  // Ensure start_datetime and end_datetime are present with correct labels
+  for (const native of NATIVE_TASK_FIELDS) {
+    if ((native.key === 'start_datetime' || native.key === 'end_datetime') && !seen.has(native.key)) {
+      result.push({ ...native });
+    }
+  }
+  return result;
+}
+
 export type LayoutMap = Record<string, ColumnConfig[]>;
 
 export function scopeKey(selectedCategory: string | null, categoryType?: string): string {
@@ -61,18 +95,24 @@ export function setLayoutForScope(scope: string, columns: ColumnConfig[]) {
 // Database-synced column layout functions
 // ═════════════════════════════════════════════════════════════════════════════
 
+// In-memory cache to prevent read-modify-write races on rapid column saves
+let _cachedLayouts: LayoutMap | null = null;
+
 export async function loadLayoutsFromApi(workspaceId: string): Promise<LayoutMap> {
   try {
     const value = await api.workspaces.getSetting(workspaceId, SETTINGS_KEY);
     if (value && typeof value === 'object') {
       // Also update localStorage as cache
       saveLayouts(value as LayoutMap);
-      return value as LayoutMap;
+      _cachedLayouts = value as LayoutMap;
+      return _cachedLayouts;
     }
   } catch {
     // Fall back to localStorage
   }
-  return loadLayouts();
+  const local = loadLayouts();
+  _cachedLayouts = local;
+  return local;
 }
 
 export async function saveLayoutsToApi(workspaceId: string, layouts: LayoutMap): Promise<void> {
@@ -85,12 +125,15 @@ export async function saveLayoutsToApi(workspaceId: string, layouts: LayoutMap):
 
 export async function getLayoutForScopeApi(workspaceId: string, scope: string): Promise<ColumnConfig[]> {
   const layouts = await loadLayoutsFromApi(workspaceId);
-  return layouts[scope] ?? [...NATIVE_TASK_FIELDS];
+  const cols = layouts[scope] ?? [...NATIVE_TASK_FIELDS];
+  return migrateColumns(cols);
 }
 
 export async function setLayoutForScopeApi(workspaceId: string, scope: string, columns: ColumnConfig[]): Promise<void> {
-  const layouts = await loadLayoutsFromApi(workspaceId);
+  // Use cached layouts to avoid read-modify-write race on rapid saves
+  const layouts: LayoutMap = _cachedLayouts ? { ..._cachedLayouts } : loadLayouts();
   layouts[scope] = columns;
+  _cachedLayouts = layouts;
   // Save to both API and localStorage
   await saveLayoutsToApi(workspaceId, layouts);
   saveLayouts(layouts);
@@ -108,7 +151,7 @@ export function buildAllTasksColumns(): ColumnConfig[] {
 
   if (allScopes.length === 0) return [...NATIVE_TASK_FIELDS];
 
-  const allLists = [NATIVE_TASK_FIELDS, ...allScopes];
+  const allLists = [NATIVE_TASK_FIELDS, ...allScopes.map(migrateColumns)];
   let baseCols = NATIVE_TASK_FIELDS;
   for (const list of allLists) {
     if (list.length > baseCols.length) baseCols = list;
