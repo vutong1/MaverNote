@@ -454,11 +454,11 @@ function SidebarItem({
         ].join(' ')}
         style={{ paddingLeft: 4 + depth * 12 }}>
 
-        {/* Expand toggle */}
+        {/* Expand toggle — only active for sections */}
         <button
-          onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
+          onClick={e => { e.stopPropagation(); if (isSection) setExpanded(v => !v); }}
           className="flex items-center justify-center flex-shrink-0 rounded transition-colors"
-          style={{ width: 16, height: 24, opacity: children.length > 0 ? 1 : 0.15, color: 'var(--text-tertiary)', pointerEvents: children.length > 0 ? 'auto' : 'none' }}>
+          style={{ width: 16, height: 24, opacity: isSection && children.length > 0 ? 1 : 0.15, color: 'var(--text-tertiary)', pointerEvents: isSection && children.length > 0 ? 'auto' : 'none' }}>
           {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
         </button>
 
@@ -563,7 +563,8 @@ function SidebarItem({
       {isDropTarget && dropPosition === 'after' && (
         <div className="h-0.5 mx-2 my-px rounded-full" style={{ background: 'var(--primary)' }} />
       )}
-      {expanded && children.length > 0 && (
+      {/* Only sections expand to show children in sidebar; pages show sub-pages in Pane 2 */}
+      {isSection && expanded && children.length > 0 && (
         <div>
           {children.map(child => (
             <SidebarItem
@@ -583,19 +584,28 @@ function SidebarItem({
 
 // ── Pane 2 List Item ───────────────────────────────────────────────────────────
 function PageListItem({
-  note, notes, isSelected, onSelect, onDrillInto, onDelete, onToggleFavorite,
+  note, notes, isSelected, selectedId, onSelect, onDrillInto, onDelete, onToggleFavorite, depth,
 }: {
-  note: Note; notes: Note[]; isSelected: boolean;
+  note: Note; notes: Note[]; isSelected: boolean; selectedId: string | null; depth?: number;
   onSelect: (id: string) => void;
   onDrillInto: (id: string) => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string, current: number) => void;
 }) {
+  const itemDepth = depth ?? 0;
   const [showMenu, setShowMenu] = useState(false);
+  const [subExpanded, setSubExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const childCount = notes.filter(n => n.parent_id === note.id).length;
+  const children = notes.filter(n => n.parent_id === note.id).sort((a, b) => a.sort_order - b.sort_order);
+  const childCount = children.length;
   const isSection = note.type === 'section';
+  const hasSubPages = !isSection && childCount > 0;
   const preview = !isSection ? extractPreview(note.content) : null;
+
+  // Auto-expand when this item becomes selected and has sub-pages
+  useEffect(() => {
+    if (isSelected && hasSubPages) setSubExpanded(true);
+  }, [isSelected, hasSubPages]);
 
   useEffect(() => {
     if (!showMenu) return;
@@ -606,88 +616,120 @@ function PageListItem({
     return () => document.removeEventListener('mousedown', h);
   }, [showMenu]);
 
+  const paddingLeft = 16 + itemDepth * 16;
+
   return (
-    <div
-      className={[
-        'group relative flex flex-col px-4 py-3 cursor-pointer border-b border-[var(--border-color)] transition-colors',
-        isSelected
-          ? 'bg-[color-mix(in_srgb,var(--primary)_6%,var(--background))]'
-          : 'hover:bg-[var(--sidebar-hover)]',
-      ].join(' ')}
-      onClick={() => isSection ? onDrillInto(note.id) : onSelect(note.id)}>
+    <div>
+      <div
+        className={[
+          'group relative flex flex-col py-3 cursor-pointer border-b border-[var(--border-color)] transition-colors',
+          isSelected
+            ? 'bg-[color-mix(in_srgb,var(--primary)_6%,var(--background))]'
+            : 'hover:bg-[var(--sidebar-hover)]',
+        ].join(' ')}
+        style={{ paddingLeft, paddingRight: 16 }}
+        onClick={() => isSection ? onDrillInto(note.id) : onSelect(note.id)}>
 
-      {/* Selected left border */}
-      {isSelected && (
-        <div className="absolute left-0 top-0 bottom-0 w-[3px] rounded-r-sm"
-          style={{ background: 'var(--primary)' }} />
-      )}
-
-      {/* Title row */}
-      <div className="flex items-center gap-1.5 min-w-0 pr-12">
-        {note.icon
-          ? <span className="flex-shrink-0 leading-none" style={{ fontSize: 13 }}>{note.icon}</span>
-          : isSection
-            ? <Folder size={12} className="flex-shrink-0" style={{ color: 'var(--primary)' }} />
-            : null}
-        <span className="flex-1 text-sm font-medium truncate"
-          style={{ color: 'var(--text-primary)' }}>
-          {note.title || (isSection ? 'New Section' : 'Untitled')}
-        </span>
-        {note.is_favorite === 1 && (
-          <Star size={10} className="flex-shrink-0 text-yellow-400" />
+        {/* Selected left border */}
+        {isSelected && (
+          <div className="absolute left-0 top-0 bottom-0 w-[3px] rounded-r-sm"
+            style={{ background: 'var(--primary)' }} />
         )}
-      </div>
 
-      {/* Preview / sub-count + date row */}
-      <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0 pr-12">
-        <span className="text-xs truncate flex-1"
-          style={{ color: 'var(--text-tertiary)' }}>
-          {isSection
-            ? `${childCount} page${childCount !== 1 ? 's' : ''}`
-            : (preview || <span style={{ fontStyle: 'italic' }}>No content</span>)}
-        </span>
-        <span className="text-xs flex-shrink-0"
-          style={{ color: 'var(--text-tertiary)' }}>
-          {fmtRelTime(note.updated_at)}
-        </span>
-      </div>
+        {/* Title row */}
+        <div className="flex items-center gap-1.5 min-w-0 pr-12">
+          {/* Sub-page expand toggle */}
+          {hasSubPages && (
+            <button
+              onClick={e => { e.stopPropagation(); setSubExpanded(v => !v); }}
+              className="flex-shrink-0 flex items-center justify-center rounded transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
+              style={{ width: 16, height: 16, color: 'var(--text-tertiary)' }}>
+              {subExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+            </button>
+          )}
+          {note.icon
+            ? <span className="flex-shrink-0 leading-none" style={{ fontSize: 13 }}>{note.icon}</span>
+            : isSection
+              ? <Folder size={12} className="flex-shrink-0" style={{ color: 'var(--primary)' }} />
+              : null}
+          <span className="flex-1 text-sm font-medium truncate"
+            style={{ color: 'var(--text-primary)' }}>
+            {note.title || (isSection ? 'New Section' : 'Untitled')}
+          </span>
+          {note.is_favorite === 1 && (
+            <Star size={10} className="flex-shrink-0 text-yellow-400" />
+          )}
+        </div>
 
-      {/* Hover actions */}
-      <div className="absolute right-2 top-2 hidden group-hover:flex items-center gap-0.5">
-        {isSection && (
-          <button
-            onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
-            className="p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
-            title="Open section"
+        {/* Preview / sub-count + date row */}
+        <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0 pr-12">
+          <span className="text-xs truncate flex-1"
             style={{ color: 'var(--text-tertiary)' }}>
-            <ChevronRight size={12} />
+            {isSection
+              ? `${childCount} page${childCount !== 1 ? 's' : ''}`
+              : hasSubPages
+                ? `${childCount} sub-page${childCount !== 1 ? 's' : ''}`
+                : (preview || <span style={{ fontStyle: 'italic' }}>No content</span>)}
+          </span>
+          <span className="text-xs flex-shrink-0"
+            style={{ color: 'var(--text-tertiary)' }}>
+            {fmtRelTime(note.updated_at)}
+          </span>
+        </div>
+
+        {/* Hover actions */}
+        <div className="absolute right-2 top-2 hidden group-hover:flex items-center gap-0.5">
+          {isSection && (
+            <button
+              onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
+              className="p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
+              title="Open section"
+              style={{ color: 'var(--text-tertiary)' }}>
+              <ChevronRight size={12} />
+            </button>
+          )}
+          <button
+            onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
+            className="p-1 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
+            style={{ color: 'var(--text-tertiary)' }}>
+            <MoreHorizontal size={13} />
           </button>
-        )}
-        <button
-          onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
-          className="p-1 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
-          style={{ color: 'var(--text-tertiary)' }}>
-          <MoreHorizontal size={13} />
-        </button>
-        {showMenu && (
-          <div ref={menuRef}
-            className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
-            style={{ minWidth: 180 }}>
-            <button
-              onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
-              className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
-              {note.is_favorite === 1 ? <StarOff size={13} /> : <Star size={13} />}
-              {note.is_favorite === 1 ? 'Unfavorite' : 'Favorite'}
-            </button>
-            <div className="my-0.5 border-t border-[var(--border-color)]" />
-            <button
-              onClick={e => { e.stopPropagation(); setShowMenu(false); onDelete(note.id); }}
-              className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-red-500 hover:bg-[color-mix(in_srgb,#ef4444_8%,transparent)]">
-              <Trash2 size={13} /> Delete
-            </button>
-          </div>
-        )}
+          {showMenu && (
+            <div ref={menuRef}
+              className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
+              style={{ minWidth: 180 }}>
+              <button
+                onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
+                {note.is_favorite === 1 ? <StarOff size={13} /> : <Star size={13} />}
+                {note.is_favorite === 1 ? 'Unfavorite' : 'Favorite'}
+              </button>
+              <div className="my-0.5 border-t border-[var(--border-color)]" />
+              <button
+                onClick={e => { e.stopPropagation(); setShowMenu(false); onDelete(note.id); }}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-red-500 hover:bg-[color-mix(in_srgb,#ef4444_8%,transparent)]">
+                <Trash2 size={13} /> Delete
+              </button>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Accordion: sub-pages */}
+      {hasSubPages && subExpanded && (
+        <div className="border-l-2 border-[var(--border-color)] ml-4">
+          {children.map(child => (
+            <PageListItem
+              key={child.id} note={child} notes={notes}
+              isSelected={selectedId === child.id}
+              selectedId={selectedId}
+              onSelect={onSelect} onDrillInto={onDrillInto}
+              onDelete={onDelete} onToggleFavorite={onToggleFavorite}
+              depth={(itemDepth) + 1}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1242,6 +1284,7 @@ function NotesPage() {
                 <PageListItem
                   key={note.id} note={note} notes={notes}
                   isSelected={selectedId === note.id}
+                  selectedId={selectedId}
                   onSelect={handleSelectNote}
                   onDrillInto={handleDrillInto}
                   onDelete={handleDeleteNote}
