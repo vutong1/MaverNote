@@ -12,8 +12,6 @@ import {
   LayoutDashboard,
   Settings,
   Bell,
-  ChevronLeft,
-  ChevronRight,
   Bot,
   Sparkles,
   Wallet,
@@ -22,81 +20,41 @@ import {
   Zap,
 } from 'lucide-react';
 
+type LucideIcon = React.ComponentType<{ size: number; strokeWidth: number }>;
+
 interface DockItem {
-  icon: React.ReactNode;
+  Icon: LucideIcon;
   label: string;
   href: string;
   color?: string;
 }
 
 const DOCK_ITEMS: DockItem[] = [
-  {
-    icon: <CalendarDays size={20} strokeWidth={1.8} />,
-    label: 'Life Calendar',
-    href: '/life-calendar',
-    color: '#af52de',
-  },
-  {
-    icon: <Clock size={20} strokeWidth={1.8} />,
-    label: 'Time Visual',
-    href: '/time-visual',
-    color: '#5856d6',
-  },
-  {
-    icon: <LayoutDashboard size={20} strokeWidth={1.8} />,
-    label: 'Dashboard',
-    href: '/dashboard',
-    color: '#007aff',
-  },
-  {
-    icon: <Zap size={20} strokeWidth={1.8} />,
-    label: 'Sprints',
-    href: '/sprints',
-    color: '#ffd60a',
-  },
-  {
-    icon: <Bot size={20} strokeWidth={1.8} />,
-    label: 'AI Agents',
-    href: '/ai-agents',
-    color: '#34c759',
-  },
-  {
-    icon: <Sparkles size={20} strokeWidth={1.8} />,
-    label: 'Manifest',
-    href: '/manifest',
-    color: '#ff2d55',
-  },
-  {
-    icon: <Wallet size={20} strokeWidth={1.8} />,
-    label: 'Finance',
-    href: '/finance',
-    color: '#00c7be',
-  },
-  {
-    icon: <Users size={20} strokeWidth={1.8} />,
-    label: 'Relationships',
-    href: '/relationships',
-    color: '#ff6b35',
-  },
-  {
-    icon: <BookOpen size={20} strokeWidth={1.8} />,
-    label: 'Notes',
-    href: '/notes',
-    color: '#5856d6',
-  },
-  {
-    icon: <Bell size={20} strokeWidth={1.8} />,
-    label: 'Notifications',
-    href: '/notifications',
-    color: '#ff9500',
-  },
-  {
-    icon: <Settings size={20} strokeWidth={1.8} />,
-    label: 'Settings',
-    href: '/settings',
-    color: '#86868b',
-  },
+  { Icon: CalendarDays, label: 'Life Calendar',  href: '/life-calendar',  color: '#af52de' },
+  { Icon: Clock,         label: 'Time Visual',   href: '/time-visual',    color: '#5856d6' },
+  { Icon: LayoutDashboard, label: 'Dashboard',   href: '/dashboard',      color: '#007aff' },
+  { Icon: Zap,           label: 'Sprints',       href: '/sprints',        color: '#ffd60a' },
+  { Icon: Bot,           label: 'AI Agents',     href: '/ai-agents',      color: '#34c759' },
+  { Icon: Sparkles,      label: 'Manifest',      href: '/manifest',       color: '#ff2d55' },
+  { Icon: Wallet,        label: 'Finance',       href: '/finance',        color: '#00c7be' },
+  { Icon: Users,         label: 'Relationships', href: '/relationships',   color: '#ff6b35' },
+  { Icon: BookOpen,      label: 'Notes',         href: '/notes',          color: '#5856d6' },
+  { Icon: Bell,          label: 'Notifications', href: '/notifications',   color: '#ff9500' },
+  { Icon: Settings,      label: 'Settings',      href: '/settings',       color: '#86868b' },
 ];
+
+// macOS magnification — Home = logical index 0, DOCK_ITEMS[i] = logical index i+1
+const BASE = 44;
+const PEAK = 72;
+
+function dockScale(hoveredIdx: number | null, idx: number): number {
+  if (hoveredIdx === null) return 1;
+  const d = Math.abs(idx - hoveredIdx);
+  if (d === 0) return PEAK / BASE;                              // ~1.636
+  if (d === 1) return 1 + ((PEAK / BASE) - 1) * 0.55;          // ~1.35
+  if (d === 2) return 1 + ((PEAK / BASE) - 1) * 0.18;          // ~1.12
+  return 1;
+}
 
 export default function RightDock() {
   const pathname = usePathname();
@@ -106,17 +64,17 @@ export default function RightDock() {
     [currentWorkspace]
   );
   const isHomeActive = pathname.startsWith('/workspace/');
+
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('right_dock_collapsed') === 'true';
   });
+  // Logical index: 0 = Home, 1..N = DOCK_ITEMS
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [tooltipPos, setTooltipPos] = useState<{ top: number; right: number } | null>(null);
+  const [tooltipInfo, setTooltipInfo] = useState<{ label: string; x: number; y: number } | null>(null);
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
     if (!mounted) return;
@@ -125,193 +83,203 @@ export default function RightDock() {
   }, [collapsed, mounted]);
 
   if (!mounted) return null;
-
-  // Don't show on login/register/workspaces/home pages
   if (pathname === '/login' || pathname === '/register' || pathname === '/workspaces' || pathname === '/') return null;
+
+  const homeSize = BASE * dockScale(hoveredIndex, 0);
+
+  function showTooltip(e: React.MouseEvent, label: string) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setTooltipInfo({ label, x: rect.left + rect.width / 2, y: rect.top });
+  }
+  function hideTooltip() {
+    setHoveredIndex(null);
+    setTooltipInfo(null);
+  }
 
   return (
     <div
-      className="fixed right-0 top-1/2 z-[100] flex items-center"
-      style={{ transform: 'translateY(-50%)', pointerEvents: 'none' }}
+      className="fixed bottom-0 left-1/2 z-[100] flex flex-col items-center"
+      style={{ transform: 'translateX(-50%)', pointerEvents: 'none' }}
     >
-      {/* Toggle tab */}
-      <button
-        type="button"
-        onClick={() => setCollapsed(c => !c)}
-        className="flex items-center justify-center transition-all duration-300 ease-out"
-        style={{
-          pointerEvents: 'auto',
-          width: 16,
-          height: 48,
-          borderRadius: collapsed ? '8px 0 0 8px' : '8px 0 0 8px',
-          background: 'color-mix(in srgb, var(--sidebar-bg) 85%, transparent)',
-          backdropFilter: 'var(--vibrancy)',
-          WebkitBackdropFilter: 'var(--vibrancy)',
-          border: '1px solid var(--border-color)',
-          borderRight: 'none',
-          boxShadow: '-2px 0 12px var(--shadow-color)',
-          color: 'var(--text-tertiary)',
-          cursor: 'pointer',
-          marginRight: 0,
-        }}
-        title={collapsed ? 'Show dock' : 'Hide dock'}
-        aria-label={collapsed ? 'Show dock' : 'Hide dock'}
-      >
-        {collapsed
-          ? <ChevronLeft size={10} />
-          : <ChevronRight size={10} />
-        }
-      </button>
-
-      {/* Dock panel */}
+      {/* ── Dock icons panel ── */}
       <div
-        className="flex flex-col items-center gap-1 py-3 px-2 transition-all duration-300 ease-out overflow-hidden"
+        className="flex items-end gap-1 px-3 pt-2.5 pb-3"
         style={{
           pointerEvents: 'auto',
-          maxWidth: collapsed ? 0 : 60,
+          transform: collapsed ? 'translateY(calc(100% + 4px))' : 'translateY(0)',
           opacity: collapsed ? 0 : 1,
-          paddingLeft: collapsed ? 0 : 8,
-          paddingRight: collapsed ? 0 : 8,
-          width: collapsed ? 0 : 60,
-          background: 'color-mix(in srgb, var(--sidebar-bg) 80%, transparent)',
-          backdropFilter: 'var(--vibrancy)',
-          WebkitBackdropFilter: 'var(--vibrancy)',
-          borderRadius: '16px 0 0 16px',
+          transition: 'transform 0.38s cubic-bezier(0.34,1.38,0.64,1), opacity 0.22s ease',
+          background: 'color-mix(in srgb, var(--sidebar-bg) 78%, transparent)',
+          backdropFilter: 'blur(28px) saturate(190%)',
+          WebkitBackdropFilter: 'blur(28px) saturate(190%)',
+          borderRadius: '20px 20px 0 0',
           border: '1px solid var(--border-color)',
-          borderRight: 'none',
-          boxShadow: '-4px 0 24px var(--shadow-color)',
+          borderBottom: 'none',
+          boxShadow: '0 -4px 32px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 12%, transparent)',
         }}
         aria-hidden={collapsed}
       >
-        {/* Home → current workspace (last selected) */}
-        <div className="relative flex items-center" style={{ width: '100%' }}>
-          <Link
-            href={homeHref}
-            className="flex items-center justify-center rounded-xl transition-all duration-150"
-            style={{
-              width: 42,
-              height: 42,
-              transform: `scale(${hoveredIndex === -1 ? 1.28 : 1})`,
-              transformOrigin: 'right center',
-              background: isHomeActive
-                ? 'color-mix(in srgb, var(--primary) 18%, transparent)'
-                : hoveredIndex === -1
-                ? 'var(--sidebar-hover)'
-                : 'transparent',
-              color: isHomeActive ? 'var(--primary)' : 'var(--text-secondary)',
-              boxShadow: isHomeActive
-                ? '0 0 0 1.5px color-mix(in srgb, var(--primary) 35%, transparent)'
-                : 'none',
-            }}
-            title="Home (workspace)"
-            aria-label="Home (workspace)"
-            onMouseEnter={(e) => {
-              setHoveredIndex(-1);
-              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setTooltipPos({ top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 10 });
-            }}
-            onMouseLeave={() => { setHoveredIndex(null); setTooltipPos(null); }}
-          >
-            <span style={{ color: isHomeActive ? 'var(--primary)' : hoveredIndex === -1 ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.15s' }}>
-              <Home size={20} strokeWidth={1.8} />
-            </span>
-          </Link>
-          {isHomeActive && (
-            <div
-              className="absolute left-0 rounded-full"
-              style={{
-                width: 3,
-                height: 18,
-                background: 'var(--primary)',
-                borderRadius: '0 2px 2px 0',
-                left: -8,
-              }}
-            />
-          )}
-        </div>
+        {/* Home */}
+        <DockItem
+          href={homeHref}
+          label="Home"
+          color="var(--primary)"
+          isActive={isHomeActive}
+          size={homeSize}
+          onEnter={(e) => { setHoveredIndex(0); showTooltip(e, 'Home'); }}
+          onLeave={hideTooltip}
+        >
+          <Home size={Math.round(homeSize * 0.5)} strokeWidth={1.8} />
+        </DockItem>
 
+        {/* Separator */}
+        <div style={{
+          width: 1,
+          height: 28,
+          background: 'var(--border-color)',
+          margin: '0 3px',
+          alignSelf: 'center',
+          flexShrink: 0,
+          opacity: 0.6,
+        }} />
+
+        {/* All navigation items */}
         {DOCK_ITEMS.map((item, i) => {
+          const idx = i + 1;
+          const sz = BASE * dockScale(hoveredIndex, idx);
           const isActive = pathname === item.href;
-          const isHovered = hoveredIndex === i;
-          const scale = isHovered ? 1.28 : 1;
-
           return (
-            <div key={item.href} className="relative flex items-center" style={{ width: '100%' }}>
-              <Link
-                href={item.href}
-                className="flex items-center justify-center rounded-xl transition-all duration-150"
-                style={{
-                  width: 42,
-                  height: 42,
-                  transform: `scale(${scale})`,
-                  transformOrigin: 'right center',
-                  background: isActive
-                    ? `color-mix(in srgb, ${item.color ?? 'var(--primary)'} 18%, transparent)`
-                    : isHovered
-                    ? 'var(--sidebar-hover)'
-                    : 'transparent',
-                  color: isActive ? (item.color ?? 'var(--primary)') : 'var(--text-secondary)',
-                  boxShadow: isActive
-                    ? `0 0 0 1.5px color-mix(in srgb, ${item.color ?? 'var(--primary)'} 35%, transparent)`
-                    : 'none',
-                }}
-                title={item.label}
-                onMouseEnter={(e) => {
-                  setHoveredIndex(i);
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setTooltipPos({ top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 10 });
-                }}
-                onMouseLeave={() => { setHoveredIndex(null); setTooltipPos(null); }}
-              >
-                <span
-                  style={{
-                    color: isActive ? (item.color ?? 'var(--primary)') : isHovered ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    transition: 'color 0.15s',
-                  }}
-                >
-                  {item.icon}
-                </span>
-              </Link>
-
-              {/* Active indicator dot */}
-              {isActive && (
-                <div
-                  className="absolute left-0 rounded-full"
-                  style={{
-                    width: 3,
-                    height: 18,
-                    background: item.color ?? 'var(--primary)',
-                    borderRadius: '0 2px 2px 0',
-                    left: -8,
-                  }}
-                />
-              )}
-            </div>
+            <DockItem
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              color={item.color}
+              isActive={isActive}
+              size={sz}
+              onEnter={(e) => { setHoveredIndex(idx); showTooltip(e, item.label); }}
+              onLeave={hideTooltip}
+            >
+              <item.Icon size={Math.round(sz * 0.5)} strokeWidth={1.8} />
+            </DockItem>
           );
         })}
       </div>
 
-      {/* Portal tooltip — rendered at body level to escape overflow-hidden and transform stacking context */}
-      {mounted && hoveredIndex !== null && tooltipPos && !collapsed && createPortal(
+      {/* ── Toggle handle — always visible at bottom edge ── */}
+      <button
+        type="button"
+        onClick={() => setCollapsed(c => !c)}
+        className="flex items-center justify-center transition-opacity duration-150 hover:opacity-80 active:scale-95"
+        style={{
+          pointerEvents: 'auto',
+          width: 56,
+          height: 14,
+          borderRadius: '6px 6px 0 0',
+          background: 'color-mix(in srgb, var(--sidebar-bg) 85%, transparent)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
+          border: '1px solid var(--border-color)',
+          borderBottom: 'none',
+          cursor: 'pointer',
+          marginTop: collapsed ? 0 : -1,
+          zIndex: 1,
+        }}
+        title={collapsed ? 'Show dock' : 'Hide dock'}
+        aria-label={collapsed ? 'Show dock' : 'Hide dock'}
+      >
+        <div style={{
+          width: 28,
+          height: 3,
+          borderRadius: 2,
+          background: 'var(--text-tertiary)',
+          opacity: 0.45,
+        }} />
+      </button>
+
+      {/* ── Portal tooltip — above the hovered icon ── */}
+      {mounted && tooltipInfo && !collapsed && createPortal(
         <div
-          className="whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] font-medium shadow-lg pointer-events-none"
+          className="whitespace-nowrap rounded-xl px-2.5 py-1 text-[11px] font-medium shadow-lg pointer-events-none"
           style={{
             position: 'fixed',
-            top: tooltipPos.top,
-            right: tooltipPos.right,
-            transform: 'translateY(-50%)',
+            left: tooltipInfo.x,
+            top: tooltipInfo.y - 38,
+            transform: 'translateX(-50%)',
             background: 'var(--card-bg)',
             color: 'var(--text-primary)',
             border: '1px solid var(--border-color)',
-            backdropFilter: 'var(--vibrancy)',
-            WebkitBackdropFilter: 'var(--vibrancy)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
             zIndex: 9999,
           }}
         >
-          {hoveredIndex === -1 ? 'Home' : DOCK_ITEMS[hoveredIndex].label}
+          {tooltipInfo.label}
         </div>,
         document.body
       )}
+    </div>
+  );
+}
+
+// ── DockItem sub-component ──────────────────────────────────────────────────
+function DockItem({
+  href, label, color, isActive, size, onEnter, onLeave, children,
+}: {
+  href: string;
+  label: string;
+  color?: string;
+  isActive: boolean;
+  size: number;
+  onEnter: (e: React.MouseEvent) => void;
+  onLeave: () => void;
+  children: React.ReactNode;
+}) {
+  const resolvedColor = color ?? 'var(--primary)';
+  return (
+    <div className="relative flex flex-col items-center" style={{ alignSelf: 'flex-end' }}>
+      <Link
+        href={href}
+        className="flex items-center justify-center"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.28),
+          transition: 'width 0.2s cubic-bezier(0.34,1.56,0.64,1), height 0.2s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.12s ease, box-shadow 0.12s ease',
+          background: isActive
+            ? `color-mix(in srgb, ${resolvedColor} 18%, transparent)`
+            : 'transparent',
+          color: isActive ? resolvedColor : 'var(--text-secondary)',
+          boxShadow: isActive
+            ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 35%, transparent)`
+            : 'none',
+          flexShrink: 0,
+        }}
+        aria-label={label}
+        onMouseEnter={onEnter}
+        onMouseLeave={onLeave}
+      >
+        <span style={{
+          color: isActive ? resolvedColor : 'var(--text-secondary)',
+          transition: 'color 0.12s',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          pointerEvents: 'none',
+        }}>
+          {children}
+        </span>
+      </Link>
+
+      {/* Active indicator dot — below icon, macOS style */}
+      <div style={{
+        width: 4,
+        height: 4,
+        borderRadius: '50%',
+        background: isActive ? resolvedColor : 'transparent',
+        marginTop: 3,
+        transition: 'background 0.15s',
+        flexShrink: 0,
+      }} />
     </div>
   );
 }
