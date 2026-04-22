@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -50,14 +50,20 @@ const DOCK_ITEMS: DockItem[] = [
 
 const BASE = 44;
 const PEAK = 72;
+// Bandwidth: icons within this pixel distance from cursor get magnified.
+// ~3 icon widths gives the classic macOS dock spread.
+const MAG_BANDWIDTH = BASE * 3;
 
-function dockScale(hoveredIdx: number | null, idx: number): number {
-  if (hoveredIdx === null) return 1;
-  const d = Math.abs(idx - hoveredIdx);
-  if (d === 0) return PEAK / BASE;
-  if (d === 1) return 1 + ((PEAK / BASE) - 1) * 0.55;
-  if (d === 2) return 1 + ((PEAK / BASE) - 1) * 0.18;
-  return 1;
+// Continuous cosine falloff — matches macOS dock magnification curve.
+// dist: pixel distance from cursor to icon's rest center (along dock axis).
+// Returns scale in [1, PEAK/BASE].
+function dockScaleByDistance(dist: number | null): number {
+  if (dist === null) return 1;
+  const abs = Math.abs(dist);
+  if (abs >= MAG_BANDWIDTH) return 1;
+  const t = abs / MAG_BANDWIDTH; // 0..1
+  const factor = (Math.cos(t * Math.PI) + 1) / 2; // 1..0 smooth
+  return 1 + (PEAK / BASE - 1) * factor;
 }
 
 // ── Position styles for each edge ───────────────────────────────────────────
@@ -171,11 +177,40 @@ export default function RightDock() {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('right_dock_collapsed') === 'true';
   });
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [tooltipInfo, setTooltipInfo] = useState<{ label: string; x: number; y: number } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+
+  const isHoriz = edge === 'bottom' || edge === 'top';
+
+  // ── macOS-style continuous magnification ─────────────────────────────────
+  // Cursor position along the dock axis, in viewport pixels. null = outside.
+  const [cursorAxis, setCursorAxis] = useState<number | null>(null);
+  // Rest centers (axis coord) of each dock item, captured when cursor enters
+  // the panel (so positions are not contaminated by live scaling).
+  const panelRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const restCentersRef = useRef<number[]>([]);
+
+  function snapshotRestCenters() {
+    const centers: number[] = [];
+    itemRefs.current.forEach((el) => {
+      if (!el) { centers.push(0); return; }
+      const r = el.getBoundingClientRect();
+      centers.push(isHoriz ? r.left + r.width / 2 : r.top + r.height / 2);
+    });
+    restCentersRef.current = centers;
+  }
+
+  function handlePanelMove(e: React.MouseEvent) {
+    if (restCentersRef.current.length === 0) snapshotRestCenters();
+    setCursorAxis(isHoriz ? e.clientX : e.clientY);
+  }
+  function handlePanelLeave() {
+    setCursorAxis(null);
+    setTooltipInfo(null);
+  }
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -205,15 +240,22 @@ export default function RightDock() {
   if (!mounted) return null;
   if (pathname === '/login' || pathname === '/register' || pathname === '/workspaces' || pathname === '/') return null;
 
-  const isHoriz = edge === 'bottom' || edge === 'top';
-  const homeSize = BASE * dockScale(hoveredIndex, 0);
+  // Compute per-item scales from cursor position along dock axis.
+  // Total items = 1 (Home) + DOCK_ITEMS.length.
+  const totalItems = 1 + DOCK_ITEMS.length;
+  const scales: number[] = [];
+  for (let i = 0; i < totalItems; i++) {
+    const center = restCentersRef.current[i];
+    const dist = cursorAxis === null || center === undefined ? null : cursorAxis - center;
+    scales.push(dockScaleByDistance(dist));
+  }
+  const homeSize = BASE * scales[0];
 
   function showTooltip(e: React.MouseEvent, label: string) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setTooltipInfo({ label, x: rect.left + rect.width / 2, y: rect.top });
   }
   function hideTooltip() {
-    setHoveredIndex(null);
     setTooltipInfo(null);
   }
 
@@ -241,16 +283,24 @@ export default function RightDock() {
   return (
     <div style={getWrapperStyle(edge)}>
       {/* Panel */}
-      <div style={getPanelStyle(edge, collapsed)} aria-hidden={collapsed}>
+      <div
+        ref={panelRef}
+        style={getPanelStyle(edge, collapsed)}
+        aria-hidden={collapsed}
+        onMouseMove={handlePanelMove}
+        onMouseLeave={handlePanelLeave}
+      >
         {/* Home */}
         <DockItem
+          ref={(el) => { itemRefs.current[0] = el; }}
           href={homeHref}
           label="Home"
           color="var(--primary)"
           isActive={isHomeActive}
           size={homeSize}
           edge={edge}
-          onEnter={(e) => { setHoveredIndex(0); showTooltip(e, 'Home'); }}
+          magnifying={cursorAxis !== null}
+          onEnter={(e) => showTooltip(e, 'Home')}
           onLeave={hideTooltip}
         >
           <Home size={Math.round(homeSize * 0.5)} strokeWidth={1.8} />
@@ -260,18 +310,20 @@ export default function RightDock() {
 
         {DOCK_ITEMS.map((item, i) => {
           const idx = i + 1;
-          const sz = BASE * dockScale(hoveredIndex, idx);
+          const sz = BASE * scales[idx];
           const isActive = pathname === item.href;
           return (
             <DockItem
               key={item.href}
+              ref={(el) => { itemRefs.current[idx] = el; }}
               href={item.href}
               label={item.label}
               color={item.color}
               isActive={isActive}
               size={sz}
               edge={edge}
-              onEnter={(e) => { setHoveredIndex(idx); showTooltip(e, item.label); }}
+              magnifying={cursorAxis !== null}
+              onEnter={(e) => showTooltip(e, item.label)}
               onLeave={hideTooltip}
             >
               <item.Icon size={Math.round(sz * 0.5)} strokeWidth={1.8} />
@@ -418,19 +470,23 @@ function PositionPicker({
 }
 
 // ── DockItem sub-component ──────────────────────────────────────────────────
-function DockItem({
-  href, label, color, isActive, size, edge, onEnter, onLeave, children,
-}: {
+interface DockItemProps {
   href: string;
   label: string;
   color?: string;
   isActive: boolean;
   size: number;
   edge: DockEdge;
+  magnifying: boolean;
   onEnter: (e: React.MouseEvent) => void;
   onLeave: () => void;
   children: React.ReactNode;
-}) {
+}
+
+const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
+  { href, label, color, isActive, size, edge, magnifying, onEnter, onLeave, children },
+  ref,
+) {
   const resolvedColor = color ?? 'var(--primary)';
   const isHoriz = edge === 'bottom' || edge === 'top';
 
@@ -445,8 +501,15 @@ function DockItem({
     ...(isHoriz ? { marginTop: 3 } : { marginLeft: 3 }),
   };
 
+  // While the cursor is in the dock, size follows the cursor in real-time
+  // (no transition on width/height). On enter/leave, spring back smoothly.
+  const sizeTransition = magnifying
+    ? 'border-radius 0.12s ease, background 0.12s ease'
+    : 'width 0.26s cubic-bezier(0.34,1.56,0.64,1), height 0.26s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.12s ease';
+
   return (
     <div
+      ref={ref}
       style={{
         position: 'relative',
         display: 'flex',
@@ -462,7 +525,7 @@ function DockItem({
           width: size,
           height: size,
           borderRadius: Math.round(size * 0.28),
-          transition: 'width 0.2s cubic-bezier(0.34,1.56,0.64,1), height 0.2s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.12s ease',
+          transition: sizeTransition,
           background: isActive ? `color-mix(in srgb, ${resolvedColor} 18%, transparent)` : 'transparent',
           boxShadow: isActive ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 35%, transparent)` : 'none',
           flexShrink: 0,
@@ -486,4 +549,4 @@ function DockItem({
       <div style={dotStyle} />
     </div>
   );
-}
+});

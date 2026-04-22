@@ -2,31 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BookOpen,
-  ChevronDown,
-  ChevronRight,
-  FilePlus,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  MessageCircle,
-  MoreHorizontal,
-  Search,
-  Share2,
-  Star,
-  StarOff,
-  Trash2,
-  Plus,
-  FileText,
-  X,
-  Menu,
-  Image as ImageIcon,
-  Link2,
-  Check,
-  Pencil,
-  Reply,
-  Globe,
-  Lock,
+  BookOpen, ChevronDown, ChevronRight, ChevronLeft, FilePlus, Folder, FolderOpen,
+  FolderPlus, MessageCircle, MoreHorizontal, Search, Share2, Star, StarOff,
+  Trash2, Plus, FileText, X, Menu, Image as ImageIcon, Link2, Check,
+  Pencil, Reply, Globe, Lock,
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
@@ -87,47 +66,33 @@ function EmojiPicker({ onSelect, onClose }: { onSelect: (e: string) => void; onC
 
 // ── Share modal ────────────────────────────────────────────────────────────────
 function ShareModal({
-  note,
-  share,
-  onCreateShare,
-  onRevokeShare,
-  onClose,
+  note, share, onCreateShare, onRevokeShare, onClose,
 }: {
-  note: Note;
-  share: NoteShare | null;
+  note: Note; share: NoteShare | null;
   onCreateShare: (opts: { is_public: number; can_edit: number }) => Promise<void>;
-  onRevokeShare: () => Promise<void>;
-  onClose: () => void;
+  onRevokeShare: () => Promise<void>; onClose: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
-
   const shareUrl = share
     ? typeof window !== 'undefined' ? `${window.location.origin}/notes/share/${share.token}` : ''
     : null;
-
   const handleCopy = async () => {
     if (!shareUrl) return;
     await navigator.clipboard.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
-
   const handleTogglePublic = async (val: number) => {
     setLoading(true);
     try { await onCreateShare({ is_public: val, can_edit: share?.can_edit ?? 0 }); }
     finally { setLoading(false); }
   };
-
   const handleRevoke = async () => {
     setLoading(true);
-    try { await onRevokeShare(); }
-    finally { setLoading(false); }
+    try { await onRevokeShare(); } finally { setLoading(false); }
   };
-
   const isEnabled = !!share;
   const isPublic = share?.is_public === 1;
-
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-black/40" style={{ backdropFilter: 'blur(4px)' }} />
@@ -138,20 +103,15 @@ function ShareModal({
             <Share2 size={18} style={{ color: 'var(--primary)' }} />
             <span className="font-semibold text-base" style={{ color: 'var(--text-primary)' }}>Share page</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)]" style={{ color: 'var(--text-tertiary)' }}>
             <X size={16} />
           </button>
         </div>
-
         <div className="flex items-center gap-3 p-3 rounded-xl border border-[var(--border-color)] mb-4"
           style={{ background: 'color-mix(in srgb, var(--text-primary) 4%, transparent)' }}>
-          {note.icon
-            ? <span style={{ fontSize: 20 }}>{note.icon}</span>
-            : <FileText size={18} style={{ color: 'var(--text-tertiary)' }} />}
+          {note.icon ? <span style={{ fontSize: 20 }}>{note.icon}</span> : <FileText size={18} style={{ color: 'var(--text-tertiary)' }} />}
           <span className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>{note.title || 'Untitled'}</span>
         </div>
-
-        {/* Enable sharing */}
         <div className="flex items-center justify-between py-3 border-b border-[var(--border-color)]">
           <div className="flex items-center gap-2.5">
             <Globe size={16} style={{ color: 'var(--text-secondary)' }} />
@@ -160,37 +120,25 @@ function ShareModal({
               <div className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Create a link to share this page</div>
             </div>
           </div>
-          <button
-            onClick={() => isEnabled ? handleRevoke() : handleTogglePublic(1)}
-            disabled={loading}
+          <button onClick={() => isEnabled ? handleRevoke() : handleTogglePublic(1)} disabled={loading}
             className={`relative flex-shrink-0 w-10 h-6 rounded-full transition-colors duration-200 ${isEnabled ? 'bg-[var(--primary)]' : 'bg-gray-300'}`}>
             <span className={`absolute top-1 left-0 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${isEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
         </div>
-
         {isEnabled && (
           <>
-            {/* Public vs workspace-only */}
             <div className="flex items-center justify-between py-3 border-b border-[var(--border-color)]">
               <div className="flex items-center gap-2.5">
                 {isPublic ? <Globe size={16} style={{ color: 'var(--text-secondary)' }} /> : <Lock size={16} style={{ color: 'var(--text-secondary)' }} />}
                 <div>
                   <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{isPublic ? 'Public — anyone with link' : 'Workspace — members only'}</div>
-                  <div className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                    {isPublic ? 'Anyone on the internet can view' : 'Only workspace members can view'}
-                  </div>
+                  <div className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{isPublic ? 'Anyone on the internet can view' : 'Only workspace members can view'}</div>
                 </div>
               </div>
-              <button
-                onClick={() => handleTogglePublic(isPublic ? 0 : 1)}
-                disabled={loading}
+              <button onClick={() => handleTogglePublic(isPublic ? 0 : 1)} disabled={loading}
                 className="text-xs px-2.5 py-1 rounded-lg border border-[var(--border-color)] hover:bg-[var(--sidebar-hover)] transition-colors"
-                style={{ color: 'var(--text-secondary)' }}>
-                Switch
-              </button>
+                style={{ color: 'var(--text-secondary)' }}>Switch</button>
             </div>
-
-            {/* Copy link */}
             <div className="mt-4 flex gap-2">
               <div className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] text-sm truncate"
                 style={{ background: 'color-mix(in srgb, var(--text-primary) 4%, transparent)', color: 'var(--text-secondary)' }}>
@@ -210,37 +158,23 @@ function ShareModal({
   );
 }
 
-// ── Comments panel ─────────────────────────────────────────────────────────────
+// ── Comments ───────────────────────────────────────────────────────────────────
 function stringToColor(s: string): string {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) & 0xffffffff;
   return `hsl(${Math.abs(h) % 360}, 60%, 45%)`;
 }
-
 const fmtDate = (s: string) => new Date(s).toLocaleDateString(undefined, {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
 });
 
 function CommentRow({
-  c,
-  indent,
-  currentUserId,
-  editing,
-  submitting,
-  onSetEditing,
-  onSaveEdit,
-  onDelete,
-  onReply,
+  c, indent, currentUserId, editing, submitting, onSetEditing, onSaveEdit, onDelete, onReply,
 }: {
-  c: NoteComment;
-  indent?: boolean;
-  currentUserId: string;
-  editing: { id: string; content: string } | null;
-  submitting: boolean;
+  c: NoteComment; indent?: boolean; currentUserId: string;
+  editing: { id: string; content: string } | null; submitting: boolean;
   onSetEditing: (v: { id: string; content: string } | null) => void;
-  onSaveEdit: () => void;
-  onDelete: (id: string) => void;
-  onReply: (c: NoteComment) => void;
+  onSaveEdit: () => void; onDelete: (id: string) => void; onReply: (c: NoteComment) => void;
 }) {
   const isOwn = c.user_id === currentUserId;
   return (
@@ -257,14 +191,10 @@ function CommentRow({
         </div>
         {editing?.id === c.id ? (
           <div className="flex flex-col gap-1.5">
-            <textarea
-              value={editing.content}
+            <textarea value={editing.content}
               onChange={e => onSetEditing({ ...editing, content: e.target.value })}
               className="w-full text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] p-2 outline-none resize-none"
-              style={{ color: 'var(--text-primary)' }}
-              rows={2}
-              autoFocus
-            />
+              style={{ color: 'var(--text-primary)' }} rows={2} autoFocus />
             <div className="flex gap-1.5">
               <button onClick={onSaveEdit} disabled={submitting}
                 className="text-xs px-2.5 py-1 rounded-lg text-white disabled:opacity-50"
@@ -280,23 +210,17 @@ function CommentRow({
               style={{ color: 'var(--text-secondary)' }}>{c.content}</p>
             <div className="flex items-center gap-3 mt-1">
               {!indent && (
-                <button onClick={() => onReply(c)}
-                  className="flex items-center gap-1 text-[11px] hover:underline"
-                  style={{ color: 'var(--text-tertiary)' }}>
-                  <Reply size={11} /> Reply
-                </button>
+                <button onClick={() => onReply(c)} className="flex items-center gap-1 text-[11px] hover:underline"
+                  style={{ color: 'var(--text-tertiary)' }}><Reply size={11} /> Reply</button>
               )}
               {isOwn && (
                 <>
                   <button onClick={() => onSetEditing({ id: c.id, content: c.content })}
                     className="flex items-center gap-1 text-[11px] hover:underline"
-                    style={{ color: 'var(--text-tertiary)' }}>
-                    <Pencil size={10} /> Edit
-                  </button>
+                    style={{ color: 'var(--text-tertiary)' }}><Pencil size={10} /> Edit</button>
                   <button onClick={() => onDelete(c.id)}
                     className="flex items-center gap-1 text-[11px] hover:underline text-red-400">
-                    <Trash2 size={10} /> Delete
-                  </button>
+                    <Trash2 size={10} /> Delete</button>
                 </>
               )}
             </div>
@@ -307,16 +231,8 @@ function CommentRow({
   );
 }
 
-function CommentsPanel({
-  noteId,
-  currentUserId,
-  onClose,
-  onCountChange,
-}: {
-  noteId: string;
-  currentUserId: string;
-  onClose: () => void;
-  onCountChange: (n: number) => void;
+function CommentsPanel({ noteId, currentUserId, onClose, onCountChange }: {
+  noteId: string; currentUserId: string; onClose: () => void; onCountChange: (n: number) => void;
 }) {
   const [comments, setComments] = useState<NoteComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -326,22 +242,15 @@ function CommentsPanel({
   const [submitting, setSubmitting] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Stable ref so CommentRow callbacks don't go stale
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
-
   useEffect(() => {
     setLoading(true);
     api.notes.getComments(noteId)
       .then(r => { setComments(r.comments); onCountChange(r.total); })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => {}).finally(() => setLoading(false));
   }, [noteId, onCountChange]);
-
   useEffect(() => {
     if (!loading) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [comments.length, loading]);
-
   const handleSubmit = async () => {
     const text = draft.trim();
     if (!text || submitting) return;
@@ -349,12 +258,9 @@ function CommentsPanel({
     try {
       const c = await api.notes.addComment(noteId, text, replyTo?.id);
       setComments(prev => { const next = [...prev, c]; onCountChange(next.length); return next; });
-      setDraft('');
-      setReplyTo(null);
-    } catch { /* silent */ }
-    finally { setSubmitting(false); }
+      setDraft(''); setReplyTo(null);
+    } catch { /* silent */ } finally { setSubmitting(false); }
   };
-
   const handleSaveEdit = async () => {
     if (!editing || !editing.content.trim() || submitting) return;
     setSubmitting(true);
@@ -362,22 +268,17 @@ function CommentsPanel({
       const updated = await api.notes.editComment(editing.id, editing.content.trim());
       setComments(prev => prev.map(c => c.id === editing.id ? { ...c, ...updated } : c));
       setEditing(null);
-    } catch { /* silent */ }
-    finally { setSubmitting(false); }
+    } catch { /* silent */ } finally { setSubmitting(false); }
   };
-
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this comment?')) return;
     try {
       await api.notes.deleteComment(id);
-      // Also remove replies so count stays accurate (backend cascades them)
       setComments(prev => { const next = prev.filter(c => c.id !== id && c.parent_comment_id !== id); onCountChange(next.length); return next; });
     } catch { /* silent */ }
   };
-
   const topLevel = comments.filter(c => !c.parent_comment_id);
   const repliesOf = (id: string) => comments.filter(c => c.parent_comment_id === id);
-
   return (
     <div className="flex flex-col border-t border-[var(--border-color)] flex-shrink-0"
       style={{ maxHeight: '45vh', background: 'var(--background)' }}>
@@ -392,7 +293,6 @@ function CommentsPanel({
           <X size={14} />
         </button>
       </div>
-
       <div className="flex-1 overflow-y-auto px-6 pb-2">
         {loading ? (
           <div className="flex items-center justify-center py-6">
@@ -400,9 +300,7 @@ function CommentsPanel({
               style={{ borderColor: 'var(--border-color)', borderTopColor: 'var(--primary)' }} />
           </div>
         ) : topLevel.length === 0 ? (
-          <div className="text-center py-6 text-xs" style={{ color: 'var(--text-tertiary)' }}>
-            No comments yet. Be the first!
-          </div>
+          <div className="text-center py-6 text-xs" style={{ color: 'var(--text-tertiary)' }}>No comments yet. Be the first!</div>
         ) : (
           topLevel.map(c => (
             <div key={c.id}>
@@ -419,7 +317,6 @@ function CommentsPanel({
         )}
         <div ref={bottomRef} />
       </div>
-
       <div className="flex-shrink-0 px-6 py-3 border-t border-[var(--border-color)]"
         style={{ background: 'color-mix(in srgb, var(--text-primary) 3%, transparent)' }}>
         {replyTo && (
@@ -430,65 +327,70 @@ function CommentsPanel({
           </div>
         )}
         <div className="flex gap-2 items-end">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={e => setDraft(e.target.value)}
+          <textarea ref={textareaRef} value={draft} onChange={e => setDraft(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); } }}
-            placeholder="Write a comment… (Enter to send)"
-            rows={1}
+            placeholder="Write a comment… (Enter to send)" rows={1}
             className="flex-1 text-sm rounded-xl border border-[var(--border-color)] bg-[var(--background)] px-3 py-2 outline-none resize-none"
-            style={{ color: 'var(--text-primary)' }}
-          />
+            style={{ color: 'var(--text-primary)' }} />
           <button onClick={handleSubmit} disabled={!draft.trim() || submitting}
             className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-40"
-            style={{ background: 'var(--primary)' }}>
-            Send
-          </button>
+            style={{ background: 'var(--primary)' }}>Send</button>
         </div>
       </div>
     </div>
   );
 }
 
-// ── Tree ───────────────────────────────────────────────────────────────────────
-type NoteNode = Note & { children: NoteNode[] };
-
-function buildTree(notes: Note[]): NoteNode[] {
-  const map = new Map<string, NoteNode>();
-  for (const n of notes) map.set(n.id, { ...n, children: [] });
-  const roots: NoteNode[] = [];
-  for (const n of notes) {
-    const node = map.get(n.id)!;
-    if (n.parent_id && map.has(n.parent_id)) {
-      map.get(n.parent_id)!.children.push(node);
-    } else {
-      roots.push(node);
-    }
-  }
-  return roots;
+// ── Helpers ────────────────────────────────────────────────────────────────────
+function fmtRelTime(s: string): string {
+  const diff = Date.now() - new Date(s).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-// ── Tree item ──────────────────────────────────────────────────────────────────
-interface TreeItemProps {
-  node: NoteNode;
+// ── Pane 1 Sidebar Item ────────────────────────────────────────────────────────
+interface SidebarItemProps {
+  note: Note;
+  notes: Note[];
   depth: number;
+  paneTwoRootId: string | null;
   selectedId: string | null;
-  onSelect: (id: string) => void;
-  onCreateChild: (parentId: string, type?: 'page' | 'section') => void;
+  onSelectNote: (id: string) => void;
+  onCreateChild: (parentId: string, type: 'page' | 'section') => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string, current: number) => void;
-  isMobile: boolean;
+  draggingId: string | null;
+  dropTargetId: string | null;
+  dropPosition: 'before' | 'after' | 'into' | null;
+  onDragStart: (id: string, type: 'page' | 'section') => void;
+  onDragOver: (e: React.DragEvent, targetId: string, noteType: 'page' | 'section') => void;
+  onDrop: (e: React.DragEvent, targetId: string) => void;
+  onDragEnd: () => void;
 }
 
-function NoteTreeItem({
-  node, depth, selectedId, onSelect, onCreateChild, onDelete, onToggleFavorite, isMobile,
-}: TreeItemProps) {
-  const [expanded, setExpanded] = useState(true);
+function SidebarItem({
+  note, notes, depth, paneTwoRootId, selectedId,
+  onSelectNote, onCreateChild, onDelete, onToggleFavorite,
+  draggingId, dropTargetId, dropPosition,
+  onDragStart, onDragOver, onDrop, onDragEnd,
+}: SidebarItemProps) {
+  const [expanded, setExpanded] = useState(depth === 0);
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const isSelected = selectedId === node.id;
-  const isSection = node.type === 'section';
+  const isSection = note.type === 'section';
+  const children = notes
+    .filter(n => n.parent_id === note.id)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const isActivePane2 = paneTwoRootId === note.id;
+  const isSelectedEdit = selectedId === note.id && !isSection;
+  const isDragging = draggingId === note.id;
+  const isDropTarget = dropTargetId === note.id;
 
   useEffect(() => {
     if (!showMenu) return;
@@ -501,100 +403,227 @@ function NoteTreeItem({
 
   return (
     <div>
+      {isDropTarget && dropPosition === 'before' && (
+        <div className="h-0.5 mx-2 my-px rounded-full" style={{ background: 'var(--primary)' }} />
+      )}
       <div
-        className={`group flex items-center gap-0.5 rounded-lg cursor-pointer select-none transition-colors pr-1
-          ${isSelected ? 'bg-[var(--sidebar-hover)]' : 'hover:bg-[var(--sidebar-hover)]'}
-          ${isSection ? 'mt-1' : ''}`}
-        style={{ paddingLeft: 4 + depth * 16 }}
-        onClick={() => {
-          if (!isSection) onSelect(node.id);
-          else setExpanded(v => !v);
-        }}
-      >
+        draggable
+        onDragStart={e => { e.stopPropagation(); onDragStart(note.id, note.type as 'page' | 'section'); }}
+        onDragOver={e => { e.preventDefault(); e.stopPropagation(); onDragOver(e, note.id, note.type as 'page' | 'section'); }}
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); onDrop(e, note.id); }}
+        onDragEnd={onDragEnd}
+        onClick={() => { onSelectNote(note.id); if (isSection) setExpanded(true); }}
+        className={[
+          'group flex items-center gap-0.5 rounded-lg cursor-pointer select-none transition-colors pr-1',
+          isDragging ? 'opacity-40' : '',
+          isActivePane2 && isSection
+            ? 'bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]'
+            : isSelectedEdit
+              ? 'bg-[var(--sidebar-hover)]'
+              : 'hover:bg-[var(--sidebar-hover)]',
+          isDropTarget && dropPosition === 'into' ? 'ring-1 ring-inset ring-[var(--primary)]' : '',
+        ].join(' ')}
+        style={{ paddingLeft: 4 + depth * 14 }}>
+
         {/* Expand toggle */}
         <button
           onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
-          className="flex items-center justify-center flex-shrink-0 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-          style={{ width: 18, height: 28, opacity: node.children.length > 0 ? 1 : 0.2, pointerEvents: node.children.length > 0 ? 'auto' : 'none' }}>
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          className="flex items-center justify-center flex-shrink-0 rounded transition-colors"
+          style={{ width: 18, height: 28, opacity: children.length > 0 ? 1 : 0.15, color: 'var(--text-tertiary)', pointerEvents: children.length > 0 ? 'auto' : 'none' }}>
+          {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
         </button>
 
-        {/* Icon + title */}
-        <div className="flex items-center gap-1.5 flex-1 min-w-0 py-1">
+        {/* Icon */}
+        <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 16 }}>
           {isSection
             ? (expanded
-                ? <FolderOpen size={14} className="flex-shrink-0" style={{ color: 'var(--primary)' }} />
-                : <Folder size={14} className="flex-shrink-0" style={{ color: 'var(--primary)' }} />)
-            : node.icon
-              ? <span style={{ fontSize: 13, lineHeight: 1, flexShrink: 0 }}>{node.icon}</span>
-              : <FileText size={13} className="flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />}
-          <span
-            className={`text-sm truncate flex-1 ${isSelected ? 'font-medium' : ''} ${isSection ? 'font-semibold' : ''}`}
-            style={{ color: isSelected ? 'var(--text-primary)' : isSection ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-            {node.title || (isSection ? 'New Section' : 'Untitled')}
-          </span>
-          {node.is_favorite === 1 && <Star size={10} className="text-yellow-400 flex-shrink-0" />}
-        </div>
+                ? <FolderOpen size={13} style={{ color: 'var(--primary)' }} />
+                : <Folder size={13} style={{ color: 'var(--primary)' }} />)
+            : note.icon
+              ? <span style={{ fontSize: 12, lineHeight: 1 }}>{note.icon}</span>
+              : <FileText size={12} style={{ color: 'var(--text-tertiary)' }} />}
+        </span>
+
+        {/* Title */}
+        <span
+          className={`text-sm truncate flex-1 py-1 pl-1 ${isSection ? 'font-medium' : ''}`}
+          style={{
+            color: isActivePane2 && isSection
+              ? 'var(--primary)'
+              : isSelectedEdit
+                ? 'var(--text-primary)'
+                : 'var(--text-secondary)',
+          }}>
+          {note.title || (isSection ? 'New Section' : 'Untitled')}
+        </span>
+
+        {note.is_favorite === 1 && <Star size={9} className="text-yellow-400 flex-shrink-0 mr-0.5" />}
 
         {/* Actions */}
-        <div className={`items-center flex-shrink-0 relative ${isMobile ? 'flex' : 'hidden group-hover:flex'}`}>
+        <div className="hidden group-hover:flex items-center flex-shrink-0 relative">
           <button
-            onClick={e => { e.stopPropagation(); onCreateChild(node.id, 'page'); }}
-            className="flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
-            style={{ width: 22, height: 22 }} title="New sub-page">
-            <Plus size={12} />
+            onClick={e => { e.stopPropagation(); onCreateChild(note.id, 'page'); }}
+            className="flex items-center justify-center rounded transition-colors"
+            style={{ width: 20, height: 20, color: 'var(--text-tertiary)' }} title="Add page">
+            <Plus size={11} />
           </button>
           <button
             onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
-            className="flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
-            style={{ width: 22, height: 22 }}>
-            <MoreHorizontal size={12} />
+            className="flex items-center justify-center rounded transition-colors"
+            style={{ width: 20, height: 20, color: 'var(--text-tertiary)' }}>
+            <MoreHorizontal size={11} />
           </button>
-
           {showMenu && (
             <div ref={menuRef}
               className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
-              style={{ minWidth: 192 }}>
+              style={{ minWidth: 180 }}>
               <button
-                onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(node.id, node.is_favorite); }}
-                className="flex items-center gap-2.5 px-3 py-2 w-full text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)] transition-colors">
-                {node.is_favorite === 1 ? <StarOff size={13} /> : <Star size={13} />}
-                {node.is_favorite === 1 ? 'Remove from favorites' : 'Add to favorites'}
+                onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
+                {note.is_favorite === 1 ? <StarOff size={13} /> : <Star size={13} />}
+                {note.is_favorite === 1 ? 'Unfavorite' : 'Favorite'}
               </button>
               <button
-                onClick={e => { e.stopPropagation(); setShowMenu(false); onCreateChild(node.id, 'page'); }}
-                className="flex items-center gap-2.5 px-3 py-2 w-full text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)] transition-colors">
+                onClick={e => { e.stopPropagation(); setShowMenu(false); onCreateChild(note.id, 'page'); }}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
                 <FilePlus size={13} /> New sub-page
               </button>
+              {isSection && (
+                <button
+                  onClick={e => { e.stopPropagation(); setShowMenu(false); onCreateChild(note.id, 'section'); }}
+                  className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
+                  <FolderPlus size={13} /> New sub-section
+                </button>
+              )}
+              <div className="my-0.5 border-t border-[var(--border-color)]" />
               <button
-                onClick={e => { e.stopPropagation(); setShowMenu(false); onCreateChild(node.id, 'section'); }}
-                className="flex items-center gap-2.5 px-3 py-2 w-full text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)] transition-colors">
-                <FolderPlus size={13} /> New sub-section
-              </button>
-              <div className="my-1 border-t border-[var(--border-color)]" />
-              <button
-                onClick={e => { e.stopPropagation(); setShowMenu(false); onDelete(node.id); }}
-                className="flex items-center gap-2.5 px-3 py-2 w-full text-sm text-red-500 hover:bg-[color-mix(in_srgb,#ff3b30_8%,transparent)] transition-colors">
+                onClick={e => { e.stopPropagation(); setShowMenu(false); onDelete(note.id); }}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-red-500 hover:bg-[color-mix(in_srgb,#ef4444_8%,transparent)]">
                 <Trash2 size={13} /> Delete
               </button>
             </div>
           )}
         </div>
       </div>
-
-      {/* Children */}
-      {expanded && node.children.length > 0 && (
+      {isDropTarget && dropPosition === 'after' && (
+        <div className="h-0.5 mx-2 my-px rounded-full" style={{ background: 'var(--primary)' }} />
+      )}
+      {expanded && children.length > 0 && (
         <div>
-          {node.children.map(child => (
-            <NoteTreeItem
-              key={child.id} node={child} depth={depth + 1}
-              selectedId={selectedId} onSelect={onSelect}
-              onCreateChild={onCreateChild} onDelete={onDelete}
-              onToggleFavorite={onToggleFavorite} isMobile={isMobile}
+          {children.map(child => (
+            <SidebarItem
+              key={child.id} note={child} notes={notes} depth={depth + 1}
+              paneTwoRootId={paneTwoRootId} selectedId={selectedId}
+              onSelectNote={onSelectNote} onCreateChild={onCreateChild}
+              onDelete={onDelete} onToggleFavorite={onToggleFavorite}
+              draggingId={draggingId} dropTargetId={dropTargetId} dropPosition={dropPosition}
+              onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}
             />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Pane 2 List Item ───────────────────────────────────────────────────────────
+function PageListItem({
+  note, notes, isSelected, onSelect, onDrillInto, onDelete, onToggleFavorite,
+}: {
+  note: Note; notes: Note[]; isSelected: boolean;
+  onSelect: (id: string) => void;
+  onDrillInto: (id: string) => void;
+  onDelete: (id: string) => void;
+  onToggleFavorite: (id: string, current: number) => void;
+}) {
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const childCount = notes.filter(n => n.parent_id === note.id).length;
+  const isSection = note.type === 'section';
+
+  useEffect(() => {
+    if (!showMenu) return;
+    const h = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setShowMenu(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [showMenu]);
+
+  return (
+    <div
+      className={[
+        'group flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors mb-0.5 cursor-pointer',
+        isSelected ? 'bg-[var(--sidebar-hover)]' : 'hover:bg-[var(--sidebar-hover)]',
+      ].join(' ')}
+      onClick={() => isSection ? onDrillInto(note.id) : onSelect(note.id)}>
+
+      {/* Icon box */}
+      <div className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+        style={{ background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>
+        {isSection
+          ? <Folder size={15} style={{ color: 'var(--primary)' }} />
+          : note.icon
+            ? <span style={{ fontSize: 16 }}>{note.icon}</span>
+            : <FileText size={15} style={{ color: 'var(--text-tertiary)' }} />}
+      </div>
+
+      {/* Info */}
+      <div className="flex-1 min-w-0">
+        <div className="text-sm truncate font-medium"
+          style={{ color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+          {note.title || (isSection ? 'New Section' : 'Untitled')}
+        </div>
+        <div className="flex items-center gap-2 mt-0.5">
+          {childCount > 0 && (
+            <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+              {childCount} sub-page{childCount !== 1 ? 's' : ''}
+            </span>
+          )}
+          <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+            {fmtRelTime(note.updated_at)}
+          </span>
+        </div>
+      </div>
+
+      {/* Drill-in chevron */}
+      {(isSection || childCount > 0) && (
+        <button
+          onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
+          className="flex-shrink-0 p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors opacity-0 group-hover:opacity-100"
+          style={{ color: 'var(--text-tertiary)' }}>
+          <ChevronRight size={13} />
+        </button>
+      )}
+
+      {/* Actions */}
+      <div className="flex items-center flex-shrink-0 relative gap-0.5 opacity-0 group-hover:opacity-100">
+        {note.is_favorite === 1 && <Star size={11} className="text-yellow-400" />}
+        <button
+          onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
+          className="p-1 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
+          style={{ color: 'var(--text-tertiary)' }}>
+          <MoreHorizontal size={13} />
+        </button>
+        {showMenu && (
+          <div ref={menuRef}
+            className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
+            style={{ minWidth: 180 }}>
+            <button
+              onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
+              className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
+              {note.is_favorite === 1 ? <StarOff size={13} /> : <Star size={13} />}
+              {note.is_favorite === 1 ? 'Unfavorite' : 'Favorite'}
+            </button>
+            <div className="my-0.5 border-t border-[var(--border-color)]" />
+            <button
+              onClick={e => { e.stopPropagation(); setShowMenu(false); onDelete(note.id); }}
+              className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-red-500 hover:bg-[color-mix(in_srgb,#ef4444_8%,transparent)]">
+              <Trash2 size={13} /> Delete
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -617,6 +646,10 @@ function NotesPage() {
   const [isMobile, setIsMobile] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // 3-pane: what is shown in pane 2
+  const [paneTwoRootId, setPaneTwoRootId] = useState<string | null>(null);
+  const [paneTwoStack, setPaneTwoStack] = useState<(string | null)[]>([null]);
+
   // Comments
   const [showComments, setShowComments] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
@@ -625,11 +658,16 @@ function NotesPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [noteShare, setNoteShare] = useState<NoteShare | null | undefined>(undefined);
 
+  // DnD
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draggingType, setDraggingType] = useState<'page' | 'section' | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropPosition, setDropPosition] = useState<'before' | 'after' | 'into' | null>(null);
+
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const titleAreaRef = useRef<HTMLInputElement>(null);
   const showToast = useCallback((msg: string) => setToast(msg), []);
 
-  // Current user
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
@@ -637,7 +675,6 @@ function NotesPage() {
       .catch(() => {});
   }, []);
 
-  // Responsive
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
     const update = () => { setIsMobile(mq.matches); if (mq.matches) setSidebarOpen(false); };
@@ -646,43 +683,34 @@ function NotesPage() {
     return () => mq.removeEventListener('change', update);
   }, []);
 
-
-
-  // Load notes on workspace change
   useEffect(() => {
     if (!workspaceId) {
       setNotes([]); setLoading(false); setSelectedId(null); setCurrentNote(null); return;
     }
     setLoading(true); setNotes([]); setSelectedId(null); setCurrentNote(null); setTitleValue('');
+    setPaneTwoRootId(null); setPaneTwoStack([null]);
     api.notes.list(workspaceId)
       .then(data => setNotes(data))
       .catch(() => showToast('Failed to load pages'))
       .finally(() => setLoading(false));
   }, [workspaceId, showToast]);
 
-  // Load note on selection change
   useEffect(() => {
     if (!selectedId) {
       setCurrentNote(null); setTitleValue('');
       setNoteShare(undefined); setCommentCount(0); setShowComments(false);
       return;
     }
-    setCurrentNote(null);
-    setTitleValue('');
-    setShowComments(false);
-    setNoteShare(undefined);
+    setCurrentNote(null); setTitleValue(''); setShowComments(false); setNoteShare(undefined);
     api.notes.get(selectedId)
       .then(n => { setCurrentNote(n); setTitleValue(n.title); })
       .catch(() => { setCurrentNote(null); setTitleValue(''); showToast('Failed to load page'); });
     api.notes.getComments(selectedId, 1, 1)
-      .then(r => setCommentCount(r.total))
-      .catch(() => {});
+      .then(r => setCommentCount(r.total)).catch(() => {});
     api.notes.getShare(selectedId)
-      .then(s => setNoteShare(s))
-      .catch(() => setNoteShare(null));
+      .then(s => setNoteShare(s)).catch(() => setNoteShare(null));
   }, [selectedId, showToast]);
 
-  // Debounced save
   const scheduleSave = useCallback((id: string, updates: Partial<Note>) => {
     const ex = saveTimers.current.get(id);
     if (ex) clearTimeout(ex);
@@ -713,17 +741,44 @@ function NotesPage() {
   }, [currentNote, scheduleSave]);
 
   const handleSelectNote = useCallback((id: string) => {
+    const note = notes.find(n => n.id === id);
+    if (!note) return;
     setSelectedId(id);
     if (isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+    if (note.type === 'section') {
+      // Show section children in pane 2
+      setPaneTwoRootId(id);
+      setPaneTwoStack(prev => [...prev, id]);
+    } else {
+      // Show siblings (parent's children) in pane 2
+      const parentId = note.parent_id ?? null;
+      setPaneTwoRootId(parentId);
+      setPaneTwoStack([null, ...(parentId ? [parentId] : [])]);
+    }
+  }, [notes, isMobile]);
 
-  const handleCreateNote = useCallback(async (parentId?: string, type: 'page' | 'section' = 'page') => {
+  const handleDrillInto = useCallback((id: string) => {
+    setPaneTwoRootId(id);
+    setPaneTwoStack(prev => [...prev, id]);
+  }, []);
+
+  const handlePaneTwoBack = useCallback(() => {
+    setPaneTwoStack(prev => {
+      if (prev.length <= 1) return prev;
+      const next = prev.slice(0, -1);
+      setPaneTwoRootId(next[next.length - 1]);
+      return next;
+    });
+  }, []);
+
+  const handleCreateNote = useCallback(async (parentId?: string | null, type: 'page' | 'section' = 'page') => {
     if (!workspaceId) return;
-    const siblingsCount = notes.filter(n => (n.parent_id ?? null) === (parentId ?? null)).length;
+    const effectiveParentId = parentId ?? null;
+    const siblingsCount = notes.filter(n => (n.parent_id ?? null) === effectiveParentId).length;
     try {
       const note = await api.notes.create({
         workspace_id: workspaceId,
-        parent_id: parentId || null,
+        parent_id: effectiveParentId,
         sort_order: siblingsCount,
         type,
       });
@@ -749,8 +804,11 @@ function NotesPage() {
       if (selectedId && toRemove.has(selectedId)) {
         setSelectedId(null); setCurrentNote(null); setTitleValue('');
       }
+      if (paneTwoRootId && toRemove.has(paneTwoRootId)) {
+        setPaneTwoRootId(null); setPaneTwoStack([null]);
+      }
     } catch { showToast('Failed to delete'); }
-  }, [notes, selectedId, showToast]);
+  }, [notes, selectedId, paneTwoRootId, showToast]);
 
   const handleToggleFavorite = useCallback(async (id: string, current: number) => {
     const newVal = current === 1 ? 0 : 1;
@@ -791,7 +849,6 @@ function NotesPage() {
     } catch { showToast('Failed to remove cover'); }
   }, [currentNote, showToast]);
 
-  // Share
   const handleCreateShare = useCallback(async (opts: { is_public: number; can_edit: number }) => {
     if (!currentNote) return;
     try {
@@ -802,17 +859,91 @@ function NotesPage() {
 
   const handleRevokeShare = useCallback(async () => {
     if (!currentNote) return;
-    try {
-      await api.notes.deleteShare(currentNote.id);
-      setNoteShare(null);
-    } catch { showToast('Failed to revoke share link'); }
+    try { await api.notes.deleteShare(currentNote.id); setNoteShare(null); }
+    catch { showToast('Failed to revoke share link'); }
   }, [currentNote, showToast]);
 
-  // Derived
+  // ── Drag and drop ────────────────────────────────────────────────────────────
+  const handleDragStart = useCallback((id: string, type: 'page' | 'section') => {
+    setDraggingId(id);
+    setDraggingType(type);
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent, targetId: string, targetType: 'page' | 'section') => {
+    e.preventDefault();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const ratio = (e.clientY - rect.top) / rect.height;
+    let pos: 'before' | 'after' | 'into';
+    if (targetType === 'section' && ratio > 0.25 && ratio < 0.75) pos = 'into';
+    else if (ratio < 0.5) pos = 'before';
+    else pos = 'after';
+    setDropTargetId(targetId);
+    setDropPosition(pos);
+  }, []);
+
+  const handleDrop = useCallback(async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!draggingId || draggingId === targetId || !dropPosition) return;
+
+    const draggingNote = notes.find(n => n.id === draggingId);
+    const targetNote = notes.find(n => n.id === targetId);
+    if (!draggingNote || !targetNote) return;
+
+    // Rule: sections cannot go into pages
+    if (draggingNote.type === 'section' && targetNote.type === 'page' && dropPosition === 'into') {
+      setDraggingId(null); setDraggingType(null); setDropTargetId(null); setDropPosition(null);
+      return;
+    }
+
+    let newParentId: string | null;
+    let newSortOrder: number;
+
+    if (dropPosition === 'into') {
+      newParentId = targetId;
+      newSortOrder = notes.filter(n => n.parent_id === targetId).length;
+    } else {
+      newParentId = targetNote.parent_id ?? null;
+      const siblings = notes
+        .filter(n => (n.parent_id ?? null) === newParentId && n.id !== draggingId)
+        .sort((a, b) => a.sort_order - b.sort_order);
+      const idx = siblings.findIndex(n => n.id === targetId);
+      newSortOrder = dropPosition === 'before'
+        ? (idx >= 0 ? idx : 0)
+        : (idx >= 0 ? idx + 1 : siblings.length);
+    }
+
+    setNotes(prev => prev.map(n =>
+      n.id === draggingId ? { ...n, parent_id: newParentId, sort_order: newSortOrder } : n
+    ));
+    setDraggingId(null); setDraggingType(null); setDropTargetId(null); setDropPosition(null);
+
+    try {
+      await api.notes.update(draggingId, { parent_id: newParentId, sort_order: newSortOrder });
+    } catch {
+      showToast('Failed to move');
+      api.notes.list(workspaceId).then(data => setNotes(data)).catch(() => {});
+    }
+  }, [draggingId, draggingType, dropPosition, notes, workspaceId, showToast]);
+
+  const handleDragEnd = useCallback(() => {
+    setDraggingId(null); setDraggingType(null); setDropTargetId(null); setDropPosition(null);
+  }, []);
+
+  // ── Derived ──────────────────────────────────────────────────────────────────
   const filteredNotes = search.trim()
     ? notes.filter(n => n.title.toLowerCase().includes(search.toLowerCase()))
     : null;
-  const tree = buildTree(filteredNotes ?? notes);
+
+  const rootNotes = (filteredNotes ?? notes)
+    .filter(n => !n.parent_id)
+    .sort((a, b) => a.sort_order - b.sort_order);
+
+  const paneTwoNotes = paneTwoRootId === null
+    ? rootNotes
+    : notes.filter(n => n.parent_id === paneTwoRootId).sort((a, b) => a.sort_order - b.sort_order);
+
+  const paneTwoRootNote = paneTwoRootId ? notes.find(n => n.id === paneTwoRootId) : null;
+
   const favorites = notes.filter(n => n.is_favorite === 1);
 
   const buildBreadcrumbs = (noteId: string): Note[] => {
@@ -839,16 +970,17 @@ function NotesPage() {
     );
   }
 
+  const P1 = 220;
+  const P2 = 270;
+
   return (
     <div className="flex overflow-hidden" style={{ height: '100dvh', background: 'var(--background)' }}>
       {toast && <Toast msg={toast} onDone={() => setToast(null)} />}
 
       {showShareModal && currentNote && (
         <ShareModal
-          note={currentNote}
-          share={noteShare === undefined ? null : noteShare}
-          onCreateShare={handleCreateShare}
-          onRevokeShare={handleRevokeShare}
+          note={currentNote} share={noteShare === undefined ? null : noteShare}
+          onCreateShare={handleCreateShare} onRevokeShare={handleRevokeShare}
           onClose={() => setShowShareModal(false)}
         />
       )}
@@ -858,102 +990,106 @@ function NotesPage() {
           onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* ── Sidebar ─────────────────────────────────────────────────────── */}
+      {/* ── Pane 1: Sidebar ─────────────────────────────────────────────── */}
       <aside
         className={`flex-shrink-0 flex flex-col border-r border-[var(--border-color)] overflow-hidden
           ${isMobile ? 'fixed left-0 top-0 bottom-0 z-40 shadow-2xl' : 'relative'}`}
         style={{
-          width: isMobile ? 264 : (sidebarOpen ? 264 : 0),
+          width: isMobile ? 240 : (sidebarOpen ? P1 : 0),
           background: 'var(--sidebar)',
           transform: isMobile ? (sidebarOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
           transition: isMobile ? 'transform 0.2s ease-out' : 'width 0.2s ease-out',
         }}>
 
-        <div className="flex items-center gap-2 px-3 pt-4 pb-2 flex-shrink-0">
-          <BookOpen size={15} style={{ color: 'var(--text-tertiary)' }} />
+        <div className="flex items-center gap-1.5 px-3 pt-4 pb-2 flex-shrink-0">
+          <BookOpen size={14} style={{ color: 'var(--text-tertiary)' }} />
           <span className="text-sm font-semibold flex-1" style={{ color: 'var(--text-primary)' }}>Notes</span>
-          <button onClick={() => handleCreateNote(undefined, 'section')}
-            className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
-            style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }} title="New section">
-            <FolderPlus size={14} />
+          <button onClick={() => handleCreateNote(null, 'section')} title="New section"
+            className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+            style={{ width: 24, height: 24, color: 'var(--text-tertiary)' }}>
+            <FolderPlus size={13} />
           </button>
-          <button onClick={() => handleCreateNote()}
-            className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
-            style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }} title="New page">
-            <FilePlus size={14} />
+          <button onClick={() => handleCreateNote()} title="New page"
+            className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+            style={{ width: 24, height: 24, color: 'var(--text-tertiary)' }}>
+            <FilePlus size={13} />
           </button>
           {isMobile && (
             <button onClick={() => setSidebarOpen(false)}
               className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)]"
-              style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }}>
-              <X size={14} />
+              style={{ width: 24, height: 24, color: 'var(--text-tertiary)' }}>
+              <X size={13} />
             </button>
           )}
         </div>
 
         <div className="px-3 pb-2 flex-shrink-0">
-          <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border-color)]"
+          <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-[var(--border-color)]"
             style={{ background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }}>
-            <Search size={12} className="flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search pages…"
-              className="flex-1 bg-transparent text-sm outline-none min-w-0" style={{ color: 'var(--text-primary)' }} />
-            {search && <button onClick={() => setSearch('')}><X size={11} style={{ color: 'var(--text-tertiary)' }} /></button>}
+            <Search size={11} className="flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…"
+              className="flex-1 bg-transparent text-xs outline-none min-w-0" style={{ color: 'var(--text-primary)' }} />
+            {search && <button onClick={() => setSearch('')}><X size={10} style={{ color: 'var(--text-tertiary)' }} /></button>}
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-2 pb-4">
           {loading ? (
             <div className="flex items-center justify-center py-10">
-              <div className="w-5 h-5 rounded-full border-2 animate-spin"
+              <div className="w-4 h-4 rounded-full border-2 animate-spin"
                 style={{ borderColor: 'var(--border-color)', borderTopColor: 'var(--primary)' }} />
             </div>
           ) : (
             <>
+              {/* Favorites */}
               {favorites.length > 0 && !search && (
-                <div className="mb-3">
-                  <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-semibold uppercase tracking-wider"
+                <div className="mb-2">
+                  <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider"
                     style={{ color: 'var(--text-tertiary)' }}>
-                    <Star size={10} /> Favorites
+                    <Star size={9} /> Favorites
                   </div>
                   {favorites.map(n => (
                     <button key={n.id} onClick={() => handleSelectNote(n.id)}
-                      className={`flex items-center gap-1.5 w-full rounded-lg px-2 py-1.5 text-sm transition-colors text-left
+                      className={`flex items-center gap-1.5 w-full rounded-lg px-2 py-1.5 text-xs transition-colors text-left
                         ${selectedId === n.id ? 'bg-[var(--sidebar-hover)]' : 'hover:bg-[var(--sidebar-hover)]'}`}
                       style={{ color: selectedId === n.id ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                      {n.icon
-                        ? <span style={{ fontSize: 13, flexShrink: 0 }}>{n.icon}</span>
-                        : <FileText size={13} style={{ flexShrink: 0, color: 'var(--text-tertiary)' }} />}
+                      {n.icon ? <span style={{ fontSize: 12, flexShrink: 0 }}>{n.icon}</span>
+                        : <FileText size={11} style={{ flexShrink: 0, color: 'var(--text-tertiary)' }} />}
                       <span className="truncate flex-1">{n.title || 'Untitled'}</span>
                     </button>
                   ))}
-                  <div className="mt-2 mb-1 border-t border-[var(--border-color)]" />
+                  <div className="mt-1.5 mb-1 border-t border-[var(--border-color)]" />
                 </div>
               )}
 
-              <div className="px-2 py-1 mb-0.5">
-                <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>Pages</span>
-              </div>
+              {/* All pages shortcut */}
+              <button
+                onClick={() => { setPaneTwoRootId(null); setPaneTwoStack([null]); }}
+                className={`flex items-center gap-1.5 w-full px-2 py-1.5 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors mb-1
+                  ${paneTwoRootId === null ? 'text-[var(--primary)]' : 'hover:bg-[var(--sidebar-hover)]'}`}
+                style={{ color: paneTwoRootId === null ? 'var(--primary)' : 'var(--text-tertiary)' }}>
+                <BookOpen size={10} /> All Pages
+              </button>
 
-              {tree.length === 0 ? (
-                <div className="text-center py-8 px-3">
-                  <FileText size={22} className="mx-auto mb-2 opacity-25" style={{ color: 'var(--text-tertiary)' }} />
+              {/* Tree */}
+              {rootNotes.length === 0 ? (
+                <div className="text-center py-6 px-3">
+                  <FileText size={20} className="mx-auto mb-2 opacity-20" style={{ color: 'var(--text-tertiary)' }} />
                   <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
                     {search ? 'No pages found' : 'No pages yet'}
                   </p>
-                  {!search && (
-                    <button onClick={() => handleCreateNote()}
-                      className="mt-2 text-xs hover:underline" style={{ color: 'var(--primary)' }}>
-                      Create first page
-                    </button>
-                  )}
                 </div>
               ) : (
-                tree.map(node => (
-                  <NoteTreeItem
-                    key={node.id} node={node} depth={0}
-                    selectedId={selectedId} onSelect={handleSelectNote}
-                    onCreateChild={handleCreateNote} onDelete={handleDeleteNote}
-                    onToggleFavorite={handleToggleFavorite} isMobile={isMobile}
+                rootNotes.map(note => (
+                  <SidebarItem
+                    key={note.id} note={note} notes={notes} depth={0}
+                    paneTwoRootId={paneTwoRootId} selectedId={selectedId}
+                    onSelectNote={handleSelectNote}
+                    onCreateChild={(parentId, type) => handleCreateNote(parentId, type)}
+                    onDelete={handleDeleteNote} onToggleFavorite={handleToggleFavorite}
+                    draggingId={draggingId} dropTargetId={dropTargetId} dropPosition={dropPosition}
+                    onDragStart={handleDragStart} onDragOver={handleDragOver}
+                    onDrop={handleDrop} onDragEnd={handleDragEnd}
                   />
                 ))
               )}
@@ -962,7 +1098,75 @@ function NotesPage() {
         </div>
       </aside>
 
-      {/* ── Editor ──────────────────────────────────────────────────────── */}
+      {/* ── Pane 2: Page list ───────────────────────────────────────────── */}
+      {!isMobile && (
+        <div className="flex-shrink-0 flex flex-col border-r border-[var(--border-color)] overflow-hidden"
+          style={{ width: P2, background: 'color-mix(in srgb, var(--sidebar) 50%, var(--background))' }}>
+
+          {/* Header */}
+          <div className="flex items-center gap-2 px-3 pt-4 pb-3 flex-shrink-0 border-b border-[var(--border-color)]">
+            {paneTwoStack.length > 1 && (
+              <button onClick={handlePaneTwoBack}
+                className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex-shrink-0"
+                style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }}>
+                <ChevronLeft size={14} />
+              </button>
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                {paneTwoRootNote
+                  ? `${paneTwoRootNote.icon ? paneTwoRootNote.icon + ' ' : ''}${paneTwoRootNote.title || 'Untitled'}`
+                  : 'All Pages'}
+              </div>
+              {paneTwoNotes.length > 0 && (
+                <div className="text-xs mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+                  {paneTwoNotes.length} item{paneTwoNotes.length !== 1 ? 's' : ''}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => handleCreateNote(paneTwoRootId)}
+              className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex-shrink-0"
+              style={{ width: 26, height: 26, color: 'var(--text-tertiary)' }} title="New page here">
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {/* List */}
+          <div className="flex-1 overflow-y-auto p-2">
+            {loading ? (
+              <div className="flex items-center justify-center py-10">
+                <div className="w-4 h-4 rounded-full border-2 animate-spin"
+                  style={{ borderColor: 'var(--border-color)', borderTopColor: 'var(--primary)' }} />
+              </div>
+            ) : paneTwoNotes.length === 0 ? (
+              <div className="text-center py-12 px-4">
+                <FileText size={28} className="mx-auto mb-2 opacity-20" style={{ color: 'var(--text-tertiary)' }} />
+                <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+                  {paneTwoRootNote ? 'No pages inside' : 'No pages yet'}
+                </p>
+                <button onClick={() => handleCreateNote(paneTwoRootId)}
+                  className="mt-2 text-xs hover:underline" style={{ color: 'var(--primary)' }}>
+                  Create page
+                </button>
+              </div>
+            ) : (
+              paneTwoNotes.map(note => (
+                <PageListItem
+                  key={note.id} note={note} notes={notes}
+                  isSelected={selectedId === note.id}
+                  onSelect={handleSelectNote}
+                  onDrillInto={handleDrillInto}
+                  onDelete={handleDeleteNote}
+                  onToggleFavorite={handleToggleFavorite}
+                />
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Pane 3: Editor ──────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
 
         {/* Topbar */}
@@ -970,40 +1174,33 @@ function NotesPage() {
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button onClick={() => setSidebarOpen(v => !v)}
               className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)] flex-shrink-0"
-              style={{ width: 32, height: 32, color: 'var(--text-tertiary)' }}>
-              <Menu size={17} />
+              style={{ width: 30, height: 30, color: 'var(--text-tertiary)' }}>
+              <Menu size={16} />
             </button>
 
             {currentNote && (
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-                {/* Parent breadcrumbs */}
-                {breadcrumbs.slice(0, -1).map((crumb) => (
+                {breadcrumbs.slice(0, -1).map(crumb => (
                   <span key={crumb.id} className="flex items-center gap-1 flex-shrink-0">
-                    <button
-                      onClick={() => handleSelectNote(crumb.id)}
-                      className="text-sm hover:underline truncate"
-                      style={{ maxWidth: 100, color: 'var(--text-tertiary)' }}>
+                    <button onClick={() => handleSelectNote(crumb.id)}
+                      className="text-xs hover:underline truncate"
+                      style={{ maxWidth: 80, color: 'var(--text-tertiary)' }}>
                       {crumb.icon && <span className="mr-0.5">{crumb.icon}</span>}
                       {crumb.title || 'Untitled'}
                     </button>
-                    <span className="text-sm opacity-40" style={{ color: 'var(--text-tertiary)' }}>/</span>
+                    <span className="text-xs opacity-40" style={{ color: 'var(--text-tertiary)' }}>/</span>
                   </span>
                 ))}
-
-                {/* Emoji picker in navbar */}
                 <div className="relative flex-shrink-0">
-                  <button
-                    onClick={() => setShowEmojiPicker(v => !v)}
+                  <button onClick={() => setShowEmojiPicker(v => !v)}
                     className="rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors p-0.5 leading-none"
-                    style={{ fontSize: 18 }} title="Change icon">
-                    {currentNote.icon || <span style={{ fontSize: 16, opacity: 0.3 }}>📄</span>}
+                    style={{ fontSize: 16 }} title="Change icon">
+                    {currentNote.icon || <span style={{ fontSize: 14, opacity: 0.3 }}>📄</span>}
                   </button>
                   {showEmojiPicker && (
                     <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmojiPicker(false)} />
                   )}
                 </div>
-
-                {/* Editable title in navbar */}
                 <input
                   ref={titleAreaRef}
                   value={titleValue}
@@ -1013,8 +1210,6 @@ function NotesPage() {
                   className="flex-1 min-w-0 bg-transparent outline-none font-semibold text-sm"
                   style={{ color: 'var(--text-primary)' }}
                 />
-
-                {/* Section badge */}
                 {currentNote.type === 'section' && (
                   <div className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
                     style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary)' }}>
@@ -1028,46 +1223,40 @@ function NotesPage() {
           {currentNote && (
             <div className="flex items-center gap-0.5 flex-shrink-0 ml-2">
               {saving && <span className="text-xs mr-1 hidden sm:block" style={{ color: 'var(--text-tertiary)' }}>Saving…</span>}
-
-              <button
-                onClick={() => setShowShareModal(true)}
+              <button onClick={() => setShowShareModal(true)}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--sidebar-hover)]"
                 style={{ color: noteShare ? 'var(--primary)' : 'var(--text-tertiary)' }}>
-                <Share2 size={14} />
+                <Share2 size={13} />
                 <span className="hidden sm:inline">{noteShare ? 'Shared' : 'Share'}</span>
               </button>
-
               <button
                 onClick={() => setShowComments(v => !v)}
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--sidebar-hover)]
                   ${showComments ? 'bg-[var(--sidebar-hover)]' : ''}`}
                 style={{ color: showComments ? 'var(--primary)' : 'var(--text-tertiary)' }}>
-                <MessageCircle size={14} />
+                <MessageCircle size={13} />
                 <span className="hidden sm:inline">{commentCount > 0 ? commentCount : 'Comment'}</span>
               </button>
-
               {!currentNote.cover_url && (
                 <button onClick={handleAddCover}
                   className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
-                  style={{ width: 32, height: 32, color: 'var(--text-tertiary)' }} title="Add cover">
-                  <ImageIcon size={15} />
+                  style={{ width: 30, height: 30, color: 'var(--text-tertiary)' }} title="Add cover">
+                  <ImageIcon size={14} />
                 </button>
               )}
-              <button
-                onClick={() => handleToggleFavorite(currentNote.id, currentNote.is_favorite)}
+              <button onClick={() => handleToggleFavorite(currentNote.id, currentNote.is_favorite)}
                 className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
-                style={{ width: 32, height: 32 }}>
+                style={{ width: 30, height: 30 }}>
                 {currentNote.is_favorite === 1
-                  ? <Star size={15} className="text-yellow-400" />
-                  : <Star size={15} style={{ color: 'var(--text-tertiary)' }} />}
+                  ? <Star size={14} className="text-yellow-400" />
+                  : <Star size={14} style={{ color: 'var(--text-tertiary)' }} />}
               </button>
-              <button
-                onClick={() => handleDeleteNote(currentNote.id)}
+              <button onClick={() => handleDeleteNote(currentNote.id)}
                 className="flex items-center justify-center rounded-lg transition-colors"
-                style={{ width: 32, height: 32, color: 'var(--text-tertiary)' }}
+                style={{ width: 30, height: 30, color: 'var(--text-tertiary)' }}
                 onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')}
                 onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-tertiary)')}>
-                <Trash2 size={15} />
+                <Trash2 size={14} />
               </button>
             </div>
           )}
@@ -1076,33 +1265,27 @@ function NotesPage() {
         {/* Body */}
         {!currentNote ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-4 px-4">
-            <BookOpen size={48} strokeWidth={1} style={{ opacity: 0.15, color: 'var(--text-tertiary)' }} />
+            <BookOpen size={48} strokeWidth={1} style={{ opacity: 0.12, color: 'var(--text-tertiary)' }} />
             <div className="text-center">
               <p className="text-base font-medium" style={{ color: 'var(--text-secondary)' }}>
                 Select a page to start writing
               </p>
               <p className="text-sm mt-1" style={{ color: 'var(--text-tertiary)', opacity: 0.7 }}>
-                {loading ? 'Loading pages…' : 'Or create a new one'}
+                {loading ? 'Loading…' : 'Pick from the list or create a new one'}
               </p>
             </div>
             {!loading && (
               <div className="flex gap-2">
-                <button onClick={() => handleCreateNote()}
+                <button onClick={() => handleCreateNote(paneTwoRootId)}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white hover:opacity-80 transition-opacity"
                   style={{ background: 'var(--primary)' }}>
                   <Plus size={15} /> New page
-                </button>
-                <button onClick={() => handleCreateNote(undefined, 'section')}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors hover:bg-[var(--sidebar-hover)] border border-[var(--border-color)]"
-                  style={{ color: 'var(--text-secondary)' }}>
-                  <FolderPlus size={15} /> New section
                 </button>
               </div>
             )}
           </div>
         ) : (
           <div className="flex-1 flex flex-col overflow-hidden">
-            {/* Cover */}
             {currentNote.cover_url && (
               <div className="flex-shrink-0 relative group/cover" style={{ height: 180 }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1113,8 +1296,6 @@ function NotesPage() {
                 </button>
               </div>
             )}
-
-            {/* Scrollable – grows with content */}
             <div className="flex-1 overflow-y-auto">
               <div style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
                 <RichTextEditor
@@ -1124,8 +1305,6 @@ function NotesPage() {
                 />
               </div>
             </div>
-
-            {/* Comments */}
             {showComments && (
               <CommentsPanel
                 noteId={currentNote.id}
