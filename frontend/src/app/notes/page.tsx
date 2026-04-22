@@ -342,6 +342,11 @@ function CommentsPanel({ noteId, currentUserId, onClose, onCountChange }: {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
+function extractPreview(html: string): string {
+  if (!html) return '';
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+}
+
 function fmtRelTime(s: string): string {
   const diff = Date.now() - new Date(s).getTime();
   const m = Math.floor(diff / 60000);
@@ -414,7 +419,7 @@ function SidebarItem({
         onDragEnd={onDragEnd}
         onClick={() => { onSelectNote(note.id); if (isSection) setExpanded(true); }}
         className={[
-          'group flex items-center gap-0.5 rounded-lg cursor-pointer select-none transition-colors pr-1',
+          'group flex items-center gap-0.5 rounded-md cursor-pointer select-none transition-colors pr-1',
           isDragging ? 'opacity-40' : '',
           isActivePane2 && isSection
             ? 'bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]'
@@ -423,30 +428,30 @@ function SidebarItem({
               : 'hover:bg-[var(--sidebar-hover)]',
           isDropTarget && dropPosition === 'into' ? 'ring-1 ring-inset ring-[var(--primary)]' : '',
         ].join(' ')}
-        style={{ paddingLeft: 4 + depth * 14 }}>
+        style={{ paddingLeft: 4 + depth * 12 }}>
 
         {/* Expand toggle */}
         <button
           onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
           className="flex items-center justify-center flex-shrink-0 rounded transition-colors"
-          style={{ width: 18, height: 28, opacity: children.length > 0 ? 1 : 0.15, color: 'var(--text-tertiary)', pointerEvents: children.length > 0 ? 'auto' : 'none' }}>
-          {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+          style={{ width: 16, height: 24, opacity: children.length > 0 ? 1 : 0.15, color: 'var(--text-tertiary)', pointerEvents: children.length > 0 ? 'auto' : 'none' }}>
+          {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
         </button>
 
         {/* Icon */}
-        <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 16 }}>
+        <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 14 }}>
           {isSection
             ? (expanded
-                ? <FolderOpen size={13} style={{ color: 'var(--primary)' }} />
-                : <Folder size={13} style={{ color: 'var(--primary)' }} />)
+                ? <FolderOpen size={12} style={{ color: 'var(--primary)' }} />
+                : <Folder size={12} style={{ color: 'var(--primary)' }} />)
             : note.icon
-              ? <span style={{ fontSize: 12, lineHeight: 1 }}>{note.icon}</span>
-              : <FileText size={12} style={{ color: 'var(--text-tertiary)' }} />}
+              ? <span style={{ fontSize: 11, lineHeight: 1 }}>{note.icon}</span>
+              : <FileText size={11} style={{ color: 'var(--text-tertiary)' }} />}
         </span>
 
         {/* Title */}
         <span
-          className={`text-sm truncate flex-1 py-1 pl-1 ${isSection ? 'font-medium' : ''}`}
+          className={`text-[13px] truncate flex-1 py-0.5 pl-1 ${isSection ? 'font-medium' : ''}`}
           style={{
             color: isActivePane2 && isSection
               ? 'var(--primary)'
@@ -540,6 +545,7 @@ function PageListItem({
   const menuRef = useRef<HTMLDivElement>(null);
   const childCount = notes.filter(n => n.parent_id === note.id).length;
   const isSection = note.type === 'section';
+  const preview = !isSection ? extractPreview(note.content) : null;
 
   useEffect(() => {
     if (!showMenu) return;
@@ -553,50 +559,60 @@ function PageListItem({
   return (
     <div
       className={[
-        'group flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors mb-0.5 cursor-pointer',
-        isSelected ? 'bg-[var(--sidebar-hover)]' : 'hover:bg-[var(--sidebar-hover)]',
+        'group relative flex flex-col px-4 py-3 cursor-pointer border-b border-[var(--border-color)] transition-colors',
+        isSelected
+          ? 'bg-[color-mix(in_srgb,var(--primary)_6%,var(--background))]'
+          : 'hover:bg-[var(--sidebar-hover)]',
       ].join(' ')}
       onClick={() => isSection ? onDrillInto(note.id) : onSelect(note.id)}>
 
-      {/* Icon box */}
-      <div className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
-        style={{ background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>
-        {isSection
-          ? <Folder size={15} style={{ color: 'var(--primary)' }} />
-          : note.icon
-            ? <span style={{ fontSize: 16 }}>{note.icon}</span>
-            : <FileText size={15} style={{ color: 'var(--text-tertiary)' }} />}
-      </div>
+      {/* Selected left border */}
+      {isSelected && (
+        <div className="absolute left-0 top-0 bottom-0 w-[3px] rounded-r-sm"
+          style={{ background: 'var(--primary)' }} />
+      )}
 
-      {/* Info */}
-      <div className="flex-1 min-w-0">
-        <div className="text-sm truncate font-medium"
-          style={{ color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+      {/* Title row */}
+      <div className="flex items-center gap-1.5 min-w-0 pr-12">
+        {note.icon
+          ? <span className="flex-shrink-0 leading-none" style={{ fontSize: 13 }}>{note.icon}</span>
+          : isSection
+            ? <Folder size={12} className="flex-shrink-0" style={{ color: 'var(--primary)' }} />
+            : null}
+        <span className="flex-1 text-sm font-medium truncate"
+          style={{ color: 'var(--text-primary)' }}>
           {note.title || (isSection ? 'New Section' : 'Untitled')}
-        </div>
-        <div className="flex items-center gap-2 mt-0.5">
-          {childCount > 0 && (
-            <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-              {childCount} sub-page{childCount !== 1 ? 's' : ''}
-            </span>
-          )}
-          <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-            {fmtRelTime(note.updated_at)}
-          </span>
-        </div>
+        </span>
+        {note.is_favorite === 1 && (
+          <Star size={10} className="flex-shrink-0 text-yellow-400" />
+        )}
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center flex-shrink-0 relative gap-0.5 opacity-0 group-hover:opacity-100">
-        {(isSection || childCount > 0) && (
+      {/* Preview / sub-count + date row */}
+      <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0 pr-12">
+        <span className="text-xs truncate flex-1"
+          style={{ color: 'var(--text-tertiary)' }}>
+          {isSection
+            ? `${childCount} page${childCount !== 1 ? 's' : ''}`
+            : (preview || <span style={{ fontStyle: 'italic' }}>No content</span>)}
+        </span>
+        <span className="text-xs flex-shrink-0"
+          style={{ color: 'var(--text-tertiary)' }}>
+          {fmtRelTime(note.updated_at)}
+        </span>
+      </div>
+
+      {/* Hover actions */}
+      <div className="absolute right-2 top-2 hidden group-hover:flex items-center gap-0.5">
+        {isSection && (
           <button
             onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
             className="p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
+            title="Open section"
             style={{ color: 'var(--text-tertiary)' }}>
-            <ChevronRight size={13} />
+            <ChevronRight size={12} />
           </button>
         )}
-        {note.is_favorite === 1 && <Star size={11} className="text-yellow-400" />}
         <button
           onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
           className="p-1 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
@@ -1108,7 +1124,7 @@ function NotesPage() {
           }}>
 
           {/* Header */}
-          <div className="flex items-center gap-2 px-3 pt-4 pb-3 flex-shrink-0 border-b border-[var(--border-color)]">
+          <div className="flex items-center gap-1.5 px-3 py-3 flex-shrink-0 border-b border-[var(--border-color)]">
             {paneTwoStack.length > 1 && (
               <button onClick={handlePaneTwoBack}
                 className="flex items-center justify-center rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex-shrink-0"
@@ -1116,16 +1132,16 @@ function NotesPage() {
                 <ChevronLeft size={14} />
               </button>
             )}
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+            <div className="flex-1 min-w-0 flex items-center gap-2">
+              <span className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                 {paneTwoRootNote
                   ? `${paneTwoRootNote.icon ? paneTwoRootNote.icon + ' ' : ''}${paneTwoRootNote.title || 'Untitled'}`
                   : 'All Pages'}
-              </div>
+              </span>
               {paneTwoNotes.length > 0 && (
-                <div className="text-xs mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
-                  {paneTwoNotes.length} item{paneTwoNotes.length !== 1 ? 's' : ''}
-                </div>
+                <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
+                  {paneTwoNotes.length}
+                </span>
               )}
             </div>
             <button
@@ -1143,7 +1159,7 @@ function NotesPage() {
           </div>
 
           {/* List */}
-          <div className="flex-1 overflow-y-auto p-2">
+          <div className="flex-1 overflow-y-auto">
             {loading ? (
               <div className="flex items-center justify-center py-10">
                 <div className="w-4 h-4 rounded-full border-2 animate-spin"

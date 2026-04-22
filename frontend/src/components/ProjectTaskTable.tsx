@@ -42,6 +42,7 @@ import {
   CheckSquare,
   Square,
   Link,
+  Timer,
 } from 'lucide-react';
 
 interface ProjectTaskTableProps {
@@ -1620,6 +1621,52 @@ function UrlCell({ value, onSave }: { value: string; onSave: (val: string) => vo
   );
 }
 
+function TimeCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => { onSave(draft.trim()); setEditing(false); };
+
+  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        type="time"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none text-[var(--text-primary)] tabular-nums"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+      />
+    );
+  }
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1"
+      onClick={(e) => { e.stopPropagation(); start(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {value ? (
+        <span className="flex items-center gap-1 tabular-nums text-[var(--text-primary)]">
+          <Timer size={11} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden />
+          {value}
+        </span>
+      ) : (
+        <span className="text-[var(--text-tertiary)]">—</span>
+      )}
+    </div>
+  );
+}
+
 function formatReminderSummary(r: Reminder): { title: string; detail: string } {
   switch (r.type) {
     case 'absolute': {
@@ -2573,6 +2620,14 @@ export default function ProjectTaskTable({
               />
             );
           }
+          if (dt === 'time') {
+            return (
+              <TimeCell
+                value={val}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+              />
+            );
+          }
           if (dt === 'dropdown' && col.dropdownOptions) {
             return (
               <CustomDropdownCell
@@ -3043,6 +3098,7 @@ export default function ProjectTaskTable({
                 { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL' },
                 { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-[var(--orange)]" />, label: 'Time Estimate' },
                 { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-[var(--green)]" />, label: 'Date' },
+                { type: 'time' as ColumnDataType, icon: <Timer size={14} className="text-indigo-500" />, label: 'Time' },
                 { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-[var(--purple)]" />, label: 'Dropdown List' },
               ]).map((t) => (
                 <button
@@ -3088,6 +3144,7 @@ export default function ProjectTaskTable({
                   { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
                   { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
                   { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
+                  { type: 'time' as ColumnDataType, icon: <Timer size={14} className="text-indigo-500" />, label: 'Time', desc: 'HH:mm clock time' },
                   { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
                 ]).map((t) => (
                   <button
