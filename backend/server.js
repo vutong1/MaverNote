@@ -1171,7 +1171,12 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
 
       if (operators.status) { query += ` AND status = $${paramIdx++}`; params.push(operators.status); }
       if (operators.priority) { query += ` AND priority = $${paramIdx++}`; params.push(operators.priority); }
-      if (operators.assignee) { query += ` AND work_for = $${paramIdx++}`; params.push(operators.assignee); }
+      if (operators.assignee) {
+        // Search assignees column (comma-separated names), not work_for (project name)
+        const assigneeLike = `%${operators.assignee.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+        query += ` AND assignees ILIKE $${paramIdx++} ESCAPE '\\'`;
+        params.push(assigneeLike);
+      }
       if (operators.due) { query += ` AND (estimate_deadline = $${paramIdx++} OR deadline_date = $${paramIdx++})`; params.push(operators.due, operators.due); }
       if (operators.tag) {
         query += ` AND id IN (SELECT task_id FROM task_tags tt INNER JOIN tags tg ON tg.id = tt.tag_id WHERE tg.name = $${paramIdx++} AND tg.workspace_id = $${paramIdx++})`;
