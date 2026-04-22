@@ -584,10 +584,11 @@ function SidebarItem({
 
 // ── Pane 2 List Item ───────────────────────────────────────────────────────────
 function PageListItem({
-  note, notes, isSelected, selectedId, onSelect, onDrillInto, onDelete, onToggleFavorite, depth,
+  note, notes, isSelected, selectedId, onSelect, onSelectChild, onDrillInto, onDelete, onToggleFavorite, depth,
 }: {
   note: Note; notes: Note[]; isSelected: boolean; selectedId: string | null; depth?: number;
   onSelect: (id: string) => void;
+  onSelectChild?: (id: string) => void;
   onDrillInto: (id: string) => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string, current: number) => void;
@@ -715,7 +716,7 @@ function PageListItem({
         </div>
       </div>
 
-      {/* Accordion: sub-pages */}
+      {/* Accordion: sub-pages — use onSelectChild so pane 2 list stays unchanged */}
       {hasSubPages && subExpanded && (
         <div className="border-l-2 border-[var(--border-color)] ml-4">
           {children.map(child => (
@@ -723,7 +724,9 @@ function PageListItem({
               key={child.id} note={child} notes={notes}
               isSelected={selectedId === child.id}
               selectedId={selectedId}
-              onSelect={onSelect} onDrillInto={onDrillInto}
+              onSelect={onSelectChild ?? onSelect}
+              onSelectChild={onSelectChild ?? onSelect}
+              onDrillInto={onDrillInto}
               onDelete={onDelete} onToggleFavorite={onToggleFavorite}
               depth={(itemDepth) + 1}
             />
@@ -864,6 +867,12 @@ function NotesPage() {
       setPaneTwoStack([null, ...(parentId ? [parentId] : [])]);
     }
   }, [notes, isMobile]);
+
+  // Select a sub-page without changing what's displayed in Pane 2
+  const handleSelectSubNote = useCallback((id: string) => {
+    setSelectedId(id);
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile]);
 
   const handleDrillInto = useCallback((id: string) => {
     setPaneTwoRootId(id);
@@ -1286,6 +1295,7 @@ function NotesPage() {
                   isSelected={selectedId === note.id}
                   selectedId={selectedId}
                   onSelect={handleSelectNote}
+                  onSelectChild={handleSelectSubNote}
                   onDrillInto={handleDrillInto}
                   onDelete={handleDeleteNote}
                   onToggleFavorite={handleToggleFavorite}
