@@ -47,6 +47,12 @@ const PRIORITY_COLORS: Record<string, string> = {
   Low: '#34c759',
 };
 
+/** Extract the date-only part from start_datetime ("DD/MM/YYYY HH:mm") or return the raw string. */
+function taskStartStr(t: Task): string | null | undefined {
+  if (t.start_datetime) return t.start_datetime.split(' ')[0];
+  return t.start_date || null;
+}
+
 export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
   const today = useMemo(() => startOfDay(new Date()), []);
   const [viewStart, setViewStart] = useState(() => addDays(today, -7));
@@ -56,7 +62,7 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
   // Tasks that have at least one field set *and* we can parse a real calendar date
   const ganttTasks = useMemo(() => {
     const dated = tasks.filter(
-      (t) => parseTaskDateFlexible(t.start_date) ?? parseTaskDateFlexible(t.estimate_deadline)
+      (t) => parseTaskDateFlexible(taskStartStr(t)) ?? parseTaskDateFlexible(t.estimate_deadline)
     );
     const datedIds = new Set(dated.map(t => t.id));
     // Build hierarchy from dated tasks
@@ -76,7 +82,7 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
     const walk = (list: Task[], depth: number, chain: string[]) => {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
-        const s = parseTaskDateFlexible(t.start_date) ?? parseTaskDateFlexible(t.estimate_deadline);
+        const s = parseTaskDateFlexible(taskStartStr(t)) ?? parseTaskDateFlexible(t.estimate_deadline);
         if (!s) continue;
         const e = parseTaskDateFlexible(t.estimate_deadline) ?? s;
         if (i === list.length - 1) lastSet.add(t.id);

@@ -107,9 +107,10 @@ type SpanRow = {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-/** Effective start date: prefer start_date, fall back to created_at, then null. */
+/** Effective start date: prefer start_datetime, fall back to start_date, then null. */
 function effectiveStart(task: Task): Date | null {
-  return parseTaskDate(task.start_date) ?? null;
+  const dt = task.start_datetime ? task.start_datetime.split(' ')[0] : '';
+  return parseTaskDate(dt) ?? parseTaskDate(task.start_date) ?? null;
 }
 
 /** Effective end date: prefer estimate_deadline, fall back to end_date. */
@@ -548,10 +549,11 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
                   const col = taskColor(task.id);
 
                   let timeInfo = '';
-                  if (live.start_date) timeInfo += live.start_date;
-                  if (live.start_time) timeInfo += (timeInfo ? ' ' : '') + live.start_time;
-                  if (live.end_time) timeInfo += ' – ' + live.end_time;
-                  if ((live.estimate_deadline || live.end_date) && (live.estimate_deadline || live.end_date) !== live.start_date) {
+                  const startDisplay = live.start_datetime || live.start_date || '';
+                  if (startDisplay) timeInfo += startDisplay;
+                  if (live.end_datetime) timeInfo += ' – ' + live.end_datetime;
+                  const startDateOnly = (live.start_datetime || live.start_date || '').split(' ')[0];
+                  if ((live.estimate_deadline || live.end_date) && (live.estimate_deadline || live.end_date) !== startDateOnly) {
                     timeInfo += (timeInfo ? ' · deadline ' : 'Deadline: ') + (live.estimate_deadline || live.end_date);
                   }
 
@@ -685,16 +687,14 @@ export default function CalendarView({ tasks, onUpdateTask, onNavigateToTask }: 
                 const isCompleted = live.status === 'Completed';
                 const col = taskColor(task.id);
 
-                const startD = live.start_date || '';
-                const startT = live.start_time || '';
-                const endT   = live.end_time || '';
-                const deadlineD = live.estimate_deadline || live.end_date || '';
+                  const deadlineD = live.estimate_deadline || live.end_date || '';
+                  const startDisplay2 = live.start_datetime || live.start_date || '';
+                  const startDateOnly2 = startDisplay2.split(' ')[0];
 
-                let timeInfo = '';
-                if (startD) timeInfo += startD;
-                if (startT) timeInfo += (timeInfo ? ' ' : '') + startT;
-                if (endT) timeInfo += ' – ' + endT;
-                if (deadlineD && deadlineD !== startD) {
+                  let timeInfo = '';
+                  if (startDisplay2) timeInfo += startDisplay2;
+                  if (live.end_datetime) timeInfo += ' – ' + live.end_datetime;
+                  if (deadlineD && deadlineD !== startDateOnly2) {
                   timeInfo += (timeInfo ? ' · deadline ' : 'Deadline: ') + deadlineD;
                 }
 
