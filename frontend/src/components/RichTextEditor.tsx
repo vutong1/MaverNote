@@ -27,7 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import katex from 'katex';
 import type { Doc as YDoc } from 'yjs';
-import type { NodeViewRendererProps } from '@tiptap/react';
+import type { NodeViewProps } from '@tiptap/react';
 
 // ─── lowlight instance ──────────────────────────────────────────────────────
 const lowlight = createLowlight(common);
@@ -99,7 +99,7 @@ function ensureHtml(content: string): string {
   return content;
 }
 // ─── Mermaid node view ────────────────────────────────────────────────────────
-function MermaidNodeView({ node, editor, updateAttributes }: NodeViewRendererProps) {
+function MermaidNodeView({ node, editor, updateAttributes }: NodeViewProps) {
   const [svg, setSvg] = useState('');
   const [renderError, setRenderError] = useState('');
   const [editing, setEditing] = useState(false);
