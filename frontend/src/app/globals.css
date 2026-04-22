@@ -178,19 +178,22 @@ body {
   transition: background-color 0.15s ease;
 }
 
-/* ── Task hierarchy tree lines ── */
-/*
- * Single stroke width everywhere (--tree-line-w). Straight segments use border-left;
- * bends use SVG so arc + segments share one uniform stroke (CSS box borders on a
- * radius look thinner than straight edges due to anti-aliasing).
- */
+/* ── Task hierarchy tree lines ──────────────────────────────────────────
+ * Two implementations:
+ *   1. Modern (default): uses CSS :has() to render the WHOLE connector via
+ *      ::before/::after on .tree-guide. The vertical line is a single
+ *      continuous CSS background and the corner+arm is one SVG mask.
+ *      Result: no sub-pixel gaps between segments, smoother quarter-arc.
+ *   2. Legacy fallback: per-segment absolutely-positioned divs (the
+ *      original implementation). Active in browsers without :has().
+ * ─────────────────────────────────────────────────────────────────────── */
 .tree-guide {
   position: relative;
   width: 20px;
   min-height: 100%;
   align-self: stretch;
   flex-shrink: 0;
-  color: color-mix(in srgb, var(--primary) 35%, var(--border-color) 65%);
+  color: color-mix(in srgb, var(--primary) 38%, var(--border-color) 62%);
   --tree-line-w: 2px;
   --tree-stroke-dot: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
 }
@@ -200,31 +203,22 @@ body {
   pointer-events: none;
 }
 
-/* Shared vertical stroke */
-.tree-vline {
+/* Legacy segments (fallback when :has() is unavailable) */
+.tree-vline,
+.tree-tee-top,
+.tree-tee-bottom,
+.tree-elbow-top {
   position: absolute;
   left: 9px;
-  top: 0;
-  bottom: 0;
   width: 0;
   border-left: var(--tree-line-w) solid currentColor;
   pointer-events: none;
 }
+.tree-vline { top: 0; bottom: 0; }
+.tree-tee-top,
+.tree-elbow-top { top: 0; height: calc(50% - 4px); }
+.tree-tee-bottom { top: calc(50% - 1px); bottom: 0; }
 
-/* ├ Branch (tee) */
-.tree-tee-top {
-  position: absolute;
-  left: 9px;
-  top: 0;
-  height: calc(50% - 4px);
-  width: 0;
-  border-left: var(--tree-line-w) solid currentColor;
-  pointer-events: none;
-}
-/*
- * Rounded corner: single SVG path with uniform stroke (CSS box borders on a radius
- * anti-alias thinner than straight border-left). Mask = white stroke, fill = currentColor.
- */
 .tree-tee-bend,
 .tree-elbow-bend {
   position: absolute;
@@ -241,28 +235,71 @@ body {
   mask-size: 100% 100%;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-}
-.tree-tee-bottom {
-  position: absolute;
-  left: 9px;
-  top: calc(50% - 1px);
-  bottom: 0;
-  width: 0;
-  border-left: var(--tree-line-w) solid currentColor;
-  pointer-events: none;
 }
 
-/* └ Last child (elbow) */
-.tree-elbow-top {
-  position: absolute;
-  left: 9px;
-  top: 0;
-  height: calc(50% - 4px);
-  width: 0;
-  border-left: var(--tree-line-w) solid currentColor;
-  pointer-events: none;
+/* Modern path — hide legacy segments and render the whole connector
+ * via pseudo-elements. The vertical stays a single CSS background
+ * (no segmentation), and the corner uses a larger 4px radius for a
+ * softer, more elegant quarter-arc that joins the horizontal arm
+ * without any visible seam. */
+@supports selector(:has(*)) {
+  .tree-guide > .tree-vline,
+  .tree-guide > .tree-tee-top,
+  .tree-guide > .tree-tee-bend,
+  .tree-guide > .tree-tee-bottom,
+  .tree-guide > .tree-elbow-top,
+  .tree-guide > .tree-elbow-bend {
+    display: none;
+  }
+
+  /* Vertical pass-through (│) */
+  .tree-guide:has(> .tree-vline)::before {
+    content: '';
+    position: absolute;
+    left: 9px; top: 0; bottom: 0;
+    width: var(--tree-line-w);
+    background: currentColor;
+    border-radius: 1px;
+  }
+
+  /* Branch (├) — full vertical line */
+  .tree-guide:has(> .tree-tee-bend)::before {
+    content: '';
+    position: absolute;
+    left: 9px; top: 0; bottom: 0;
+    width: var(--tree-line-w);
+    background: currentColor;
+    border-radius: 1px;
+  }
+
+  /* Last child (└) — vertical line ends just inside the corner arm */
+  .tree-guide:has(> .tree-elbow-bend)::before {
+    content: '';
+    position: absolute;
+    left: 9px; top: 0;
+    height: calc(50% - 1px);
+    width: var(--tree-line-w);
+    background: currentColor;
+    border-radius: 1px 1px 0 0;
+  }
+
+  /* Corner arm (rounded quarter-arc + horizontal exit) — shared by ├ and └ */
+  .tree-guide:has(> .tree-tee-bend)::after,
+  .tree-guide:has(> .tree-elbow-bend)::after {
+    content: '';
+    position: absolute;
+    left: 9px;
+    top: calc(50% - 6px);
+    width: 12px;
+    height: 7px;
+    background-color: currentColor;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 0 V2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 0 V2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
 }
 
 .editable-cell {
