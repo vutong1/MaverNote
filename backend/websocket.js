@@ -147,6 +147,7 @@ async function persistDoc(docId, ydoc) {
     );
   } catch (err) {
     console.error(`[ws] Failed to persist doc ${docId}:`, err.message);
+    throw err; // rethrow so callers can re-mark dirty for retry
   }
 }
 
@@ -159,7 +160,13 @@ function schedulePersist(docId) {
     room.persistTimer = null;
     if (room.dirty) {
       room.dirty = false;
-      await persistDoc(docId, room.ydoc);
+      try {
+        await persistDoc(docId, room.ydoc);
+      } catch {
+        // Re-mark dirty so the next write or GC will trigger another persist attempt
+        const r = docRooms.get(docId);
+        if (r) r.dirty = true;
+      }
     }
   }, PERSIST_DEBOUNCE_MS);
 }
@@ -185,7 +192,11 @@ function scheduleGC(docId) {
       }
       if (r.dirty) {
         r.dirty = false;
-        await persistDoc(docId, r.ydoc);
+        try {
+          await persistDoc(docId, r.ydoc);
+        } catch {
+          // GC is proceeding regardless — log already emitted inside persistDoc
+        }
       }
       r.ydoc.destroy();
       docRooms.delete(docId);

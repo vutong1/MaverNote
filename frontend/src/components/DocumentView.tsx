@@ -214,7 +214,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   };
 
   const autoSave = useCallback(
-    (content: string, title: string) => {
+    (content: string, title: string, titleChanged = false) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       const docIdAtCallTime = activeDocIdRef.current;
       saveTimer.current = setTimeout(async () => {
@@ -223,7 +223,8 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
         setSaving(true);
         try {
           await api.docs.update(docIdAtCallTime, { content, title });
-          loadTree();
+          // Only reload tree when the title changed (to keep sidebar display in sync)
+          if (titleChanged) loadTree();
         } catch (_) {
           /* auto-save failure is non-fatal; next keystroke retries */
         } finally {
@@ -236,12 +237,12 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
 
   const handleContentChange = (value: string) => {
     setEditContent(value);
-    autoSave(value, editTitle);
+    autoSave(value, editTitle, false);
   };
 
   const handleTitleChange = (value: string) => {
     setEditTitle(value);
-    autoSave(editContent, value);
+    autoSave(editContent, value, true);
   };
 
   const createDoc = async (parentId: string | null) => {
