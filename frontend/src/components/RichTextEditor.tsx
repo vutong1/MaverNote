@@ -178,7 +178,12 @@ const MermaidBlock = TiptapNode.create({
   atom: true,
   selectable: true,
   draggable: true,
-  attrs: { source: { default: '' } },
+
+  addAttributes() {
+    return {
+      source: { default: '' },
+    };
+  },
 
   parseHTML() {
     return [{
