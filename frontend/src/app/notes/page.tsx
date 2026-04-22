@@ -586,18 +586,16 @@ function PageListItem({
         </div>
       </div>
 
-      {/* Drill-in chevron */}
-      {(isSection || childCount > 0) && (
-        <button
-          onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
-          className="flex-shrink-0 p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors opacity-0 group-hover:opacity-100"
-          style={{ color: 'var(--text-tertiary)' }}>
-          <ChevronRight size={13} />
-        </button>
-      )}
-
       {/* Actions */}
       <div className="flex items-center flex-shrink-0 relative gap-0.5 opacity-0 group-hover:opacity-100">
+        {(isSection || childCount > 0) && (
+          <button
+            onClick={e => { e.stopPropagation(); onDrillInto(note.id); }}
+            className="p-1 rounded-lg hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] transition-colors"
+            style={{ color: 'var(--text-tertiary)' }}>
+            <ChevronRight size={13} />
+          </button>
+        )}
         {note.is_favorite === 1 && <Star size={11} className="text-yellow-400" />}
         <button
           onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
