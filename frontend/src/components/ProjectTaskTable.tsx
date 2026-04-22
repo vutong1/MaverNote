@@ -1216,6 +1216,44 @@ function CustomDropdownCell({
   );
 }
 
+function formatReminderSummary(r: Reminder): { title: string; detail: string } {
+  switch (r.type) {
+    case 'absolute': {
+      const parts = [r.date, r.time].filter(Boolean).join(' · ');
+      return {
+        title: 'At a specific time',
+        detail: parts || '—',
+      };
+    }
+    case 'relative': {
+      const m = Number(r.offsetMinutes ?? 0);
+      const abs = Math.abs(m);
+      let unit = `${abs} min`;
+      if (abs >= 1440 && abs % 1440 === 0) unit = `${abs / 1440} day${abs / 1440 !== 1 ? 's' : ''}`;
+      else if (abs >= 60 && abs % 60 === 0) unit = `${abs / 60} hour${abs / 60 !== 1 ? 's' : ''}`;
+      return {
+        title: 'Before deadline',
+        detail: m >= 0 ? `${unit} before` : `${unit} after`,
+      };
+    }
+    case 'location': {
+      const where = r.placeName || (r.lat != null && r.lng != null ? `${r.lat.toFixed(4)}, ${r.lng.toFixed(4)}` : '—');
+      const trig = r.trigger === 'leave' ? 'Leaving' : 'Arriving at';
+      const radius = r.radiusMeters ? ` (${r.radiusMeters}m)` : '';
+      return { title: 'Location', detail: `${trig} ${where}${radius}` };
+    }
+    case 'nagging': {
+      const iv = r.intervalMinutes ?? 0;
+      return {
+        title: 'Nagging',
+        detail: iv ? `Every ${iv} min until completed` : 'Every reminder cycle',
+      };
+    }
+    default:
+      return { title: String((r as Reminder).type), detail: '' };
+  }
+}
+
 function ReminderProjectCell({
   reminders,
   onOpenEditor,
@@ -1223,9 +1261,36 @@ function ReminderProjectCell({
   reminders: Reminder[];
   onOpenEditor: (e: React.MouseEvent) => void;
 }) {
-  if (!reminders || reminders.length === 0) {
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const [popover, setPopover] = useState<{ x: number; y: number } | null>(null);
+
+  // Close popover on outside click / escape / scroll
+  useEffect(() => {
+    if (!popover) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-reminder-popover]')) return;
+      if (anchorRef.current && anchorRef.current.contains(t)) return;
+      setPopover(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPopover(null); };
+    const onScroll = () => setPopover(null);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [popover]);
+
+  const hasReminders = !!reminders && reminders.length > 0;
+
+  // Empty → keep legacy behaviour (click opens editor to add a new one).
+  if (!hasReminders) {
     return (
-      <div 
+      <div
         className="editable-cell text-xs flex items-center gap-1.5 cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors"
         onClick={onOpenEditor}
         role="button"
@@ -1236,17 +1301,100 @@ function ReminderProjectCell({
     );
   }
 
-  const upcomingCount = reminders.length;
-  
+  const openPopover = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const width = 280;
+    const estHeight = 80 + reminders.length * 46;
+    const x = Math.min(rect.left, (typeof window !== 'undefined' ? window.innerWidth : 1024) - width - 8);
+    const y = Math.min(rect.bottom + 4, (typeof window !== 'undefined' ? window.innerHeight : 768) - estHeight - 8);
+    setPopover({ x, y });
+  };
+
   return (
-    <div 
-      className="editable-cell text-xs flex gap-1.5 cursor-pointer text-[var(--primary)] font-medium"
-      onClick={onOpenEditor}
-      role="button"
-    >
-      <Bell size={12} />
-      <span>{upcomingCount} reminder{upcomingCount !== 1 ? 's' : ''}</span>
-    </div>
+    <>
+      <div
+        ref={anchorRef}
+        className="editable-cell text-xs flex gap-1.5 cursor-pointer text-[var(--primary)] font-medium"
+        onClick={openPopover}
+        role="button"
+        aria-haspopup="menu"
+        aria-expanded={popover != null}
+      >
+        <Bell size={12} />
+        <span>{reminders.length} reminder{reminders.length !== 1 ? 's' : ''}</span>
+      </div>
+
+      {popover && typeof document !== 'undefined' && createPortal(
+        <div
+          data-reminder-popover
+          role="menu"
+          className="fixed z-[210] w-[280px] rounded-xl border shadow-xl context-menu-appear"
+          style={{
+            left: popover.x,
+            top: popover.y,
+            background: 'var(--card-bg)',
+            borderColor: 'var(--border-color)',
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b" style={{ borderColor: 'var(--border-color)' }}>
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <Bell size={13} style={{ color: 'var(--primary)' }} />
+              <span>{reminders.length} reminder{reminders.length !== 1 ? 's' : ''}</span>
+            </div>
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--sidebar-hover)]"
+              style={{ color: 'var(--text-tertiary)' }}
+              onClick={() => setPopover(null)}
+              aria-label="Close"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <ul className="max-h-[260px] overflow-auto py-1">
+            {reminders.map((r) => {
+              const { title, detail } = formatReminderSummary(r);
+              return (
+                <li
+                  key={r.id}
+                  className="flex items-start gap-2 px-3 py-2 text-[12px]"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <Clock size={12} className="mt-[2px] shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium leading-tight">{title}</div>
+                    <div className="mt-0.5 text-[11px] leading-tight" style={{ color: 'var(--text-tertiary)' }}>
+                      {detail || '—'}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="border-t px-2 py-2" style={{ borderColor: 'var(--border-color)' }}>
+            <button
+              type="button"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--sidebar-hover)]"
+              style={{ color: 'var(--primary)' }}
+              onClick={(e) => {
+                setPopover(null);
+                // Use anchor element so the editor positions next to the cell, matching the old behaviour.
+                if (anchorRef.current) {
+                  const syntheticEvent = { ...e, currentTarget: anchorRef.current } as unknown as React.MouseEvent;
+                  onOpenEditor(syntheticEvent);
+                }
+              }}
+            >
+              <Pencil size={11} strokeWidth={2.5} />
+              Edit reminders
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
