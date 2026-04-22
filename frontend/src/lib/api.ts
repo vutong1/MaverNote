@@ -703,4 +703,46 @@ export const api = {
         method: 'PUT', body: JSON.stringify(data),
       }),
   },
+
+  connectors: {
+    telegram: {
+      list: () =>
+        fetchJSON<TelegramConnector[]>('/connectors/telegram'),
+      create: (data: { bot_token: string; label?: string; default_workspace_id?: string | null }) =>
+        fetchJSON<TelegramConnector>('/connectors/telegram', {
+          method: 'POST', body: JSON.stringify(data),
+        }),
+      update: (id: string, data: { label?: string; is_active?: boolean; default_workspace_id?: string | null }) =>
+        fetchJSON<TelegramConnector>(`/connectors/telegram/${id}`, {
+          method: 'PATCH', body: JSON.stringify(data),
+        }),
+      regeneratePair: (id: string) =>
+        fetchJSON<TelegramConnector>(`/connectors/telegram/${id}/regenerate-pair`, {
+          method: 'POST', body: '{}',
+        }),
+      sendTest: (id: string) =>
+        fetchJSON<{ success: boolean }>(`/connectors/telegram/${id}/test`, {
+          method: 'POST', body: '{}',
+        }),
+      delete: (id: string) =>
+        fetchJSON<{ success: boolean }>(`/connectors/telegram/${id}`, { method: 'DELETE' }),
+    },
+  },
+};
+
+export type TelegramConnector = {
+  id: string;
+  label: string;
+  bot_id: number | null;
+  bot_username: string;
+  bot_name: string;
+  token_preview: string;
+  linked_chat_id: number | null;
+  linked_chat_name: string;
+  pair_code: string;
+  default_workspace_id: string | null;
+  is_active: boolean;
+  last_error: string;
+  created_at: string;
+  updated_at: string;
 };

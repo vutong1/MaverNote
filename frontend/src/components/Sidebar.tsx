@@ -1030,10 +1030,10 @@ export default function Sidebar({
         </div>
       )}
 
-      {rowContextMenu && (
+      {rowContextMenu && typeof document !== 'undefined' && createPortal(
         <div
           data-sidebar-row-context-menu
-          className="fixed z-[100] w-[200px] rounded-xl py-1.5 shadow-xl context-menu-appear glass-surface-strong"
+          className="fixed z-[210] w-[200px] rounded-xl py-1.5 shadow-xl context-menu-appear glass-surface-strong"
           style={{ left: rowContextMenu.x, top: rowContextMenu.y }}
           role="menu"
           onContextMenu={(e) => e.preventDefault()}
@@ -1093,13 +1093,14 @@ export default function Sidebar({
             <Trash2 size={14} className="shrink-0" />
             <span>Delete permanently</span>
           </button>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {branchAddMenu && (
+      {branchAddMenu && typeof document !== 'undefined' && createPortal(
         <div
           data-sidebar-branch-menu
-          className="fixed z-[100] w-48 rounded-xl py-1.5 shadow-xl context-menu-appear glass-surface-strong"
+          className="fixed z-[210] w-48 rounded-xl py-1.5 shadow-xl context-menu-appear glass-surface-strong"
           style={{ left: branchAddMenu.x, top: branchAddMenu.y }}
           role="menu"
         >
@@ -1133,7 +1134,8 @@ export default function Sidebar({
             <NewMenuIconFolderGlyph />
             <span className="font-medium">Folder</span>
           </button>
-        </div>
+        </div>,
+        document.body
       )}
 
       {deleteModal &&

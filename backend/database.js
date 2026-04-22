@@ -362,6 +362,27 @@ CREATE TABLE IF NOT EXISTS comment_sync_pairs (
   PRIMARY KEY (sync_id, left_comment_id, right_comment_id),
   CHECK (left_comment_id <> right_comment_id)
 );
+-- Per-user Telegram bot connectors (BotFather tokens stored encrypted).
+-- Each row is isolated to its user_id; the polling worker never leaks updates
+-- across users because every lookup is scoped to the connector's user_id.
+CREATE TABLE IF NOT EXISTS telegram_connectors (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT '',
+  bot_id BIGINT,
+  bot_username TEXT NOT NULL DEFAULT '',
+  bot_name TEXT NOT NULL DEFAULT '',
+  bot_token_enc TEXT NOT NULL,
+  linked_chat_id BIGINT,
+  linked_chat_name TEXT NOT NULL DEFAULT '',
+  pair_code TEXT NOT NULL DEFAULT '',
+  default_workspace_id TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  last_update_id BIGINT NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 `;
 
 const INDEXES_SQL = `
@@ -774,6 +795,10 @@ CREATE TABLE IF NOT EXISTS note_shares (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_note_shares_token ON note_shares(token);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_note_shares_note ON note_shares(note_id);
 CREATE INDEX IF NOT EXISTS idx_note_shares_workspace ON note_shares(workspace_id);
+-- ── Telegram connectors (per-user BotFather bots used to remote-control MaverNote) ──
+CREATE INDEX IF NOT EXISTS idx_telegram_connectors_user ON telegram_connectors(user_id);
+CREATE INDEX IF NOT EXISTS idx_telegram_connectors_active ON telegram_connectors(is_active);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_connectors_bot_id ON telegram_connectors(bot_id);
 `;
 
 async function initSchema() {
