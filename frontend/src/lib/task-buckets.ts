@@ -83,7 +83,8 @@ export function isOverdueBucket(task: Task, now: Date = new Date()): boolean {
 export function isTodayBucket(task: Task, now: Date = new Date()): boolean {
   if (task.status === 'Completed') return false;
   if (isOverdueBucket(task, now)) return false;
-  const st = parseTaskDate(task.start_date);
+  const stStr = task.start_datetime ? task.start_datetime.split(' ')[0] : task.start_date;
+  const st = parseTaskDate(stStr);
   if (st && dayCmp(st, now) === 0) return true;
   const due = parseTaskDate(task.estimate_deadline) ?? parseTaskDate(task.end_date);
   if (due && dayCmp(due, now) === 0) return true;

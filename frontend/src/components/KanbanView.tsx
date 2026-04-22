@@ -192,9 +192,14 @@ function KanbanCard({
   const pStyle = PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.Normal;
 
   const parts: string[] = [];
-  if (task.start_date) parts.push(task.start_date);
-  if (task.start_time) parts.push(task.start_time);
-  if (task.end_time) parts.push(`– ${task.end_time}`);
+  if (task.start_datetime) {
+    parts.push(task.start_datetime);
+    if (task.end_datetime) parts.push(`– ${task.end_datetime}`);
+  } else {
+    if (task.start_date) parts.push(task.start_date);
+    if (task.start_time) parts.push(task.start_time);
+    if (task.end_time) parts.push(`– ${task.end_time}`);
+  }
   const timeInfo = parts.join(' ');
   const deadline = task.estimate_deadline || task.end_date || '';
 

@@ -238,7 +238,10 @@ function computeMetrics(tasks: Task[]) {
     return isNaN(dt.getTime()) ? null : dt;
   }
 
-  const startDates = tasks.map((t) => parseDMY(t.start_date || '')).filter(Boolean) as Date[];
+  const startDates = tasks.map((t) => {
+    const s = t.start_datetime ? t.start_datetime.split(' ')[0] : (t.start_date || '');
+    return parseDMY(s);
+  }).filter(Boolean) as Date[];
   const deadlines = tasks
     .map((t) => parseDMY(t.estimate_deadline || ''))
     .filter(Boolean) as Date[];

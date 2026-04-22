@@ -1117,9 +1117,11 @@ async function executeTool(name, rawArgs, context) {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
           const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
           const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
+          const autoStartDatetime = b.start_datetime || (autoStartDate + ' ' + autoStartTime);
+          const autoEndDatetime = b.end_datetime || (b.end_date ? b.end_date + ' ' + (b.end_time || '00:00') : '');
           await client.execute(
-            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
             [
               id,
               maxNum.next,
@@ -1143,6 +1145,8 @@ async function executeTool(name, rawArgs, context) {
               autoStartDate,
               autoStartTime,
               b.end_time || '',
+              autoStartDatetime,
+              autoEndDatetime,
               '[]',
               workspaceId,
             ]
@@ -1182,6 +1186,8 @@ async function executeTool(name, rawArgs, context) {
           'start_date',
           'start_time',
           'end_time',
+          'start_datetime',
+          'end_datetime',
         ];
         const updates = [];
         const params = [];
@@ -1628,8 +1634,8 @@ async function executeTool(name, rawArgs, context) {
           const num = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
           const order = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
           await client.execute(
-            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
             [
               newId, num, titleStr,
               src.priority ?? 'Normal', src.status ?? 'Todo',
@@ -1640,6 +1646,7 @@ async function executeTool(name, rawArgs, context) {
               order,
               src.custom_fields ? JSON.stringify(src.custom_fields) : '{}',
               src.start_date ?? '', src.start_time ?? '', src.end_time ?? '',
+              src.start_datetime ?? '', src.end_datetime ?? '',
               src.reminders ? JSON.stringify(src.reminders) : '[]',
               workspaceId,
             ]
@@ -1692,8 +1699,8 @@ async function executeTool(name, rawArgs, context) {
             const id = uuidv4();
             const defaults = applyCreateTaskDefaults(t, context);
             await client.execute(
-              `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+              `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
               [
                 id, baseNum + offset, String(t.title).slice(0, 500),
                 defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
@@ -1704,6 +1711,8 @@ async function executeTool(name, rawArgs, context) {
                 baseOrder + offset,
                 t.custom_fields ? JSON.stringify(t.custom_fields) : '{}',
                 defaults.start_date ?? '', defaults.start_time ?? '', t.end_time ?? '',
+                t.start_datetime ?? (defaults.start_date ? defaults.start_date + ' ' + (defaults.start_time || '00:00') : ''),
+                t.end_datetime ?? (t.end_date ? t.end_date + ' ' + (t.end_time || '00:00') : ''),
                 t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : '[]',
                 workspaceId,
               ]
