@@ -22,6 +22,10 @@ const {
 } = require('./ai-agent');
 const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
+const {
+  attachTelegramConnectorRoutes,
+  startTelegramConnectorWorkers,
+} = require('./telegram-connector');
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup, BACKUP_DIR } = require('./backup-scheduler');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
@@ -244,6 +248,9 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 attachNotificationRoutes(app);
 console.log('[boot] /api/notifications/* and reminder settings routes attached');
+
+attachTelegramConnectorRoutes(app);
+console.log('[boot] /api/connectors/telegram/* routes attached');
 
 // startAutoBackup moved to main() — only runs on worker #1 to avoid duplicate backups
 
@@ -5974,6 +5981,7 @@ async function main() {
   if (!cluster.isWorker || cluster.worker.id === 1) {
     startReminderScheduler();
     startAutoBackup();
+    startTelegramConnectorWorkers();
   }
   const http = require('http');
   const server = http.createServer(app);
