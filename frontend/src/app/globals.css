@@ -193,9 +193,9 @@ body {
   min-height: 100%;
   align-self: stretch;
   flex-shrink: 0;
-  color: color-mix(in srgb, var(--primary) 38%, var(--border-color) 62%);
+  color: color-mix(in srgb, var(--primary) 35%, var(--background) 65%);
   --tree-line-w: 2px;
-  --tree-stroke-dot: color-mix(in srgb, var(--primary) 45%, var(--border-color) 55%);
+  --tree-stroke-dot: color-mix(in srgb, var(--primary) 45%, var(--background) 55%);
 }
 
 .tree-guide::before,
@@ -272,18 +272,21 @@ body {
     border-radius: 1px;
   }
 
-  /* Last child (└) — vertical line ends just inside the corner arm */
+  /* Last child (└) — vertical ends exactly at curve start (50% - 4px = arm y=2) */
   .tree-guide:has(> .tree-elbow-bend)::before {
     content: '';
     position: absolute;
     left: 9px; top: 0;
-    height: calc(50% - 1px);
+    height: calc(50% - 4px);
     width: var(--tree-line-w);
     background: currentColor;
     border-radius: 1px 1px 0 0;
   }
 
-  /* Corner arm (rounded quarter-arc + horizontal exit) — shared by ├ and └ */
+  /* Corner arm — path starts at y=2 in the container (= 50%-4px in parent).
+   * For elbow: meets the CSS line's end point exactly — zero overlap.
+   * For tee:   CSS line passes through; arm path has no vertical lead-in
+   *            so no region is painted twice. */
   .tree-guide:has(> .tree-tee-bend)::after,
   .tree-guide:has(> .tree-elbow-bend)::after {
     content: '';
@@ -293,8 +296,8 @@ body {
     width: 12px;
     height: 7px;
     background-color: currentColor;
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 0 V2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 0 V2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 2 Q1 6 5 6 H12'/%3E%3C/svg%3E");
     -webkit-mask-size: 100% 100%;
     mask-size: 100% 100%;
     -webkit-mask-repeat: no-repeat;
