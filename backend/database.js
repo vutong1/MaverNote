@@ -445,6 +445,16 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_priority ON tasks(workspace_id, priority
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_deadline ON tasks(workspace_id, deadline_date) WHERE deadline_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_overdue ON tasks(workspace_id, deadline_date) WHERE status != 'Completed' AND deadline_date IS NOT NULL;
 
+-- Missing indexes found via query audit
+-- workspaces slug lookup: GET /api/workspaces/slug/:slug
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_slug ON workspaces(slug) WHERE slug IS NOT NULL;
+-- workspace_invites: check duplicate invite by (workspace + email + pending)
+CREATE INDEX IF NOT EXISTS idx_workspace_invites_ws_email ON workspace_invites(workspace_id, email_normalized) WHERE accepted_at IS NULL;
+-- sprints list ordered by created_at DESC
+CREATE INDEX IF NOT EXISTS idx_sprints_ws_created ON sprints(workspace_id, created_at DESC);
+-- doc_comments list ordered by created_at ASC
+CREATE INDEX IF NOT EXISTS idx_doc_comments_doc_created ON doc_comments(doc_id, created_at ASC);
+
 -- Project sync lookup: find active syncs from either side + find paired tasks fast
 CREATE INDEX IF NOT EXISTS idx_project_syncs_left ON project_syncs(left_category_id) WHERE active = 1;
 CREATE INDEX IF NOT EXISTS idx_project_syncs_right ON project_syncs(right_category_id) WHERE active = 1;
@@ -706,6 +716,8 @@ CREATE TABLE IF NOT EXISTS relationship_interactions (
 CREATE INDEX IF NOT EXISTS idx_relationships_user ON relationships(user_id, is_archived, sort_order);
 CREATE INDEX IF NOT EXISTS idx_relationships_user_type ON relationships(user_id, relationship_type);
 CREATE INDEX IF NOT EXISTS idx_relationships_karma ON relationships(user_id, karma_score DESC);
+-- "Overdue contacts" query: user_id, is_archived, importance, last_contact_at
+CREATE INDEX IF NOT EXISTS idx_relationships_contact ON relationships(user_id, is_archived, last_contact_at ASC NULLS FIRST) WHERE is_archived = 0;
 CREATE INDEX IF NOT EXISTS idx_rel_interactions_rel ON relationship_interactions(relationship_id, interaction_date DESC);
 CREATE INDEX IF NOT EXISTS idx_rel_interactions_user ON relationship_interactions(user_id, interaction_date DESC);
 
