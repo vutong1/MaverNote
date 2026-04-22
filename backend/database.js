@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
   sort_order INTEGER DEFAULT 0, custom_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
   start_date TEXT DEFAULT '', start_time TEXT DEFAULT '', end_time TEXT DEFAULT '',
+  start_datetime TEXT NOT NULL DEFAULT '', end_datetime TEXT NOT NULL DEFAULT '',
   reminders JSONB NOT NULL DEFAULT '[]'::jsonb, workspace_id TEXT NOT NULL DEFAULT '',
   parent_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
   recurrence TEXT NOT NULL DEFAULT '', sprint_id TEXT,

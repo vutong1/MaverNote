@@ -32,8 +32,8 @@ import { Task, Category, CategoryDropAction, ColumnConfig, FilterConfig, SortCon
 import {
   NATIVE_TASK_FIELDS,
   scopeKey,
-  getLayoutForScope,
-  setLayoutForScope,
+  getLayoutForScopeApi,
+  setLayoutForScopeApi,
   buildAllTasksColumns,
 } from '@/lib/column-layouts';
 import { formatTodayDMY, formatTomorrowDMY } from '@/lib/task-buckets';
@@ -201,20 +201,37 @@ function WorkspaceInner() {
     [selectedCategory, selectedCat?.type]
   );
 
+  // Load columns from API when workspace/scope changes
   useEffect(() => {
-    const cols = currentScope === 'all' ? buildAllTasksColumns() : getLayoutForScope(currentScope);
-    setColumnsRaw(cols);
-  }, [currentScope]);
+    let cancelled = false;
+    const loadColumns = async () => {
+      if (!workspaceId) {
+        setColumnsRaw(NATIVE_TASK_FIELDS);
+        return;
+      }
+      const cols = currentScope === 'all'
+        ? buildAllTasksColumns()
+        : await getLayoutForScopeApi(workspaceId, currentScope);
+      if (!cancelled) setColumnsRaw(cols);
+    };
+    loadColumns();
+    return () => { cancelled = true; };
+  }, [currentScope, workspaceId]);
 
   const setColumns = useCallback(
     (next: ColumnConfig[] | ((prev: ColumnConfig[]) => ColumnConfig[])) => {
       setColumnsRaw((prev) => {
         const resolved = typeof next === 'function' ? next(prev) : next;
-        setLayoutForScope(currentScope, resolved);
+        // Save to API if workspace is available, otherwise just update state
+        if (workspaceId) {
+          setLayoutForScopeApi(workspaceId, currentScope, resolved).catch(() => {
+            // Silently ignore API errors - columns are still saved to localStorage
+          });
+        }
         return resolved;
       });
     },
-    [currentScope]
+    [currentScope, workspaceId]
   );
 
   const isAllTasks = selectedCategory === null;

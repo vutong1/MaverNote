@@ -235,6 +235,272 @@ function TimePickerCell({
   );
 }
 
+/** Combined "DD/MM/YYYY HH:mm" picker — opens the calendar then offers a time field */
+function DateTimePickerCell({
+  value,
+  onSave,
+}: {
+  value: string | null | undefined;
+  onSave: (val: string) => void;
+}) {
+  // value format: "DD/MM/YYYY HH:mm" or "" or legacy "DD/MM/YYYY"
+  const strValue = value == null ? '' : String(value).trim();
+  const [dateStr, timeStr] = (() => {
+    const parts = strValue.split(' ');
+    return [parts[0] ?? '', parts[1] ?? ''];
+  })();
+
+  const [open, setOpen] = useState(false);
+  const [localDate, setLocalDate] = useState(dateStr);
+  const [localTime, setLocalTime] = useState(timeStr);
+  const [search, setSearch] = useState('');
+  const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
+  const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const openedAtRef = useRef(0);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  const parsedDate = parseTaskDate(localDate);
+
+  const updatePos = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const panelW = 320;
+    let left = r.left;
+    if (left + panelW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - panelW - 8);
+    let top = r.bottom + 4;
+    const estH = 530;
+    if (top + estH > window.innerHeight - 8) top = Math.max(8, r.top - estH);
+    setPos({ top, left });
+  }, []);
+
+  const openPicker = useCallback(() => {
+    openedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const parts = strValue.split(' ');
+    setLocalDate(parts[0] ?? '');
+    setLocalTime(parts[1] ?? '');
+    const base = parseTaskDate(parts[0] ?? '') ?? new Date();
+    setViewYear(base.getFullYear());
+    setViewMonth(base.getMonth());
+    setSearch('');
+    setOpen(true);
+  }, [strValue]);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePos();
+    const t = setTimeout(() => searchInputRef.current?.focus({ preventScroll: true }), 0);
+    return () => clearTimeout(t);
+  }, [open, updatePos]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener('resize', updatePos);
+    return () => window.removeEventListener('resize', updatePos);
+  }, [open, updatePos]);
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, [open]);
+
+  const commit = (d: Date, t: string) => {
+    const formatted = t ? `${formatTaskDate(d)} ${t}` : formatTaskDate(d);
+    onSave(formatted);
+    setOpen(false);
+  };
+
+  const pickDay = (d: Date) => {
+    setLocalDate(formatTaskDate(d));
+  };
+
+  const apply = () => {
+    if (!localDate) return;
+    const d = parseTaskDate(localDate);
+    if (!d) return;
+    commit(d, localTime);
+  };
+
+  const clearAll = () => { onSave(''); setOpen(false); };
+
+  const quickPicks = buildQuickPicks();
+  const q = search.trim().toLowerCase();
+  const filteredQuick = q.length === 0 ? quickPicks
+    : quickPicks.filter(p =>
+        p.label.toLowerCase().includes(q) ||
+        formatTaskDate(p.date).includes(search.trim()));
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDow = new Date(viewYear, viewMonth, 1).getDay();
+  const today = startOfDay(new Date());
+  const calendarCells: (number | null)[] = [];
+  for (let i = 0; i < firstDow; i++) calendarCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) calendarCells.push(d);
+
+  const panel = open && typeof document !== 'undefined' && createPortal(
+    <>
+      <div className="fixed inset-0 z-[85] bg-black/20" aria-hidden
+        onPointerDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          if (now - openedAtRef.current < 350) return;
+          setOpen(false);
+        }} />
+      <div role="dialog" aria-label="Choose date and time" aria-modal="true"
+        className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] bg-[var(--background)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(560px,calc(100vh-24px))]"
+        style={{ top: pos.top, left: pos.left }}>
+
+        {/* Header */}
+        <div className="flex items-start justify-between gap-2 px-4 pt-3 pb-2 border-b border-[var(--border-color)] bg-[var(--sidebar-hover)]">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">Date & Time</p>
+            <p className="text-xl font-light text-[var(--text-primary)] leading-tight tracking-tight mt-0.5 truncate">
+              {localDate || 'Select date'}
+              {localTime ? <span className="text-[var(--text-tertiary)]"> · {localTime}</span> : null}
+            </p>
+          </div>
+          <button type="button" aria-label="Close"
+            className="shrink-0 rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] transition-colors"
+            onClick={() => setOpen(false)}>
+            <X size={18} strokeWidth={2} />
+          </button>
+        </div>
+
+        <div className="px-4 pt-3 pb-2 space-y-3 overflow-y-auto flex-1 min-h-0">
+          {/* Search */}
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" strokeWidth={2} />
+            <input ref={searchInputRef} type="text" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search dates…" autoComplete="off"
+              className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[var(--sidebar-bg)] text-[var(--text-primary)] text-[13px] placeholder:text-[var(--text-tertiary)] border-0 shadow-inner ring-1 ring-[var(--border-color)] focus:outline-none focus:bg-[var(--background)] focus:ring-2 focus:ring-[var(--primary)] transition-[box-shadow,background-color]" />
+          </div>
+
+          {/* Quick picks */}
+          {q.length === 0 && filteredQuick.length > 0 && (
+            <div>
+              <p className="text-[11px] font-medium text-[var(--text-tertiary)] mb-2">Suggestions</p>
+              <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {filteredQuick.map(p => (
+                  <button key={p.label} type="button" onClick={() => pickDay(p.date)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium border transition-colors ${localDate === formatTaskDate(p.date) ? 'bg-[var(--primary)] text-white border-[var(--primary)]' : 'bg-[var(--sidebar-bg)] text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] border-[var(--border-color)]'}`}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Calendar */}
+          <div>
+            <div className="flex items-center justify-between mb-2 px-0.5">
+              <button type="button" aria-label="Previous month"
+                className="rounded-full p-2 text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] transition-colors"
+                onClick={() => { const m = viewMonth - 1; if (m < 0) { setViewMonth(11); setViewYear(y => y - 1); } else setViewMonth(m); }}>
+                <ChevronLeft size={20} strokeWidth={2} />
+              </button>
+              <div className="flex flex-col items-center">
+                <span className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">
+                  {new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+                </span>
+                <button type="button" className="text-[11px] font-medium text-[var(--primary)] hover:underline mt-0.5"
+                  onClick={() => { const n = new Date(); setViewYear(n.getFullYear()); setViewMonth(n.getMonth()); }}>
+                  Today
+                </button>
+              </div>
+              <button type="button" aria-label="Next month"
+                className="rounded-full p-2 text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] transition-colors"
+                onClick={() => { const m = viewMonth + 1; if (m > 11) { setViewMonth(0); setViewYear(y => y + 1); } else setViewMonth(m); }}>
+                <ChevronRight size={20} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="grid grid-cols-7 gap-0 mb-1.5 text-center">
+              {CAL_DAYS_SHORT.map((d, wi) => (
+                <div key={`${wi}-${d}`} className="text-[11px] font-medium text-[var(--text-tertiary)] py-1">{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-y-1 place-items-center">
+              {calendarCells.map((day, idx) =>
+                day === null ? <div key={`e-${idx}`} className="w-9 h-9" /> : (() => {
+                  const isSelected = localDate === formatTaskDate(new Date(viewYear, viewMonth, day));
+                  const isToday = today.getFullYear() === viewYear && today.getMonth() === viewMonth && today.getDate() === day;
+                  return (
+                    <button key={`${viewYear}-${viewMonth}-${day}`} type="button"
+                      onClick={() => pickDay(new Date(viewYear, viewMonth, day))}
+                      className={`relative w-9 h-9 rounded-full text-[13px] flex flex-col items-center justify-center transition-colors ${isSelected ? 'bg-[var(--primary)] text-white font-medium shadow-md' : isToday ? 'font-semibold text-[var(--primary)] hover:bg-[var(--primary-light)]' : 'text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)]'}`}>
+                      {day}
+                      {isToday && !isSelected && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[var(--primary)]" aria-hidden />}
+                    </button>
+                  );
+                })()
+              )}
+            </div>
+          </div>
+
+          {/* Time input */}
+          <div>
+            <p className="text-[11px] font-medium text-[var(--text-tertiary)] mb-1.5">Time (HH:mm)</p>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Clock size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" />
+                <input type="time" value={localTime}
+                  onChange={e => setLocalTime(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 rounded-xl text-[13px] bg-[var(--sidebar-bg)] text-[var(--text-primary)] ring-1 ring-[var(--border-color)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] transition-[box-shadow]" />
+              </div>
+              {localTime && (
+                <button type="button" onClick={() => setLocalTime('')}
+                  className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-red-500 hover:bg-[var(--sidebar-hover)] transition-colors">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-4 py-3 border-t border-[var(--border-color)] bg-[var(--sidebar-bg)] flex items-center justify-between gap-2 shrink-0">
+          <button type="button" onClick={clearAll}
+            className="px-3 py-1.5 text-[13px] font-medium text-[var(--text-tertiary)] hover:text-red-500 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors">
+            Clear
+          </button>
+          <button type="button" onClick={apply} disabled={!localDate}
+            className="px-4 py-1.5 text-[13px] font-semibold rounded-lg bg-[var(--primary)] text-white disabled:opacity-40 hover:opacity-90 transition-opacity">
+            Apply
+          </button>
+        </div>
+      </div>
+    </>,
+    document.body
+  );
+
+  // Display
+  const displayDate = strValue.split(' ')[0] ?? '';
+  const displayTime = strValue.split(' ')[1] ?? '';
+
+  return (
+    <>
+      <div ref={anchorRef} role="button" tabIndex={0}
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1"
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); openPicker(); }}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openPicker(); } }}>
+        {displayDate ? (
+          <span className="flex items-center gap-1 tabular-nums">
+            <CalendarClock size={11} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden />
+            {displayDate}{displayTime ? <span className="text-[var(--text-tertiary)]"> {displayTime}</span> : null}
+          </span>
+        ) : (
+          <span className="text-[var(--text-tertiary)]">—</span>
+        )}
+      </div>
+      {panel}
+    </>
+  );
+}
+
 function DatePickerCell({
   value,
   onSave,
@@ -1407,6 +1673,8 @@ const HEADER_ICONS: Partial<Record<string, LucideIcon>> = {
   work_for: Building2,
   assignees: Users,
   notes: ClipboardList,
+  start_datetime: CalendarClock,
+  end_datetime: CalendarClock,
   estimate_deadline: CalendarClock,
   end_date: Calendar,
   overdue: AlertTriangle,
@@ -2078,25 +2346,20 @@ export default function ProjectTaskTable({
             onSave={(val) => onUpdateTask(task.id, { notes: val })}
           />
         );
-      case 'start_date':
+      case 'start_datetime':
+      case 'start_date': // legacy key compat
         return (
-          <DatePickerCell
-            value={task.start_date}
-            onSave={(val) => onUpdateTask(task.id, { start_date: val })}
+          <DateTimePickerCell
+            value={task.start_datetime || task.start_date}
+            onSave={(val) => onUpdateTask(task.id, { start_datetime: val })}
           />
         );
-      case 'start_time':
+      case 'end_datetime':
+      case 'end_time': // legacy key compat
         return (
-          <TimePickerCell
-            value={task.start_time}
-            onSave={(val) => onUpdateTask(task.id, { start_time: val })}
-          />
-        );
-      case 'end_time':
-        return (
-          <TimePickerCell
-            value={task.end_time}
-            onSave={(val) => onUpdateTask(task.id, { end_time: val })}
+          <DateTimePickerCell
+            value={task.end_datetime || task.end_time}
+            onSave={(val) => onUpdateTask(task.id, { end_datetime: val })}
           />
         );
       case 'estimate_deadline':

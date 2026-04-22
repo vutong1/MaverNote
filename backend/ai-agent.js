@@ -400,7 +400,7 @@ function getTools(toolsDisabled = []) {
       function: {
         name: 'create_task',
         description:
-          'Create a task. Title required. Leave optional fields empty or omit if unknown. Dates as DD/MM/YYYY. Times as HH:mm (Vietnam timezone). start_date and start_time are auto-set to Vietnam now if omitted.',
+          'Create a task. Title required. Leave optional fields empty or omit if unknown. start_datetime is auto-set to Vietnam now if omitted. Use format “DD/MM/YYYY HH:mm” for start_datetime and end_datetime.',
         parameters: {
           type: 'object',
           properties: {
@@ -411,17 +411,15 @@ function getTools(toolsDisabled = []) {
             work_for: { type: 'string', description: 'Project name for project-scoped tasks' },
             assignees: { type: 'string', description: 'People working on the task; comma-separated names' },
             notes: { type: 'string' },
-            estimate_deadline: { type: 'string', description: 'DD/MM/YYYY — marks the task end day for calendar spanning' },
-            end_date: { type: 'string', description: 'DD/MM/YYYY' },
+            estimate_deadline: { type: 'string', description: 'DD/MM/YYYY — marks the task deadline/end day for calendar spanning' },
             overdue: { type: 'string' },
             documents: { type: 'string' },
             result: { type: 'string' },
             external_links: { type: 'string' },
             description: { type: 'string' },
             category_id: { type: 'string', description: 'Folder/section id when task lives under a folder' },
-            start_date: { type: 'string', description: 'DD/MM/YYYY — task start date; auto-set to today (Vietnam) if omitted' },
-            start_time: { type: 'string', description: 'HH:mm Vietnam time — task start time; auto-set to now if omitted' },
-            end_time: { type: 'string', description: 'HH:mm Vietnam time — task end time within a day' },
+            start_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam — task start date+time; auto-set to now if omitted' },
+            end_datetime:   { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam — task end date+time' },
             custom_fields: {
               type: 'object',
               additionalProperties: { type: 'string' },
@@ -449,7 +447,6 @@ function getTools(toolsDisabled = []) {
             assignees: { type: 'string' },
             notes: { type: 'string' },
             estimate_deadline: { type: 'string' },
-            end_date: { type: 'string' },
             overdue: { type: 'string' },
             documents: { type: 'string' },
             result: { type: 'string' },
@@ -457,9 +454,8 @@ function getTools(toolsDisabled = []) {
             description: { type: 'string' },
             category_id: { type: 'string' },
             sort_order: { type: 'integer' },
-            start_date: { type: 'string', description: 'DD/MM/YYYY' },
-            start_time: { type: 'string', description: 'HH:mm Vietnam' },
-            end_time: { type: 'string', description: 'HH:mm Vietnam' },
+            start_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam' },
+            end_datetime:   { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam' },
             custom_fields: { type: 'object', additionalProperties: { type: 'string' } },
           },
           required: ['task_id'],
@@ -852,7 +848,7 @@ function getTools(toolsDisabled = []) {
       function: {
         name: 'suggest_task_schedules',
         description:
-          'Use AI to propose time_to_do, start_date, start_time, end_time, estimate_deadline, and reminders for tasks by id. Tasks in the same project (same work_for) or same target day get sequential time blocks when appropriate. Call when the user asks to auto-schedule times, estimate duration from titles, or arrange timing for one or more tasks.',
+          'Use AI to propose time_to_do, start_datetime (DD/MM/YYYY HH:mm), end_datetime (DD/MM/YYYY HH:mm), estimate_deadline, and reminders for tasks by id. Tasks in the same project (same work_for) or same target day get sequential time blocks when appropriate. Call when the user asks to auto-schedule times, estimate duration from titles, or arrange timing for one or more tasks.',
         parameters: {
           type: 'object',
           properties: {
@@ -924,9 +920,8 @@ async function runSuggestTaskSchedules(workspaceId, taskIds, userHint = '') {
       work_for: t.work_for || '',
       status: t.status,
       time_to_do: t.time_to_do || '',
-      start_date: t.start_date || '',
-      start_time: t.start_time || '',
-      end_time: t.end_time || '',
+      start_datetime: t.start_datetime || '',
+      end_datetime: t.end_datetime || '',
       estimate_deadline: t.estimate_deadline || '',
       priority: t.priority || 'Normal',
     };
@@ -936,7 +931,7 @@ async function runSuggestTaskSchedules(workspaceId, taskIds, userHint = '') {
   const system = `You are a task scheduling assistant for MaverNote. Timezone: Asia/Ho_Chi_Minh. Today is ${vnDateStr()} ${vnTimeStr()}.
 
 Return JSON only with this exact shape:
-{"updates":[{"task_id":"<uuid>","time_to_do":"optional string like 2 hours or 30 min","start_date":"DD/MM/YYYY optional","start_time":"HH:mm optional","end_time":"HH:mm optional","estimate_deadline":"DD/MM/YYYY optional","reminders":[{"type":"time","time":"HH:mm","message":"optional"},{"type":"deadline","value":1440,"message":"optional"}]}]}
+{"updates":[{"task_id":"<uuid>","time_to_do":"optional string like 2 hours or 30 min","start_datetime":"DD/MM/YYYY HH:mm optional","end_datetime":"DD/MM/YYYY HH:mm optional","estimate_deadline":"DD/MM/YYYY optional","reminders":[{"type":"time","time":"HH:mm","message":"optional"},{"type":"deadline","value":1440,"message":"optional"}]}]}
 
 Rules:
 - Only use task_id values from the input list.
@@ -999,9 +994,11 @@ ${JSON.stringify(compact)}`;
     if (!u || typeof u.task_id !== 'string' || !idSet.has(u.task_id)) continue;
     const patch = { task_id: u.task_id };
     if (u.time_to_do !== undefined && u.time_to_do !== null) patch.time_to_do = String(u.time_to_do);
-    if (u.start_date !== undefined && u.start_date !== null) patch.start_date = String(u.start_date);
-    if (u.start_time !== undefined && u.start_time !== null) patch.start_time = String(u.start_time);
-    if (u.end_time !== undefined && u.end_time !== null) patch.end_time = String(u.end_time);
+    if (u.start_datetime !== undefined && u.start_datetime !== null) patch.start_datetime = String(u.start_datetime);
+    if (u.end_datetime !== undefined && u.end_datetime !== null) patch.end_datetime = String(u.end_datetime);
+    // legacy fallback — if model still returns old field names
+    if (!patch.start_datetime && u.start_date) patch.start_datetime = u.start_time ? `${u.start_date} ${u.start_time}` : `${u.start_date} 00:00`;
+    if (!patch.end_datetime && u.end_time) patch.end_datetime = u.end_date ? `${u.end_date} ${u.end_time}` : `${u.start_date || ''} ${u.end_time}`.trim();
     if (u.estimate_deadline !== undefined && u.estimate_deadline !== null) {
       patch.estimate_deadline = String(u.estimate_deadline);
     }

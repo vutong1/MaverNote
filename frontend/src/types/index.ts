@@ -64,11 +64,15 @@ export interface Task {
   updated_at: string;
   custom_fields: Record<string, string>;
   
-  /** Date task was started (DD/MM/YYYY, auto-set to creation date in Vietnam TZ, user-editable) */
+  /** Combined start datetime "DD/MM/YYYY HH:mm" (auto-set on creation from Vietnam TZ, user-editable) */
+  start_datetime: string;
+  /** Combined end datetime "DD/MM/YYYY HH:mm" (user-defined) */
+  end_datetime: string;
+  /** Date task was started (DD/MM/YYYY, derived from start_datetime for backward compat) */
   start_date: string;
-  /** Time task was started (HH:mm, auto-set to creation time in Vietnam TZ, user-editable) */
+  /** Time task was started (HH:mm, derived from start_datetime for backward compat) */
   start_time: string;
-  /** Time task ends on a given day (HH:mm, user-defined) */
+  /** Time task ends on a given day (HH:mm, derived from end_datetime for backward compat) */
   end_time: string;
 
   /** List of reminders configured for this task */

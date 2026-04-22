@@ -101,6 +101,12 @@ export const api = {
       fetchJSON<{ success: boolean }>(`/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
     assignableUsers: (id: string) =>
       fetchJSON<import('@/types').AssignableUser[]>(`/workspaces/${id}/assignable-users`),
+    getSetting: (id: string, key: string) =>
+      fetchJSON<unknown>(`/workspaces/${id}/settings/${encodeURIComponent(key)}`).then(r => (r as { value: unknown } | null)?.value ?? null),
+    setSetting: (id: string, key: string, value: unknown) =>
+      fetchJSON<{ ok: boolean }>(`/workspaces/${id}/settings/${encodeURIComponent(key)}`, {
+        method: 'PUT', body: JSON.stringify({ value }),
+      }),
   },
 
   projectSyncs: {
