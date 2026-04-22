@@ -1,6 +1,8 @@
 import { ColumnConfig } from '@/types';
+import { api } from './api';
 
 const STORAGE_KEY = 'mavernote-column-layouts-v1';
+const SETTINGS_KEY = 'task_table_columns';
 
 export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'task_number', label: '#', width: 40, visible: true, resizable: false },
@@ -11,12 +13,8 @@ export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'work_for', label: 'Work for', width: 150, visible: true, resizable: true },
   { key: 'assignees', label: 'Assignees', width: 160, visible: true, resizable: true },
   { key: 'notes', label: 'Notes', width: 140, visible: true, resizable: true },
-  { key: 'start_date', label: 'Start Date', width: 130, visible: true, resizable: true },
-  { key: 'start_time', label: 'Start Time', width: 110, visible: true, resizable: true },
-  { key: 'end_time', label: 'End Time', width: 110, visible: true, resizable: true },
-  { key: 'estimate_deadline', label: 'Estimate Deadline', width: 140, visible: true, resizable: true },
-  { key: 'reminders', label: 'Reminders', width: 140, visible: true, resizable: true },
-  { key: 'end_date', label: 'End Date', width: 120, visible: true, resizable: true },
+  { key: 'start_datetime', label: 'Start', width: 155, visible: true, resizable: true },
+  { key: 'end_datetime', label: 'End', width: 155, visible: true, resizable: true },
   { key: 'overdue', label: 'Overdue', width: 90, visible: true, resizable: true },
   { key: 'documents', label: 'Documents', width: 120, visible: true, resizable: true },
   { key: 'result', label: 'Result', width: 120, visible: true, resizable: true },
@@ -56,6 +54,45 @@ export function getLayoutForScope(scope: string): ColumnConfig[] {
 export function setLayoutForScope(scope: string, columns: ColumnConfig[]) {
   const layouts = loadLayouts();
   layouts[scope] = columns;
+  saveLayouts(layouts);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Database-synced column layout functions
+// ═════════════════════════════════════════════════════════════════════════════
+
+export async function loadLayoutsFromApi(workspaceId: string): Promise<LayoutMap> {
+  try {
+    const value = await api.workspaces.getSetting(workspaceId, SETTINGS_KEY);
+    if (value && typeof value === 'object') {
+      // Also update localStorage as cache
+      saveLayouts(value as LayoutMap);
+      return value as LayoutMap;
+    }
+  } catch {
+    // Fall back to localStorage
+  }
+  return loadLayouts();
+}
+
+export async function saveLayoutsToApi(workspaceId: string, layouts: LayoutMap): Promise<void> {
+  try {
+    await api.workspaces.setSetting(workspaceId, SETTINGS_KEY, layouts);
+  } catch {
+    // Ignore API errors - localStorage is the fallback
+  }
+}
+
+export async function getLayoutForScopeApi(workspaceId: string, scope: string): Promise<ColumnConfig[]> {
+  const layouts = await loadLayoutsFromApi(workspaceId);
+  return layouts[scope] ?? [...NATIVE_TASK_FIELDS];
+}
+
+export async function setLayoutForScopeApi(workspaceId: string, scope: string, columns: ColumnConfig[]): Promise<void> {
+  const layouts = await loadLayoutsFromApi(workspaceId);
+  layouts[scope] = columns;
+  // Save to both API and localStorage
+  await saveLayoutsToApi(workspaceId, layouts);
   saveLayouts(layouts);
 }
 

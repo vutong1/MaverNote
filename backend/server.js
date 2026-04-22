@@ -84,7 +84,7 @@ const ALLOWED_UPDATE_FIELDS = {
   // categories schema: id, name, type, parent_id, sort_order, workspace_id, created_at
   categories: new Set(['name', 'type', 'sort_order', 'parent_id']),
   // tasks schema: all updatable columns (workspace_id and task_number are intentionally excluded)
-  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
+  tasks: new Set(['title', 'description', 'status', 'priority', 'category_id', 'parent_task_id', 'work_for', 'assignees', 'start_date', 'end_date', 'start_time', 'end_time', 'start_datetime', 'end_datetime', 'estimate_deadline', 'notes', 'result', 'custom_fields', 'reminders', 'sort_order', 'sprint_id', 'assigned_user_ids', 'time_to_do', 'overdue', 'documents', 'external_links', 'recurrence', 'updated_at']),
   docs: new Set(['title', 'content', 'category_id', 'parent_id', 'sort_order', 'updated_at']),
   sprints: new Set(['name', 'goal', 'start_date', 'end_date', 'status', 'updated_at']),
   notes: new Set(['title', 'content', 'icon', 'cover_url', 'parent_id', 'sort_order', 'is_favorite', 'is_archived', 'type', 'updated_at']),
@@ -1298,6 +1298,15 @@ const vnTimeFmt = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
+/** Parse "DD/MM/YYYY HH:mm" → { date: "DD/MM/YYYY", time: "HH:mm" } */
+function parseDatetimeStr(dt) {
+  if (!dt || typeof dt !== 'string' || !dt.trim()) return { date: '', time: '' };
+  const trimmed = dt.trim();
+  const spaceIdx = trimmed.indexOf(' ');
+  if (spaceIdx === -1) return { date: trimmed, time: '' };
+  return { date: trimmed.slice(0, spaceIdx), time: trimmed.slice(spaceIdx + 1) };
+}
+
 function vietnamDateStr() {
   const parts = vnDateFmt.formatToParts(new Date());
   const g = (t) => parts.find((p) => p.type === t)?.value ?? '';
@@ -1311,7 +1320,7 @@ function vietnamTimeStr() {
 
 app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids } = req.body;
+    const { title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
     await assertWorkspaceAccess(req.user.id, workspace_id);
     if (String(title).trim().length > 500) return res.status(400).json({ error: 'Title too long (max 500 chars)' });
@@ -1344,8 +1353,16 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
 
     const remindersJson = Array.isArray(reminders) ? normalizeRemindersForStore(reminders) : '[]';
 
-    const autoStartDate = start_date || vietnamDateStr();
-    const autoStartTime = start_time || vietnamTimeStr();
+    // If start_datetime is supplied, decompose it; otherwise fall back to legacy fields or auto-generate
+    const _sdParsed = parseDatetimeStr(start_datetime);
+    const autoStartDate = _sdParsed.date || start_date || vietnamDateStr();
+    const autoStartTime = _sdParsed.time || start_time || vietnamTimeStr();
+    const autoStartDatetime = start_datetime || (autoStartDate + ' ' + autoStartTime);
+    // end_datetime — decompose if provided
+    const _edParsed = parseDatetimeStr(end_datetime);
+    const autoEndDate = _edParsed.date || end_date || '';
+    const autoEndTime = _edParsed.time || end_time || '';
+    const autoEndDatetime = end_datetime || (autoEndDate && autoEndTime ? autoEndDate + ' ' + autoEndTime : autoEndDate ? autoEndDate + ' 00:00' : '');
     const overdueVal = overdue === 'Overdue' ? 'Overdue' : 'Normal';
 
     const estimatedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
@@ -1377,9 +1394,9 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
             [workspace_id || '']
           );
           await client.execute(`
-            INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
-          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', end_date || '', overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, end_time || '', remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
+            INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', autoEndDate, overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, autoEndTime, autoStartDatetime, autoEndDatetime, remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
           await addStorageClient(client, req.user.id, estimatedBytes);
         });
         taskInserted = true;
@@ -1443,6 +1460,19 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     }
 
     const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id', 'sprint_id'];
+    // When start_datetime / end_datetime are provided, also decompose into legacy fields
+    if (req.body.start_datetime !== undefined) {
+      const p = parseDatetimeStr(req.body.start_datetime);
+      if (!req.body.start_date) req.body.start_date = p.date;
+      if (!req.body.start_time) req.body.start_time = p.time;
+      fields.push('start_datetime');
+    }
+    if (req.body.end_datetime !== undefined) {
+      const p = parseDatetimeStr(req.body.end_datetime);
+      if (!req.body.end_date) req.body.end_date = p.date;
+      if (!req.body.end_time) req.body.end_time = p.time;
+      fields.push('end_datetime');
+    }
     const fieldUpdates = [];
     const updates = [];
     const params = [];
@@ -1536,7 +1566,7 @@ const SYNC_MIRROR_FIELDS = [
   'title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees',
   'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents',
   'result', 'external_links', 'description', 'start_date', 'start_time',
-  'end_time',
+  'end_time', 'start_datetime', 'end_datetime',
 ];
 
 // Direct (1-hop) pairs. Each row exposes the partner task id + its sync id.
@@ -1689,8 +1719,8 @@ async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId,
     ? JSON.stringify(source.reminders)
     : (source.reminders || '[]');
   await client.execute(`
-    INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id, parent_task_id, assigned_user_ids)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, '[]'::jsonb)
+    INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, '[]'::jsonb)
   `, [
     newId, maxNum.next, source.title, source.priority, source.status,
     source.time_to_do || '', source.work_for || '', source.assignees || '',
@@ -1699,6 +1729,7 @@ async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId,
     source.external_links || '', source.description || '',
     targetCategoryId, maxOrder.next, cfJson,
     source.start_date || '', source.start_time || '', source.end_time || '',
+    source.start_datetime || '', source.end_datetime || '',
     remindersJson, targetWorkspaceId, parentTaskIdInTarget || null,
   ]);
   return newId;
@@ -4814,16 +4845,17 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
           const id = uuidv4();
           const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
           const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
-          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, '', '', '[]'::jsonb, $${pIdx++})`);
+          const startDt = (t.start_date || defaultDate) + ' 00:00';
+          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, '', '', $${pIdx++}, '', '[]'::jsonb, $${pIdx++})`);
           params.push(id, nextNum++, String(t.title).trim(), priority, status,
             t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
             t.estimate_deadline || '', t.end_date || '', t.description || '',
             t.external_links || '', t.result || '', t.category_id || null,
-            nextOrd++, t.start_date || defaultDate, workspace_id);
+            nextOrd++, t.start_date || defaultDate, startDt, workspace_id);
           created.push(id);
         }
         await client.execute(
-          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, reminders, workspace_id)
+          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
            VALUES ${values.join(', ')}`,
           params
         );
@@ -4972,6 +5004,7 @@ app.get('/api/workspaces/:id/settings/:key', requireAuth, async (req, res) => {
 const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
   'kanban_columns', 'default_view', 'notification_prefs', 'theme', 'logo_url',
   'category_sort', 'task_defaults', 'sprint_defaults', 'time_tracking_enabled',
+  'task_table_columns',
 ]);
 const MAX_SETTINGS_VALUE_SIZE = 64 * 1024; // 64 KB
 

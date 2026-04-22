@@ -15,6 +15,19 @@ interface AddTaskModalProps {
   workspaceId?: string;
 }
 
+/** Return current date+time in Vietnam timezone (UTC+7) as "DD/MM/YYYY HH:mm" */
+function vnNow(): string {
+  const now = new Date();
+  // Vietnam is UTC+7
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const d = String(vn.getUTCDate()).padStart(2, '0');
+  const mo = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const y = vn.getUTCFullYear();
+  const h = String(vn.getUTCHours()).padStart(2, '0');
+  const mi = String(vn.getUTCMinutes()).padStart(2, '0');
+  return `${d}/${mo}/${y} ${h}:${mi}`;
+}
+
 const EMPTY_FORM = {
   title: '',
   priority: 'Normal' as Task['priority'],
@@ -23,6 +36,8 @@ const EMPTY_FORM = {
   work_for: '',
   assignees: '',
   notes: '',
+  start_datetime: '',
+  end_datetime: '',
   estimate_deadline: '',
   end_date: '',
   overdue: 'Normal',
@@ -89,6 +104,7 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
     if (!open) return;
     setFormData({
       ...EMPTY_FORM,
+      start_datetime: vnNow(),
       category_id: defaultCategoryId || '',
     });
     setSelectedUserIds([]);
@@ -141,6 +157,7 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
     });
     setFormData({
       ...EMPTY_FORM,
+      start_datetime: vnNow(),
       category_id: defaultCategoryId || '',
     });
     setSelectedUserIds([]);
@@ -201,6 +218,27 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
                 <option value="Stalled">Stalled</option>
                 <option value="Completed">Completed</option>
               </AppleSelect>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Start (date &amp; time)</label>
+              <AppleInput
+                type="text"
+                value={formData.start_datetime}
+                onChange={(e) => setFormData({ ...formData, start_datetime: e.target.value })}
+                placeholder="DD/MM/YYYY HH:mm"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>End (date &amp; time)</label>
+              <AppleInput
+                type="text"
+                value={formData.end_datetime}
+                onChange={(e) => setFormData({ ...formData, end_datetime: e.target.value })}
+                placeholder="DD/MM/YYYY HH:mm"
+              />
             </div>
           </div>
 
