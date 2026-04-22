@@ -164,7 +164,7 @@ function ShareModal({
             onClick={() => isEnabled ? handleRevoke() : handleTogglePublic(1)}
             disabled={loading}
             className={`relative flex-shrink-0 w-10 h-6 rounded-full transition-colors duration-200 ${isEnabled ? 'bg-[var(--primary)]' : 'bg-gray-300'}`}>
-            <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${isEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
+            <span className={`absolute top-1 left-0 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${isEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
           </button>
         </div>
 
