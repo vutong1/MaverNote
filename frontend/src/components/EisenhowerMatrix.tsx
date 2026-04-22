@@ -20,8 +20,8 @@ const QUADRANTS = [
   {
     id: 'do',
     label: 'Do First',
-    subtitle: 'Quan trọng & Khẩn cấp',
-    description: 'Làm ngay bây giờ',
+    subtitle: 'Important & Urgent',
+    description: 'Do now',
     accent: '#ff3b30',
     bg: 'rgba(255,59,48,0.06)',
     border: 'rgba(255,59,48,0.18)',
@@ -31,8 +31,8 @@ const QUADRANTS = [
   {
     id: 'schedule',
     label: 'Schedule',
-    subtitle: 'Quan trọng & Không khẩn cấp',
-    description: 'Lên kế hoạch thực hiện',
+    subtitle: 'Important & Not Urgent',
+    description: 'Plan it',
     accent: '#007aff',
     bg: 'rgba(0,122,255,0.06)',
     border: 'rgba(0,122,255,0.18)',
@@ -42,8 +42,8 @@ const QUADRANTS = [
   {
     id: 'delegate',
     label: 'Delegate',
-    subtitle: 'Không quan trọng & Khẩn cấp',
-    description: 'Giao cho người khác',
+    subtitle: 'Not Important & Urgent',
+    description: 'Delegate it',
     accent: '#ff9500',
     bg: 'rgba(255,149,0,0.06)',
     border: 'rgba(255,149,0,0.18)',
@@ -53,8 +53,8 @@ const QUADRANTS = [
   {
     id: 'eliminate',
     label: 'Eliminate',
-    subtitle: 'Không quan trọng & Không khẩn cấp',
-    description: 'Bỏ qua hoặc làm sau',
+    subtitle: 'Not Important & Not Urgent',
+    description: 'Drop or defer',
     accent: '#8e8e93',
     bg: 'rgba(142,142,147,0.06)',
     border: 'rgba(142,142,147,0.18)',
@@ -375,10 +375,10 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
         {/* Axis labels */}
         <div className="flex items-center justify-center mb-4 gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full" style={{ background: 'rgba(255,59,48,0.08)', color: '#ff3b30' }}>
-            <AlertTriangle size={11} /> Khẩn cấp ↔ Không khẩn cấp
+            <AlertTriangle size={11} /> Urgent ↔ Not Urgent
           </div>
           <div className="text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full" style={{ background: 'rgba(0,122,255,0.08)', color: 'var(--primary)' }}>
-            Quan trọng ↕ Không quan trọng
+            Important ↕ Not Important
           </div>
         </div>
 
@@ -409,7 +409,7 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
               <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
                 {q.allTasks.length === 0 ? (
                   <div className="text-center py-8 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                    Chưa có task nào
+                    No tasks
                   </div>
                 ) : (
                   <>
@@ -483,8 +483,8 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
 
         {/* Legend */}
         <div className="mt-4 text-center text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-          <span className="font-semibold">Urgency</span> = có deadline trong vòng 3 ngày tới. &nbsp;
-          <span className="font-semibold">Important</span> = task có priority &ldquo;Important&rdquo;.
+          <span className="font-semibold">Urgent</span> = deadline within 3 days. &nbsp;
+          <span className="font-semibold">Important</span> = priority set to &ldquo;Important&rdquo;.
         </div>
       </div>
 

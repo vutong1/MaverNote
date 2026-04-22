@@ -62,9 +62,17 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
               <CalendarClock className="text-[var(--primary)]" size={22} />
               Deadlines Timeline
             </h1>
-            <p className="text-sm text-[var(--text-tertiary)] mt-1">Sắp xếp theo thứ tự thời gian, ưu tiên task gấp (dưới 1 tuần).</p>
+            <p className="text-sm text-[var(--text-tertiary)] mt-1">Sorted by due date — urgent tasks (within 7 days) are highlighted.</p>
           </div>
         </header>
+
+        {tasks.length === 0 && (
+          <div className="flex flex-col items-center justify-center py-24 gap-3" style={{ color: 'var(--text-tertiary)' }}>
+            <CalendarClock size={40} strokeWidth={1.2} style={{ opacity: 0.35 }} />
+            <p className="text-[14px] font-medium" style={{ color: 'var(--text-secondary)' }}>No tasks yet</p>
+            <p className="text-[13px]">Add tasks with a deadline to see them here.</p>
+          </div>
+        )}
 
         <div className="space-y-3">
           {sortedTasks.items.map(({ task, depth, isLast, chain }) => {
@@ -134,7 +142,7 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                     {isUrgent && (
                       <div className="flex items-center gap-1 text-[11px] font-bold text-red-500 uppercase tracking-tighter">
                         {isOverdue ? <AlertTriangle size={12} /> : <AlertCircle size={12} />}
-                        {isOverdue ? 'Quá hạn' : `Còn ${diffDays} ngày`}
+                        {isOverdue ? 'Overdue' : `${diffDays}d left`}
                       </div>
                     )}
                   </div>

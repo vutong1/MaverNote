@@ -2311,8 +2311,12 @@ export default function ProjectTaskTable({
           })}
           {tasks.length === 0 && (
             <tr>
-              <td colSpan={visibleCols.length + 2} className="text-center py-12 text-[var(--text-tertiary)] text-sm">
-                No tasks found. Click &quot;+ Add Record&quot; to create one.
+              <td colSpan={visibleCols.length + 2} className="py-16">
+                <div className="flex flex-col items-center justify-center gap-2.5" style={{ color: 'var(--text-tertiary)' }}>
+                  <ClipboardList size={36} strokeWidth={1.2} style={{ opacity: 0.35 }} />
+                  <p className="text-[14px] font-medium" style={{ color: 'var(--text-secondary)' }}>No tasks here yet</p>
+                  <p className="text-[12px]">Click &quot;+ Add Record&quot; below to create your first task.</p>
+                </div>
               </td>
             </tr>
           )}
