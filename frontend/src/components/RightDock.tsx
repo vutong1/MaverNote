@@ -19,6 +19,7 @@ import {
   Wallet,
   Users,
   BookOpen,
+  Zap,
 } from 'lucide-react';
 
 interface DockItem {
@@ -46,6 +47,12 @@ const DOCK_ITEMS: DockItem[] = [
     label: 'Dashboard',
     href: '/dashboard',
     color: '#007aff',
+  },
+  {
+    icon: <Zap size={20} strokeWidth={1.8} />,
+    label: 'Sprints',
+    href: '/sprints',
+    color: '#ffd60a',
   },
   {
     icon: <Bot size={20} strokeWidth={1.8} />,
