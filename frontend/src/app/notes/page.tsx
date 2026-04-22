@@ -1438,11 +1438,12 @@ function NotesPage() {
               </div>
             )}
             <div className="flex-1 overflow-y-auto">
-              <div style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
+              <div className="min-h-full flex flex-col" style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
                 <RichTextEditor
                   key={currentNote.id}
                   content={currentNote.content}
                   onUpdate={handleContentUpdate}
+                  grow
                 />
               </div>
             </div>
