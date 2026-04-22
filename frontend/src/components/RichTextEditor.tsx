@@ -1,6 +1,7 @@
 'use client';
 
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
+import { Node as TiptapNode } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
@@ -18,38 +19,205 @@ import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import { createLowlight, common } from 'lowlight';
+import { NodeSelection } from '@tiptap/pm/state';
+import { DOMParser as PMDOMParser } from '@tiptap/pm/model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
+import katex from 'katex';
 import type { Doc as YDoc } from 'yjs';
+import type { NodeViewRendererProps } from '@tiptap/react';
 
-function stripWrappingTags(html: string): string {
-  return html.replace(/<\/?(?:p|div|span)(?:\s[^>]*)?>/gi, '').trim();
-}
+// ─── lowlight instance ──────────────────────────────────────────────────────
+const lowlight = createLowlight(common);
 
+// ─── Markdown / HTML helpers ─────────────────────────────────────────────────
 function looksLikeMarkdown(text: string): boolean {
   if (!text) return false;
-  return /(?:^#{1,6}\s|\*\*|__|\*\s|\-\s|\d+\.\s|\[.+\]\(.+\)|\[.+\]\[.+\]|^\[.+\]:\s*https?:|```|^\s*>)/m.test(text);
+  return /(?:^#{1,6}\s|\*\*|__|\*\s|\-\s|\d+\.\s|\[.+\]\(.+\)|\[.+\]\[.+\]|^\[.+\]:\s*https?:|```|^\s*>|\$\$)/m.test(text);
+}
+
+/**
+ * Convert markdown text (including LaTeX math and Mermaid blocks) to HTML.
+ * Pipeline:
+ *   1. Extract ```mermaid blocks → replace with <div data-type="mermaid"> passthrough
+ *   2. Replace $$block$$ math → pre-render with KaTeX (block div)
+ *   3. Replace $inline$ math with unique ASCII placeholders (safe for marked)
+ *   4. Parse remaining markdown with marked (GFM)
+ *   5. Restore inline math placeholders → rendered KaTeX spans
+ */
+function markdownToHtml(text: string): string {
+  if (!text.trim()) return '';
+
+  // 1. Mermaid code fences — insert as block HTML before marked so they pass through untouched
+  let processed = text.replace(/```mermaid\r?\n([\s\S]*?)```/gm, (_, code) => {
+    const src = encodeURIComponent(code.trim());
+    return `\n<div data-type="mermaid" data-source="${src}"></div>\n`;
+  });
+
+  // 2. Block math $$...$$ → pre-render with KaTeX display mode
+  processed = processed.replace(/\$\$([\s\S]*?)\$\$/g, (_, latex) => {
+    try {
+      const html = katex.renderToString(latex.trim(), { displayMode: true, throwOnError: false, output: 'html' });
+      return `\n<div class="katex-display-block my-3 overflow-x-auto text-center">${html}</div>\n`;
+    } catch {
+      return `<div class="text-red-500 text-xs">$$${latex}$$</div>`;
+    }
+  });
+
+  // 3. Inline math $...$ — extract to safe ASCII placeholders so marked doesn't mangle them
+  const inlineMath: string[] = [];
+  processed = processed.replace(/(?<!\\)\$(?!\s)((?:[^$\n\\]|\\.){1,300}?)(?<!\s)\$(?!\d)/g, (_, latex) => {
+    const idx = inlineMath.length;
+    inlineMath.push(latex.trim());
+    return `KATEXINLINE${idx}XEND`;
+  });
+
+  // 4. Parse markdown with GFM (tables, strikethrough, etc.)
+  marked.use({ gfm: true, breaks: false });
+  let html = marked.parse(processed, { async: false }) as string;
+
+  // 5. Restore inline math placeholders → rendered KaTeX
+  html = html.replace(/KATEXINLINE(\d+)XEND/g, (_, i) => {
+    const latex = inlineMath[Number(i)];
+    try {
+      return katex.renderToString(latex, { displayMode: false, throwOnError: false, output: 'html' });
+    } catch {
+      return `$${latex}$`;
+    }
+  });
+
+  return html;
 }
 
 function ensureHtml(content: string): string {
   if (!content) return '';
   const trimmed = content.trim();
-
-  if (trimmed.startsWith('<')) {
-    const inner = stripWrappingTags(trimmed);
-    if (looksLikeMarkdown(inner)) {
-      return marked.parse(inner, { async: false }) as string;
-    }
-    return content;
-  }
-
-  if (looksLikeMarkdown(trimmed)) {
-    return marked.parse(trimmed, { async: false }) as string;
-  }
+  if (trimmed.startsWith('<')) return content; // Already stored as HTML — don't re-parse
+  if (looksLikeMarkdown(trimmed)) return markdownToHtml(trimmed);
   return content;
 }
-import {
-  AlignCenter,
+// ─── Mermaid node view ────────────────────────────────────────────────────────
+function MermaidNodeView({ node, editor, updateAttributes }: NodeViewRendererProps) {
+  const [svg, setSvg] = useState('');
+  const [renderError, setRenderError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState((node.attrs as { source: string }).source);
+
+  useEffect(() => {
+    const src: string = (node.attrs as { source: string }).source;
+    if (!src.trim()) { setSvg(''); return; }
+    let cancelled = false;
+    import('mermaid').then((m) => {
+      if (cancelled) return;
+      const mermaid = m.default;
+      mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict' });
+      const id = `mmd${Math.abs((Math.random() * 1e9) | 0)}`;
+      mermaid.render(id, src)
+        .then(({ svg: rendered }) => { if (!cancelled) { setSvg(rendered); setRenderError(''); } })
+        .catch((e: unknown) => { if (!cancelled) { setRenderError(String(e)); setSvg(''); } });
+    }).catch((e: unknown) => { if (!cancelled) setRenderError('Mermaid load failed: ' + String(e)); });
+    return () => { cancelled = true; };
+  }, [(node.attrs as { source: string }).source]);
+
+  const applyEdit = () => {
+    updateAttributes({ source: draft });
+    setEditing(false);
+  };
+
+  return (
+    <NodeViewWrapper contentEditable={false}>
+      <div className="rounded-xl border border-indigo-200 bg-white my-3 overflow-hidden" data-drag-handle="">
+        <div className="flex items-center justify-between px-3 py-1.5 bg-indigo-50 border-b border-indigo-100">
+          <span className="text-[11px] font-mono text-indigo-600 font-medium">mermaid</span>
+          {(editor as { isEditable: boolean }).isEditable && (
+            editing
+              ? (
+                <div className="flex gap-1.5">
+                  <button onMouseDown={(e) => { e.preventDefault(); applyEdit(); }} className="text-[11px] px-2 py-0.5 bg-indigo-500 text-white rounded-md hover:bg-indigo-600">Apply</button>
+                  <button onMouseDown={(e) => { e.preventDefault(); setEditing(false); setDraft((node.attrs as { source: string }).source); }} className="text-[11px] px-2 py-0.5 bg-gray-100 text-gray-600 rounded-md hover:bg-gray-200">Cancel</button>
+                </div>
+              )
+              : (
+                <button onMouseDown={(e) => { e.preventDefault(); setDraft((node.attrs as { source: string }).source); setEditing(true); }} className="text-[11px] px-2 py-0.5 text-indigo-600 hover:bg-indigo-100 rounded-md">Edit source</button>
+              )
+          )}
+        </div>
+        {editing ? (
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { setEditing(false); setDraft((node.attrs as { source: string }).source); }
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); applyEdit(); }
+            }}
+            className="w-full p-3 font-mono text-xs text-gray-800 bg-gray-50 border-0 outline-none resize-y min-h-[80px] block"
+            autoFocus
+          />
+        ) : (
+          <div className="p-4 flex justify-center overflow-x-auto min-h-[60px]">
+            {renderError
+              ? <div className="text-xs text-red-500 font-mono whitespace-pre-wrap">{renderError}</div>
+              : svg
+                ? <div dangerouslySetInnerHTML={{ __html: svg }} className="max-w-full" />
+                : (node.attrs as { source: string }).source.trim()
+                  ? <div className="text-xs text-gray-400 animate-pulse">Rendering diagram…</div>
+                  : <div className="text-xs text-gray-400 italic">Empty diagram — click Edit source</div>
+            }
+          </div>
+        )}
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+const MermaidBlock = TiptapNode.create({
+  name: 'mermaidBlock',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  attrs: { source: { default: '' } },
+
+  parseHTML() {
+    return [{
+      tag: 'div[data-type="mermaid"]',
+      getAttrs: (el) => ({ source: decodeURIComponent((el as HTMLElement).getAttribute('data-source') || '') }),
+    }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', { 'data-type': 'mermaid', 'data-source': encodeURIComponent((HTMLAttributes as { source?: string }).source || '') }];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(MermaidNodeView);
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Backspace: () => {
+        const { selection } = this.editor.state;
+        if (selection instanceof NodeSelection && selection.node.type === this.type) {
+          this.editor.commands.deleteSelection();
+          return true;
+        }
+        return false;
+      },
+      Delete: () => {
+        const { selection } = this.editor.state;
+        if (selection instanceof NodeSelection && selection.node.type === this.type) {
+          this.editor.commands.deleteSelection();
+          return true;
+        }
+        return false;
+      },
+    };
+  },
+});
+
+
   AlignLeft,
   AlignRight,
   Bold,
@@ -158,12 +326,15 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
     const base = [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
+        // Disable StarterKit's codeBlock — we use CodeBlockLowlight instead
+        codeBlock: false,
         // TipTap v3 StarterKit bundles Link and Underline — disable them here so our
         // custom-configured versions below are the sole registrations.
         link: false,
         underline: false,
         ...(ydoc ? { history: false } : {}),
       }),
+      CodeBlockLowlight.configure({ lowlight }),
       Underline,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TextStyle,
@@ -180,6 +351,7 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
       TableRow,
       TableCell,
       TableHeader,
+      MermaidBlock,
     ];
     if (ydoc) {
       base.push(
@@ -204,6 +376,41 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
     editorProps: {
       attributes: {
         class: `prose prose-sm max-w-none focus:outline-none ${grow ? 'min-h-0 flex-1' : 'min-h-[400px]'} px-6 py-4`,
+      },
+      /**
+       * Fix: allow deleting any selected atom/leaf node (e.g. <hr>, mermaid blocks)
+       * with Backspace or Delete when a NodeSelection is active.
+       */
+      handleKeyDown: (view, event) => {
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          const { state } = view;
+          if (state.selection instanceof NodeSelection) {
+            view.dispatch(state.tr.deleteSelection());
+            return true;
+          }
+        }
+        return false;
+      },
+      /**
+       * On paste: if the clipboard contains plain text that looks like markdown
+       * (including LLM output with math, mermaid, tables…), convert it to rich HTML
+       * before inserting into the document.
+       */
+      handlePaste: (view, event) => {
+        const text = event.clipboardData?.getData('text/plain');
+        if (!text || !looksLikeMarkdown(text)) return false;
+
+        event.preventDefault();
+        const html = markdownToHtml(text);
+
+        // Parse converted HTML via schema-aware ProseMirror parser
+        // so all extensions' parseHTML rules (including MermaidBlock) are applied.
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        const parser = PMDOMParser.fromSchema(view.state.schema);
+        const slice = parser.parseSlice(wrapper, { preserveWhitespace: false });
+        view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+        return true;
       },
     },
   });
