@@ -370,6 +370,7 @@ interface SidebarItemProps {
   onCreateChild: (parentId: string, type: 'page' | 'section') => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string, current: number) => void;
+  onRename: (id: string, title: string) => void;
   draggingId: string | null;
   dropTargetId: string | null;
   dropPosition: 'before' | 'after' | 'into' | null;
@@ -381,12 +382,15 @@ interface SidebarItemProps {
 
 function SidebarItem({
   note, notes, depth, paneTwoRootId, selectedId,
-  onSelectNote, onCreateChild, onDelete, onToggleFavorite,
+  onSelectNote, onCreateChild, onDelete, onToggleFavorite, onRename,
   draggingId, dropTargetId, dropPosition,
   onDragStart, onDragOver, onDrop, onDragEnd,
 }: SidebarItemProps) {
   const [expanded, setExpanded] = useState(depth === 0);
   const [showMenu, setShowMenu] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState('');
+  const editInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const isSection = note.type === 'section';
   const children = notes
@@ -406,18 +410,38 @@ function SidebarItem({
     return () => document.removeEventListener('mousedown', h);
   }, [showMenu]);
 
+  useEffect(() => {
+    if (editing) {
+      editInputRef.current?.focus();
+      editInputRef.current?.select();
+    }
+  }, [editing]);
+
+  const startEditing = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditValue(note.title || '');
+    setEditing(true);
+    setShowMenu(false);
+  };
+
+  const commitEdit = () => {
+    const trimmed = editValue.trim();
+    setEditing(false);
+    if (trimmed && trimmed !== note.title) onRename(note.id, trimmed);
+  };
+
   return (
     <div>
       {isDropTarget && dropPosition === 'before' && (
         <div className="h-0.5 mx-2 my-px rounded-full" style={{ background: 'var(--primary)' }} />
       )}
       <div
-        draggable
+        draggable={!editing}
         onDragStart={e => { e.stopPropagation(); onDragStart(note.id, note.type as 'page' | 'section'); }}
         onDragOver={e => { e.preventDefault(); e.stopPropagation(); onDragOver(e, note.id, note.type as 'page' | 'section'); }}
         onDrop={e => { e.preventDefault(); e.stopPropagation(); onDrop(e, note.id); }}
         onDragEnd={onDragEnd}
-        onClick={() => { onSelectNote(note.id); if (isSection) setExpanded(true); }}
+        onClick={() => { if (editing) return; onSelectNote(note.id); if (isSection) setExpanded(true); }}
         className={[
           'group flex items-center gap-0.5 rounded-md cursor-pointer select-none transition-colors pr-1',
           isDragging ? 'opacity-40' : '',
@@ -450,17 +474,38 @@ function SidebarItem({
         </span>
 
         {/* Title */}
-        <span
-          className={`text-[13px] truncate flex-1 py-0.5 pl-1 ${isSection ? 'font-medium' : ''}`}
-          style={{
-            color: isActivePane2 && isSection
-              ? 'var(--primary)'
-              : isSelectedEdit
-                ? 'var(--text-primary)'
-                : 'var(--text-secondary)',
-          }}>
-          {note.title || (isSection ? 'New Section' : 'Untitled')}
-        </span>
+        {editing ? (
+          <input
+            ref={editInputRef}
+            value={editValue}
+            onChange={e => setEditValue(e.target.value)}
+            onBlur={commitEdit}
+            onKeyDown={e => {
+              if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
+              if (e.key === 'Escape') { e.stopPropagation(); setEditing(false); }
+            }}
+            onClick={e => e.stopPropagation()}
+            className="flex-1 min-w-0 bg-transparent outline-none border-b text-[13px] py-0.5 pl-1"
+            style={{
+              borderColor: 'var(--primary)',
+              color: 'var(--text-primary)',
+              fontWeight: isSection ? 500 : 400,
+            }}
+          />
+        ) : (
+          <span
+            className={`text-[13px] truncate flex-1 py-0.5 pl-1 ${isSection ? 'font-medium' : ''}`}
+            onDoubleClick={startEditing}
+            style={{
+              color: isActivePane2 && isSection
+                ? 'var(--primary)'
+                : isSelectedEdit
+                  ? 'var(--text-primary)'
+                  : 'var(--text-secondary)',
+            }}>
+            {note.title || (isSection ? 'New Section' : 'Untitled')}
+          </span>
+        )}
 
         {note.is_favorite === 1 && <Star size={9} className="text-yellow-400 flex-shrink-0 mr-0.5" />}
 
@@ -469,19 +514,24 @@ function SidebarItem({
           <button
             onClick={e => { e.stopPropagation(); onCreateChild(note.id, 'page'); }}
             className="flex items-center justify-center rounded transition-colors"
-            style={{ width: 20, height: 20, color: 'var(--text-tertiary)' }} title="Add page">
-            <Plus size={11} />
+            style={{ width: 18, height: 18, color: 'var(--text-tertiary)' }} title="Add page">
+            <Plus size={10} />
           </button>
           <button
             onClick={e => { e.stopPropagation(); setShowMenu(v => !v); }}
             className="flex items-center justify-center rounded transition-colors"
-            style={{ width: 20, height: 20, color: 'var(--text-tertiary)' }}>
-            <MoreHorizontal size={11} />
+            style={{ width: 18, height: 18, color: 'var(--text-tertiary)' }}>
+            <MoreHorizontal size={10} />
           </button>
           {showMenu && (
             <div ref={menuRef}
               className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
               style={{ minWidth: 180 }}>
+              <button
+                onClick={startEditing}
+                className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
+                <Pencil size={13} /> Rename
+              </button>
               <button
                 onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
                 className="flex items-center gap-2 px-3 py-1.5 w-full text-sm text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)]">
@@ -520,7 +570,7 @@ function SidebarItem({
               key={child.id} note={child} notes={notes} depth={depth + 1}
               paneTwoRootId={paneTwoRootId} selectedId={selectedId}
               onSelectNote={onSelectNote} onCreateChild={onCreateChild}
-              onDelete={onDelete} onToggleFavorite={onToggleFavorite}
+              onDelete={onDelete} onToggleFavorite={onToggleFavorite} onRename={onRename}
               draggingId={draggingId} dropTargetId={dropTargetId} dropPosition={dropPosition}
               onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}
             />
@@ -826,6 +876,16 @@ function NotesPage() {
     } catch { showToast('Failed to delete'); }
   }, [notes, selectedId, paneTwoRootId, showToast]);
 
+  const handleRenameNote = useCallback(async (id: string, title: string) => {
+    setNotes(prev => prev.map(n => n.id === id ? { ...n, title } : n));
+    if (currentNote?.id === id) {
+      setCurrentNote(prev => prev ? { ...prev, title } : null);
+      setTitleValue(title);
+    }
+    try { await api.notes.update(id, { title }); }
+    catch { showToast('Failed to rename'); }
+  }, [currentNote, showToast]);
+
   const handleToggleFavorite = useCallback(async (id: string, current: number) => {
     const newVal = current === 1 ? 0 : 1;
     try {
@@ -1103,6 +1163,7 @@ function NotesPage() {
                     onSelectNote={handleSelectNote}
                     onCreateChild={(parentId, type) => handleCreateNote(parentId, type)}
                     onDelete={handleDeleteNote} onToggleFavorite={handleToggleFavorite}
+                    onRename={handleRenameNote}
                     draggingId={draggingId} dropTargetId={dropTargetId} dropPosition={dropPosition}
                     onDragStart={handleDragStart} onDragOver={handleDragOver}
                     onDrop={handleDrop} onDragEnd={handleDragEnd}
