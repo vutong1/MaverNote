@@ -398,6 +398,24 @@ export const api = {
     getConfig: () => fetchJSON<Record<string, unknown>>('/ai/config'),
     updateConfig: (data: Record<string, unknown>) =>
       fetchJSON<Record<string, unknown>>('/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
+    listAgents: (workspaceId: string) =>
+      fetchJSON<{ agents: Array<Record<string, unknown>> }>(
+        `/ai/agents?workspace_id=${encodeURIComponent(workspaceId)}`
+      ),
+    createAgent: (data: Record<string, unknown>) =>
+      fetchJSON<{ agent: Record<string, unknown> }>('/ai/agents', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    updateAgent: (id: string, data: Record<string, unknown>) =>
+      fetchJSON<{ agent: Record<string, unknown> }>(`/ai/agents/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    deleteAgent: (id: string) =>
+      fetchJSON<{ ok: boolean }>(`/ai/agents/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
     /** AI suggests time_to_do, start/end times, estimate_deadline, reminders for task ids (same logic as Tasks Assistant tool). */
     suggestTaskSchedules: (workspaceId: string, task_ids: string[], hint?: string) =>
       fetchJSON<{

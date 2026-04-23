@@ -1,0 +1,288 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { Bot, ChevronDown, Loader2, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
+import { api } from '@/lib/api';
+
+type Msg = { role: 'user' | 'assistant'; content: string; ts: number };
+
+const HIDDEN_PATH_PREFIXES = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/share/',
+  '/invite',
+  '/connector',
+  '/privacy',
+  '/you-are-the-ceo',
+];
+
+const STORAGE_KEY_PREFIX = 'ceo-chat:';
+const MAX_HISTORY = 40;
+
+function loadHistory(workspaceId: string): Msg[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_PREFIX + workspaceId);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((m: Msg) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(workspaceId: string, msgs: Msg[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY_PREFIX + workspaceId, JSON.stringify(msgs.slice(-MAX_HISTORY)));
+  } catch { /* localStorage quota */ }
+}
+
+export default function FloatingCeoChat() {
+  const pathname = usePathname() || '';
+  const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.id ?? '';
+
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!workspaceId) { setMessages([]); return; }
+    setMessages(loadHistory(workspaceId));
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    saveHistory(workspaceId, messages);
+  }, [messages, workspaceId]);
+
+  useEffect(() => {
+    if (open && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [open, messages.length, sending]);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  // Listen to slash-command events (from the notes editor and anywhere else).
+  // Handling them here removes the "Coming soon" gap and routes them through
+  // the same floating chat that works on every page.
+  useEffect(() => {
+    const handle = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { prompt?: string; mode?: string } | undefined;
+      if (!detail?.prompt) return;
+      const prefix = detail.mode === 'tasks' ? '@Tasks: '
+        : detail.mode === 'money' ? '@Money: '
+        : detail.mode === 'relationship' ? '@Relationship: '
+        : '';
+      setOpen(true);
+      void send(prefix + detail.prompt);
+    };
+    window.addEventListener('ceo-chat-request', handle);
+    return () => window.removeEventListener('ceo-chat-request', handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId]);
+
+  const send = useCallback(async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
+    if (!workspaceId) return;
+
+    const userMsg: Msg = { role: 'user', content: trimmed, ts: Date.now() };
+    const next = [...messages, userMsg];
+    setMessages(next);
+    setInput('');
+    setSending(true);
+
+    try {
+      const res = await api.ai.chat({
+        messages: next.map(m => ({ role: m.role, content: m.content })),
+        context: { workspace_id: workspaceId, assistant_mode: 'orchestrator' },
+      });
+      const reply = (res as { reply?: string }).reply || 'Done.';
+      setMessages(prev => [...prev, { role: 'assistant', content: reply, ts: Date.now() }]);
+    } catch (e) {
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: '⚠️ ' + (e instanceof Error ? e.message : 'Failed to reach CEO Agent'),
+        ts: Date.now(),
+      }]);
+    } finally {
+      setSending(false);
+    }
+  }, [messages, sending, workspaceId]);
+
+  const clearHistory = () => {
+    if (!window.confirm('Clear CEO chat history for this workspace?')) return;
+    setMessages([]);
+    if (workspaceId) localStorage.removeItem(STORAGE_KEY_PREFIX + workspaceId);
+  };
+
+  const hidden = HIDDEN_PATH_PREFIXES.some(p => pathname === p || pathname.startsWith(p + '/') || pathname === p.replace(/\/$/, ''));
+  if (hidden) return null;
+  if (!user) return null;
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open CEO Chat"
+          className="fixed bottom-6 right-6 z-[9999] w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white transition-transform hover:scale-105 active:scale-95"
+          style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+        >
+          <Sparkles size={22} />
+          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-green-400 border-2 border-white animate-pulse" />
+        </button>
+      )}
+
+      {open && (
+        <div
+          className="fixed bottom-6 right-6 z-[9999] w-[380px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-4rem)] rounded-3xl shadow-2xl border border-[var(--border-color)] bg-[var(--background)] flex flex-col overflow-hidden"
+          style={{ boxShadow: '0 24px 60px -12px rgba(0,0,0,0.25)' }}
+        >
+          <header
+            className="px-4 py-3 flex items-center gap-3 text-white shrink-0"
+            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+          >
+            <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
+              <Bot size={18} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[14px] font-bold tracking-tight">CEO Agent</div>
+              <div className="text-[11px] opacity-90 truncate">
+                {workspaceId ? `Orchestrating · ${currentWorkspace?.name ?? 'Workspace'}` : 'Select a workspace to chat'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearHistory}
+              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+              aria-label="Clear history"
+              title="Clear history"
+            >
+              <Trash2 size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+              aria-label="Close"
+            >
+              <ChevronDown size={16} />
+            </button>
+          </header>
+
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[var(--bg-secondary)]/40">
+            {messages.length === 0 && (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-3 text-[var(--text-tertiary)]">
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white"
+                  style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+                >
+                  <Sparkles size={22} />
+                </div>
+                <div className="text-[14px] font-bold text-[var(--text-primary)]">Ask the CEO anything</div>
+                <div className="text-[12px] leading-relaxed max-w-[260px]">
+                  Tôi sẽ tự phân tích và uỷ thác cho Tasks / Money / Relationship hoặc các agent bạn tự tạo.
+                </div>
+                <div className="flex flex-col gap-1.5 mt-2 w-full">
+                  {[
+                    'Tạo 5 task cho dự án landing page tuần này',
+                    'Tổng hợp tình hình tài chính tháng này',
+                    'Ai là người tôi lâu rồi chưa liên lạc?',
+                  ].map(s => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => { setInput(s); inputRef.current?.focus(); }}
+                      className="text-left text-[12px] px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((m, i) => (
+              <div
+                key={i}
+                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words ${
+                    m.role === 'user'
+                      ? 'bg-[var(--primary)] text-white rounded-br-md'
+                      : 'bg-[var(--background)] border border-[var(--border-color)] text-[var(--text-primary)] rounded-bl-md'
+                  }`}
+                >
+                  {m.content}
+                </div>
+              </div>
+            ))}
+
+            {sending && (
+              <div className="flex justify-start">
+                <div className="bg-[var(--background)] border border-[var(--border-color)] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[13px] text-[var(--text-tertiary)] flex items-center gap-2">
+                  <Loader2 size={13} className="animate-spin" />
+                  CEO đang phân công cho các agent...
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t border-[var(--border-color)] p-3 bg-[var(--background)]">
+            {!workspaceId ? (
+              <div className="text-[12px] text-[var(--text-tertiary)] text-center py-2">
+                Chọn một workspace ở thanh sidebar để chat với CEO.
+              </div>
+            ) : (
+              <div className="flex items-end gap-2">
+                <textarea
+                  ref={inputRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void send(input);
+                    }
+                  }}
+                  placeholder="Giao việc cho CEO..."
+                  rows={1}
+                  className="flex-1 resize-none rounded-xl px-3.5 py-2.5 text-[13px] border border-[var(--border-color)] bg-[var(--bg-secondary)] focus:outline-none focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 transition-all max-h-32"
+                  style={{ minHeight: '42px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => void send(input)}
+                  disabled={!input.trim() || sending}
+                  className="shrink-0 w-[42px] h-[42px] rounded-xl text-white flex items-center justify-center transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+                  aria-label="Send"
+                >
+                  {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

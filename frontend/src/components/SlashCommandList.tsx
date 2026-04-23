@@ -88,31 +88,49 @@ export const getSuggestionItems = ({ query }: { query: string }): CommandItem[] 
     },
     {
       title: 'Ask @Tasks Agent',
-      description: 'Generate tasks and push to Eisenhower.',
+      description: 'Hand off to the Tasks Agent via CEO chat.',
       icon: <Sparkles size={18} className="text-blue-500" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run();
-        alert('Summoning @Tasks agent... (Coming soon)');
+        const promptText = window.prompt('What should the Tasks Agent do?');
+        if (promptText) {
+          window.dispatchEvent(new CustomEvent('ceo-chat-request', { detail: { prompt: promptText, mode: 'tasks' } }));
+        }
       },
     },
     {
       title: 'Ask @Money Agent',
-      description: 'Analyze expenses and push to Finance.',
+      description: 'Hand off to the Money Agent via CEO chat.',
       icon: <Sparkles size={18} className="text-emerald-500" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run();
-        alert('Summoning @Money agent... (Coming soon)');
+        const promptText = window.prompt('What should the Money Agent do?');
+        if (promptText) {
+          window.dispatchEvent(new CustomEvent('ceo-chat-request', { detail: { prompt: promptText, mode: 'money' } }));
+        }
       },
     },
     {
-      title: 'Ask @Orchestrator',
-      description: 'AI CEO: Delegate tasks to specialized agents.',
+      title: 'Ask @Relationship Agent',
+      description: 'Hand off to the Relationship Agent via CEO chat.',
+      icon: <Sparkles size={18} className="text-orange-500" />,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        const promptText = window.prompt('What should the Relationship Agent do?');
+        if (promptText) {
+          window.dispatchEvent(new CustomEvent('ceo-chat-request', { detail: { prompt: promptText, mode: 'relationship' } }));
+        }
+      },
+    },
+    {
+      title: 'Ask @CEO',
+      description: 'Open the floating CEO chat and delegate across all agents.',
       icon: <Sparkles size={18} className="text-purple-500" />,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).run();
-        const promptText = window.prompt('What do you want the AI Orchestrator to do?');
+        const promptText = window.prompt('What do you want the CEO to do?');
         if (promptText) {
-          window.dispatchEvent(new CustomEvent('ai-orchestrator-request', { detail: { prompt: promptText, editor } }));
+          window.dispatchEvent(new CustomEvent('ceo-chat-request', { detail: { prompt: promptText } }));
         }
       },
     },

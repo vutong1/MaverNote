@@ -831,6 +831,30 @@ CREATE INDEX IF NOT EXISTS idx_note_shares_workspace ON note_shares(workspace_id
 CREATE INDEX IF NOT EXISTS idx_telegram_connectors_user ON telegram_connectors(user_id);
 CREATE INDEX IF NOT EXISTS idx_telegram_connectors_active ON telegram_connectors(is_active);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_connectors_bot_id ON telegram_connectors(bot_id);
+
+-- ── AI Agents (custom agents on the workspace Org Chart) ──────────────────────
+-- Core agents (ceo/tasks/money/relationship) stay hardcoded in code; this table
+-- persists only user-created agents. parent_id points to either a core agent id
+-- ('ceo', 'tasks', 'money', 'relationship') or to another row's id.
+CREATE TABLE IF NOT EXISTS ai_agents (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  parent_id TEXT NOT NULL DEFAULT 'ceo',
+  name TEXT NOT NULL DEFAULT 'New Agent',
+  role TEXT NOT NULL DEFAULT 'Specialist',
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  gradient TEXT NOT NULL DEFAULT 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+  tools_allowed JSONB NOT NULL DEFAULT '[]'::jsonb,
+  position_x REAL,
+  position_y REAL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_agents_workspace ON ai_agents(workspace_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_ai_agents_parent ON ai_agents(workspace_id, parent_id);
 `;
 
 async function initSchema() {
