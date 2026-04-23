@@ -686,7 +686,7 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
       )}
 
       {grow ? (
-        <div className="flex-1 flex flex-col overflow-auto">
+        <div className="flex-1 flex flex-col min-h-[calc(100vh-250px)]">
           <EditorContent editor={editor} className="flex-1 flex flex-col" />
         </div>
       ) : (
