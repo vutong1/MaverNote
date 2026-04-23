@@ -621,6 +621,7 @@ function startReminderScheduler() {
         const { transaction } = require('./database');
         const vnTime = new Intl.DateTimeFormat('en-GB', { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
         let spawned = false;
+        let spawnedBytes = 0;
         try {
           await transaction(async (client) => {
             await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [`recurring:${task.id}:${todayDMY}`]);
@@ -628,15 +629,39 @@ function startReminderScheduler() {
             if (already) return;
             const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next_num, COALESCE(MAX(sort_order), 0) + 1 as next_ord FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
             await client.execute(
-              `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,reminders,workspace_id,parent_task_id,recurrence)
-               VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,$16,$17,'')`,
+              `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,start_datetime,end_datetime,reminders,workspace_id,parent_task_id,recurrence)
+               VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,'',$16,$17,$18,'')`,
               [uuidv4(), maxNum.next_num, task.title, task.priority, task.time_to_do || '', task.work_for || '',
                task.assignees || '', task.notes || '', task.estimate_deadline || '',
                task.description || '', task.category_id, maxNum.next_ord, todayDMY, vnTime,
+               `${todayDMY} ${vnTime}`,
                '[]', task.workspace_id, task.id]);
             spawned = true;
+            // Estimate storage for the spawned row (mirrors server.js create accounting shape)
+            spawnedBytes = Buffer.byteLength(JSON.stringify({
+              title: task.title, priority: task.priority, time_to_do: task.time_to_do,
+              work_for: task.work_for, assignees: task.assignees, notes: task.notes,
+              estimate_deadline: task.estimate_deadline, description: task.description,
+              category_id: task.category_id, workspace_id: task.workspace_id,
+              start_date: todayDMY, start_time: vnTime, parent_task_id: task.id,
+            }), 'utf8');
           });
         } catch (txErr) { console.error(`[recurring] Transaction error for task "${task.title}":`, txErr.message); continue; }
+        if (spawned && spawnedBytes > 0) {
+          // Charge storage against the task owner (best-effort: look up workspace owner)
+          try {
+            const owner = await queryOne(
+              'SELECT user_id FROM workspace_members WHERE workspace_id = $1 AND role = $2 LIMIT 1',
+              [task.workspace_id, 'owner']
+            );
+            if (owner?.user_id) {
+              await execute(
+                'UPDATE users SET storage_used_bytes = storage_used_bytes + $1 WHERE id = $2',
+                [spawnedBytes, owner.user_id]
+              );
+            }
+          } catch (e) { console.error('[recurring] storage accounting error:', e.message); }
+        }
         if (spawned) console.log(`[recurring] Spawned copy of task "${task.title}" for ${todayDMY}`);
       }
     } catch (e) { console.error('[recurring] scheduler error:', e); }

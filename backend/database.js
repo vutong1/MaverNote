@@ -260,7 +260,38 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='deadline_date') THEN
     ALTER TABLE tasks ADD COLUMN deadline_date DATE;
   END IF;
+  -- Unified datetime columns (migration for DBs created before commit 1b3862a)
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='start_date') THEN
+    ALTER TABLE tasks ADD COLUMN start_date TEXT DEFAULT '';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='start_time') THEN
+    ALTER TABLE tasks ADD COLUMN start_time TEXT DEFAULT '';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='end_time') THEN
+    ALTER TABLE tasks ADD COLUMN end_time TEXT DEFAULT '';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='start_datetime') THEN
+    ALTER TABLE tasks ADD COLUMN start_datetime TEXT NOT NULL DEFAULT '';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='end_datetime') THEN
+    ALTER TABLE tasks ADD COLUMN end_datetime TEXT NOT NULL DEFAULT '';
+  END IF;
 END $$;
+-- Backfill unified datetime from legacy date+time for rows still missing it.
+-- Idempotent: only touches rows where the unified value is still the default ''.
+UPDATE tasks SET start_datetime = CASE
+  WHEN start_date IS NOT NULL AND start_date <> '' AND start_time IS NOT NULL AND start_time <> '' THEN start_date || ' ' || start_time
+  WHEN start_date IS NOT NULL AND start_date <> '' THEN start_date || ' 00:00'
+  ELSE ''
+END
+WHERE start_datetime = '' AND start_date IS NOT NULL AND start_date <> '';
+UPDATE tasks SET end_datetime = CASE
+  WHEN end_date IS NOT NULL AND end_date <> '' AND end_time IS NOT NULL AND end_time <> '' THEN end_date || ' ' || end_time
+  WHEN end_date IS NOT NULL AND end_date <> '' THEN end_date || ' 00:00'
+  WHEN start_date IS NOT NULL AND start_date <> '' AND end_time IS NOT NULL AND end_time <> '' THEN start_date || ' ' || end_time
+  ELSE ''
+END
+WHERE end_datetime = '' AND ((end_date IS NOT NULL AND end_date <> '') OR (end_time IS NOT NULL AND end_time <> ''));
 CREATE OR REPLACE FUNCTION tasks_fts_update() RETURNS trigger AS $$
 BEGIN
   -- Only rebuild tsvector when text columns actually change (skip sort_order-only updates etc.)
@@ -948,7 +979,7 @@ async function initSchema() {
       col: 'workspace_id',
       ref: 'workspaces(id)',
       // Null out orphaned workspace_ids first (existing data before workspaces table existed used '')
-      cleanupSql: `UPDATE categories SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = categories.workspace_id)`,
+      cleanupSql: `UPDATE categories SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = categories.workspace_id)`,
       alterSql: `ALTER TABLE categories ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
     },
     {
@@ -957,7 +988,7 @@ async function initSchema() {
       table: 'tasks',
       col: 'workspace_id',
       ref: 'workspaces(id)',
-      cleanupSql: `UPDATE tasks SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tasks.workspace_id)`,
+      cleanupSql: `UPDATE tasks SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tasks.workspace_id)`,
       alterSql: `ALTER TABLE tasks ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
     },
     {
@@ -966,7 +997,7 @@ async function initSchema() {
       table: 'docs',
       col: 'workspace_id',
       ref: 'workspaces(id)',
-      cleanupSql: `UPDATE docs SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = docs.workspace_id)`,
+      cleanupSql: `UPDATE docs SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = docs.workspace_id)`,
       alterSql: `ALTER TABLE docs ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
     },
     {
@@ -975,7 +1006,7 @@ async function initSchema() {
       table: 'tags',
       col: 'workspace_id',
       ref: 'workspaces(id)',
-      cleanupSql: `UPDATE tags SET workspace_id = NULL WHERE workspace_id != '' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tags.workspace_id)`,
+      cleanupSql: `UPDATE tags SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tags.workspace_id)`,
       alterSql: `ALTER TABLE tags ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
     },
   ];

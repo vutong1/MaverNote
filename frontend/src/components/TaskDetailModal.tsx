@@ -382,7 +382,8 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
 
   const infoRows: { icon: React.ReactNode; label: string; field: keyof Task; value: string }[] = [
     { icon: <Calendar size={15} />, label: 'Deadline', field: 'estimate_deadline', value: task.estimate_deadline || '' },
-    { icon: <Calendar size={15} />, label: 'End Date', field: 'end_date', value: task.end_date || '' },
+    { icon: <Clock size={15} />, label: 'Start', field: 'start_datetime', value: task.start_datetime || '' },
+    { icon: <Clock size={15} />, label: 'End', field: 'end_datetime', value: task.end_datetime || '' },
     { icon: <Clock size={15} />, label: 'Time to do', field: 'time_to_do', value: task.time_to_do || '' },
     { icon: <Building2 size={15} />, label: 'Work for', field: 'work_for', value: task.work_for || '' },
     { icon: <Users size={15} />, label: 'Assignees', field: 'assignees', value: task.assignees || '' },

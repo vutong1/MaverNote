@@ -1443,7 +1443,7 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
 
 app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const existing = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
+    const existing = await db.queryOne('SELECT id, workspace_id, start_date, start_time, end_date, end_time, start_datetime, end_datetime FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
     await assertWorkspaceAccess(req.user.id, existing.workspace_id);
 
@@ -1476,6 +1476,23 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
       const p = parseDatetimeStr(req.body.end_datetime);
       if (!req.body.end_date) req.body.end_date = p.date;
       if (!req.body.end_time) req.body.end_time = p.time;
+      fields.push('end_datetime');
+    }
+    // Reverse sync: when only legacy start_date/start_time/end_date/end_time are patched,
+    // recompose the unified *_datetime fields so newer views (Today, Calendar, Gantt, Kanban)
+    // don't read stale data.
+    if (req.body.start_datetime === undefined &&
+        (req.body.start_date !== undefined || req.body.start_time !== undefined)) {
+      const sd = req.body.start_date !== undefined ? req.body.start_date : (existing.start_date || '');
+      const st = req.body.start_time !== undefined ? req.body.start_time : (existing.start_time || '');
+      req.body.start_datetime = sd && st ? `${sd} ${st}` : (sd || '');
+      fields.push('start_datetime');
+    }
+    if (req.body.end_datetime === undefined &&
+        (req.body.end_date !== undefined || req.body.end_time !== undefined)) {
+      const ed = req.body.end_date !== undefined ? req.body.end_date : (existing.end_date || '');
+      const et = req.body.end_time !== undefined ? req.body.end_time : (existing.end_time || '');
+      req.body.end_datetime = ed && et ? `${ed} ${et}` : (ed || '');
       fields.push('end_datetime');
     }
     const fieldUpdates = [];
@@ -1543,7 +1560,18 @@ app.delete('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     const existing = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
     await assertWorkspaceAccess(req.user.id, existing.workspace_id);
-    const taskBytes = Buffer.byteLength(JSON.stringify(existing), 'utf8');
+    // Walk the subtask tree so CASCADE DELETE of descendants frees their bytes too.
+    // Without this, repeated create-subtask + delete-parent leaks user storage quota.
+    const descendants = await db.queryAll(`
+      WITH RECURSIVE subtree AS (
+        SELECT * FROM tasks WHERE id = $1
+        UNION ALL
+        SELECT t.* FROM tasks t INNER JOIN subtree s ON t.parent_task_id = s.id
+      ) SELECT * FROM subtree`, [req.params.id]);
+    const taskBytes = descendants.reduce(
+      (sum, row) => sum + Buffer.byteLength(JSON.stringify(row), 'utf8'),
+      0,
+    );
     // Collect mirror targets BEFORE delete — ON DELETE CASCADE will drop pairs otherwise
     const mirrorTargets = await collectMirrorDeleteTargets(req.params.id);
     await db.transaction(async (client) => {
@@ -4830,8 +4858,16 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
     }
     if (importTasks.length > 1000) return res.status(400).json({ error: 'Max 1000 tasks per import' });
 
+    const validTasks = importTasks.filter(t => t.title && String(t.title).trim());
+    const estimatedBytes = Buffer.byteLength(JSON.stringify(validTasks), 'utf8');
+
     const created = [];
     await db.transaction(async (client) => {
+      // Check storage quota BEFORE insert (inside txn so row lock held)
+      const quota = await checkStorageQuotaClient(client, req.user.id, estimatedBytes);
+      if (!quota.allowed) {
+        throw Object.assign(new Error('Storage quota exceeded'), { httpStatus: 413, quota });
+      }
       // Lock workspace row to serialise concurrent imports (prevents task_number race)
       await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspace_id]);
       let nextNum = ((await client.queryOne('SELECT COALESCE(MAX(task_number), 0) as m FROM tasks WHERE workspace_id = $1', [workspace_id])).m || 0) + 1;
@@ -4839,7 +4875,6 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
 
       const defaultDate = vietnamDateStr();
       // Batch insert in chunks of 100 using multi-row VALUES
-      const validTasks = importTasks.filter(t => t.title && String(t.title).trim());
       const CHUNK = 100;
       for (let offset = 0; offset < validTasks.length; offset += CHUNK) {
         const chunk = validTasks.slice(offset, offset + CHUNK);
@@ -4850,13 +4885,16 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
           const id = uuidv4();
           const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
           const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
-          const startDt = (t.start_date || defaultDate) + ' 00:00';
-          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, '', '', $${pIdx++}, '', '[]'::jsonb, $${pIdx++})`);
+          const startTime = t.start_time || '00:00';
+          const startDt = (t.start_date || defaultDate) + ' ' + startTime;
+          // Populate end_datetime from end_date when provided so new views see data immediately
+          const endDt = t.end_date ? (t.end_date + ' ' + (t.end_time || '00:00')) : '';
+          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '[]'::jsonb, $${pIdx++})`);
           params.push(id, nextNum++, String(t.title).trim(), priority, status,
             t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
             t.estimate_deadline || '', t.end_date || '', t.description || '',
             t.external_links || '', t.result || '', t.category_id || null,
-            nextOrd++, t.start_date || defaultDate, startDt, workspace_id);
+            nextOrd++, t.start_date || defaultDate, startTime, t.end_time || '', startDt, endDt, workspace_id);
           created.push(id);
         }
         await client.execute(
@@ -4865,6 +4903,7 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
           params
         );
       }
+      await addStorageClient(client, req.user.id, estimatedBytes);
     });
     res.json({ success: true, imported: created.length, ids: created });
   } catch (err) {
