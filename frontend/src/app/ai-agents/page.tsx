@@ -31,6 +31,8 @@ import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
+import OrgChart, { AgentData } from './OrgChart';
+import { Plus } from 'lucide-react';
 
 interface ToolDef {
   name: string;
@@ -171,6 +173,48 @@ function AiAgentsInner() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [agents, setAgents] = useState<AgentData[]>([
+    {
+      id: 'ceo',
+      name: 'Orchestrator Agent',
+      role: 'CEO / Router',
+      description: 'Understands your requests in /notes and delegates work to specialized agents.',
+      gradient: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+      isCore: true,
+      parentId: null,
+      toolsCount: 0,
+    },
+    {
+      id: 'tasks',
+      name: 'Tasks Agent',
+      role: 'Project Manager',
+      description: 'Manages tasks, categories, documents, sprints, and shares.',
+      gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
+      isCore: true,
+      parentId: 'ceo',
+      toolsCount: 0,
+    },
+    {
+      id: 'money',
+      name: 'Finance Agent',
+      role: 'CFO',
+      description: 'Manages personal finances, jars, transactions, and assets.',
+      gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
+      isCore: true,
+      parentId: 'ceo',
+      toolsCount: 0,
+    },
+    {
+      id: 'relationship',
+      name: 'Relationship Agent',
+      role: 'CRM Director',
+      description: 'Manages personal relationships, contacts, and karma scores.',
+      gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
+      isCore: true,
+      parentId: 'ceo',
+      toolsCount: 0,
+    }
+  ]);
 
   const [extraInstructionsTasks, setExtraInstructionsTasks] = useState('');
   const [extraInstructionsMoney, setExtraInstructionsMoney] = useState('');
@@ -252,6 +296,14 @@ function AiAgentsInner() {
           return tb - ta;
         });
       setExecDocs(results);
+      
+      // Update tool counts
+      setAgents(prev => prev.map(a => {
+        if (a.id === 'tasks') return { ...a, toolsCount: cfgData.all_tools?.length || 0 };
+        if (a.id === 'money') return { ...a, toolsCount: cfgData.all_tools_finance?.length || 0 };
+        if (a.id === 'relationship') return { ...a, toolsCount: cfgData.all_tools_relationship?.length || 0 };
+        return a;
+      }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load');
     } finally {
@@ -370,7 +422,32 @@ function AiAgentsInner() {
         {/* Content Area */}
         <main className="flex-1 min-w-0 pb-20">
           <div className="bg-[var(--background)] rounded-3xl border border-[var(--border-color)] shadow-sm overflow-hidden min-h-[600px]">
-            {tab === 'overview' && <OverviewTab execDocs={execDocs} loading={loading} />}
+            {tab === 'overview' && (
+              <CompanyStructureTab 
+                execDocs={execDocs} 
+                loading={loading} 
+                agents={agents}
+                onEdit={(id) => {
+                  if (['tasks', 'money', 'relationship'].includes(id)) {
+                    setAgentCfgTab(id as AgentId);
+                    setTab('prompt');
+                  } else if (id !== 'ceo') {
+                    alert('Editing custom agents coming soon!');
+                  }
+                }}
+                onAddSubordinate={(parentId) => {
+                  const newId = `agent_${Date.now()}`;
+                  setAgents([...agents, {
+                    id: newId,
+                    name: 'New Agent',
+                    role: 'Specialist',
+                    description: 'A new specialized agent.',
+                    parentId,
+                    toolsCount: 0,
+                  }]);
+                }}
+              />
+            )}
             {tab === 'prompt' && (
               <PromptTab
                 agentTab={agentCfgTab}
@@ -511,80 +588,29 @@ function AiAgentsInner() {
 
 // -- Overview Tab --
 
-function OverviewTab({ execDocs, loading }: { execDocs: Doc[]; loading: boolean }) {
-  const [expandedAgent, setExpandedAgent] = useState<AgentId | null>(null);
-
+function CompanyStructureTab({ execDocs, loading, agents, onEdit, onAddSubordinate }: { execDocs: Doc[]; loading: boolean; agents: AgentData[]; onEdit: (id: string) => void; onAddSubordinate: (id: string) => void; }) {
   return (
     <div className="p-8 space-y-10">
       <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-3xl p-8 flex flex-col md:flex-row items-center md:items-start gap-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-[var(--primary)]/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
         <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-indigo-600 flex items-center justify-center shadow-lg shrink-0 z-10">
-          <Sparkles size={28} className="text-white" />
+          <Brain size={28} className="text-white" />
         </div>
-        <div className="text-center md:text-left z-10">
-          <h2 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">Ecosystem Architecture</h2>
-          <p className="text-[14px] text-[var(--text-secondary)] mt-2 max-w-2xl leading-relaxed">
-            MaverNote runs 3 specialized AI agents in isolation. Each agent possesses distinct tools and context boundaries to ensure absolute data privacy and focused intelligence. Configure individual parameters in the sidebar.
+        <div className="text-center md:text-left z-10 flex-1">
+          <h2 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">AI Company Workspace</h2>
+          <p className="text-[14px] text-[var(--text-secondary)] mt-2 leading-relaxed">
+            Design your ideal AI-First company structure. Add specialized agents, assign them to departments, and connect them to specific tools.
           </p>
+        </div>
+        <div className="z-10 shrink-0">
+          <button onClick={() => onAddSubordinate('ceo')} className="bg-[var(--primary)] text-white px-5 py-2.5 rounded-xl font-bold text-[13px] shadow-lg shadow-[var(--primary)]/20 hover:opacity-90 flex items-center gap-2">
+             <Plus size={16} /> New Agent
+          </button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {(Object.entries(AGENTS_META) as [AgentId, typeof AGENTS_META.tasks][]).map(([id, agent]) => (
-          <div
-            key={id}
-            className="group relative bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-3xl overflow-hidden transition-all duration-300 hover:shadow-xl hover:shadow-black/5"
-            style={{ borderColor: expandedAgent === id ? agent.color : undefined }}
-          >
-            <div className="absolute top-0 left-0 w-full h-1" style={{ background: agent.gradient }} />
-            <div className="p-6">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-sm transition-transform duration-300 group-hover:scale-105" style={{ background: agent.gradient }}>
-                  {agent.icon}
-                </div>
-                <div>
-                  <h3 className="text-[16px] font-bold tracking-tight">{agent.name}</h3>
-                  <span className="inline-block mt-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: `${agent.color}15`, color: agent.color }}>
-                    {agent.badge}
-                  </span>
-                </div>
-              </div>
-              <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed min-h-[60px]">
-                {agent.description}
-              </p>
-              
-              <div className="mt-6 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--sidebar-hover)] px-2.5 py-1 rounded-lg">
-                  <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                  Online
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setExpandedAgent(expandedAgent === id ? null : id)}
-                  className="text-[13px] font-semibold flex items-center gap-1 transition-colors hover:opacity-80"
-                  style={{ color: agent.color }}
-                >
-                  {expandedAgent === id ? 'Hide Prompts' : 'View Prompts'}
-                  {expandedAgent === id ? <ChevronUp size={16} /> : <ChevronRight size={16} />}
-                </button>
-              </div>
-            </div>
-
-            <div className={`overflow-hidden transition-all duration-300 ${expandedAgent === id ? 'max-h-[500px] border-t border-[var(--border-color)]' : 'max-h-0'}`}>
-              <div className="p-6 bg-[var(--sidebar-bg)]/50 space-y-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-2">
-                  Actionable Prompts
-                </div>
-                {agent.examples.map((ex, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <div className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ background: agent.color }} />
-                    <p className="text-[13px] text-[var(--text-secondary)] leading-snug">{ex}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ))}
+      <div className="mt-6">
+        <OrgChart agents={agents} onEdit={onEdit} onAddSubordinate={onAddSubordinate} />
       </div>
 
       <div className="pt-6 border-t border-[var(--border-color)]">
