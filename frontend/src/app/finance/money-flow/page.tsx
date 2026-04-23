@@ -11,7 +11,6 @@ import {
   DollarSign, CreditCard, Repeat,
   BarChart3, PiggyBank, Flame, Info, Coins,
 } from 'lucide-react';
-import MoneyAssistantChat from '@/components/MoneyAssistantChat';
 import {
   FinanceMoneyFormatProvider,
   useFinanceMoneyFormat,
@@ -1350,10 +1349,6 @@ export default function MoneyFlowPage() {
         </Modal>
       )}
 
-      <MoneyAssistantChat
-        financeTab="money_flow"
-        onAfterAgentAction={loadAll}
-      />
     </div>
     </FinanceMoneyFormatProvider>
   );
