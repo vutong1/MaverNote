@@ -481,20 +481,45 @@ function DateTimePickerCell({
   );
 
   // Display
-  const displayDate = strValue.split(' ')[0] ?? '';
+  const rawDate = strValue.split(' ')[0] ?? '';
   const displayTime = strValue.split(' ')[1] ?? '';
+  const parsed = parseTaskDate(rawDate);
+  const todayRef = startOfDay(new Date());
+  const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let prettyDate = rawDate;
+  let relClass = '';
+  if (parsed) {
+    const diffDays = Math.round((startOfDay(parsed).getTime() - todayRef.getTime()) / 86400000);
+    if (diffDays === 0) { prettyDate = 'Today'; relClass = 'text-[var(--primary)] font-medium'; }
+    else if (diffDays === 1) prettyDate = 'Tomorrow';
+    else if (diffDays === -1) { prettyDate = 'Yesterday'; relClass = 'text-red-500'; }
+    else if (diffDays < -1) { relClass = 'text-red-500'; }
+    if (diffDays !== 0 && diffDays !== 1 && diffDays !== -1) {
+      const sameYear = parsed.getFullYear() === todayRef.getFullYear();
+      prettyDate = sameYear
+        ? `${parsed.getDate()} ${MONTHS_SHORT[parsed.getMonth()]}`
+        : `${parsed.getDate()} ${MONTHS_SHORT[parsed.getMonth()]} ${String(parsed.getFullYear()).slice(-2)}`;
+    }
+  }
+  const fullTitle = rawDate ? `${rawDate}${displayTime ? ' ' + displayTime : ''}` : '';
 
   return (
     <>
-      <div ref={anchorRef} role="button" tabIndex={0}
-        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1"
+      <div ref={anchorRef} role="button" tabIndex={0} title={fullTitle}
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-1 -mx-1 py-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1.5"
         onPointerDown={e => e.stopPropagation()}
         onClick={e => { e.stopPropagation(); openPicker(); }}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openPicker(); } }}>
-        {displayDate ? (
-          <span className="flex items-center gap-1 tabular-nums">
-            <CalendarClock size={11} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden />
-            {displayDate}{displayTime ? <span className="text-[var(--text-tertiary)]"> {displayTime}</span> : null}
+        {rawDate ? (
+          <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+            <CalendarClock size={11} className={`shrink-0 ${relClass ? relClass : 'text-[var(--text-tertiary)]'}`} aria-hidden />
+            <span className={relClass || undefined}>{prettyDate}</span>
+            {displayTime ? (
+              <>
+                <span className="text-[var(--text-tertiary)]/60" aria-hidden>·</span>
+                <span className="text-[var(--text-tertiary)]">{displayTime}</span>
+              </>
+            ) : null}
           </span>
         ) : (
           <span className="text-[var(--text-tertiary)]">—</span>
