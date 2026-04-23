@@ -452,8 +452,54 @@ function getTools(toolsDisabled = []) {
               additionalProperties: { type: 'string' },
               description: 'Keys must be custom column UUIDs from context.columnHints',
             },
+            parent_task_id: { type: 'string', description: 'ID of the parent task — set this to create a sub-task under an existing task' },
           },
           required: ['title'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_subtask',
+        description: 'Create one or more sub-tasks under a parent task. Use this whenever the user asks to break a task into sub-tasks or add child tasks.',
+        parameters: {
+          type: 'object',
+          properties: {
+            parent_task_id: { type: 'string', description: 'ID of the parent task' },
+            subtasks: {
+              type: 'array',
+              description: 'List of sub-tasks to create under the parent',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  priority: { type: 'string', enum: ['Important', 'Normal', 'Low'] },
+                  status: { type: 'string', enum: ['Completed', 'In process', 'Stalled', 'Todo'] },
+                  notes: { type: 'string' },
+                  estimate_deadline: { type: 'string', description: 'DD/MM/YYYY' },
+                  description: { type: 'string' },
+                  assignees: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['parent_task_id', 'subtasks'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'list_subtasks',
+        description: 'List all sub-tasks of a given parent task.',
+        parameters: {
+          type: 'object',
+          properties: {
+            parent_task_id: { type: 'string', description: 'ID of the parent task' },
+          },
+          required: ['parent_task_id'],
         },
       },
     },
@@ -845,6 +891,7 @@ function getTools(toolsDisabled = []) {
                   notes: { type: 'string' },
                   assignees: { type: 'string' },
                   description: { type: 'string' },
+                  parent_task_id: { type: 'string', description: 'Parent task id for sub-tasks' },
                 },
                 required: ['title'],
               },
@@ -1169,6 +1216,10 @@ async function executeTool(name, rawArgs, context) {
           const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [b.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${b.category_id} not found` };
         }
+        if (b.parent_task_id) {
+          const parentCheck = await queryOne('SELECT id FROM tasks WHERE id = $1 AND workspace_id = $2', [b.parent_task_id, workspaceId]);
+          if (!parentCheck) return { error: `Parent task ${b.parent_task_id} not found` };
+        }
         const estimatedBytes = Buffer.byteLength(JSON.stringify(b), 'utf8');
         const quotaCheck = await aiCheckStorageQuota(context.user_id, estimatedBytes);
         if (!quotaCheck.allowed) return { error: `Storage quota exceeded (${quotaCheck.current}/${quotaCheck.limit} bytes)` };
@@ -1189,8 +1240,8 @@ async function executeTool(name, rawArgs, context) {
           const autoStartDatetime = b.start_datetime || (autoStartDate + ' ' + autoStartTime);
           const autoEndDatetime = b.end_datetime || (b.end_date ? b.end_date + ' ' + (b.end_time || '00:00') : '');
           await client.execute(
-            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
+            `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
             [
               id,
               maxNum.next,
@@ -1218,11 +1269,13 @@ async function executeTool(name, rawArgs, context) {
               autoEndDatetime,
               '[]',
               workspaceId,
+              b.parent_task_id || null,
             ]
           );
         });
         await aiAddStorage(context.user_id, estimatedBytes);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [id]));
+        context.broadcastEntityChange?.(workspaceId, 'task', 'create', id, task);
         return { ok: true, task };
       }
       case 'update_task': {
@@ -1288,6 +1341,7 @@ async function executeTool(name, rawArgs, context) {
         params.push(args.task_id);
         await execute(`UPDATE tasks SET ${updates.join(', ')} WHERE id = $${idx}`, params);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]));
+        context.broadcastEntityChange?.(workspaceId, 'task', 'update', args.task_id, task);
         return { ok: true, task };
       }
       case 'delete_task': {
@@ -1295,6 +1349,7 @@ async function executeTool(name, rawArgs, context) {
         if (!existing || existing.workspace_id !== workspaceId) return { error: 'Task not found' };
         await execute('DELETE FROM reminder_delivery_log WHERE task_id = $1', [args.task_id]);
         await execute('DELETE FROM tasks WHERE id = $1', [args.task_id]);
+        context.broadcastEntityChange?.(workspaceId, 'task', 'delete', args.task_id, { id: args.task_id });
         return { ok: true, deleted: args.task_id };
       }
       case 'delete_tasks': {
@@ -1313,7 +1368,63 @@ async function executeTool(name, rawArgs, context) {
           }
           return ownedIds;
         });
+        context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', { deletedIds: removed });
         return { ok: true, deleted_ids: removed };
+      }
+      case 'list_subtasks': {
+        const parentCheck = await queryOne('SELECT id FROM tasks WHERE id = $1 AND workspace_id = $2', [args.parent_task_id, workspaceId]);
+        if (!parentCheck) return { error: 'Parent task not found' };
+        const subtasks = (await queryAll('SELECT * FROM tasks WHERE parent_task_id = $1 ORDER BY sort_order, task_number', [args.parent_task_id])).map(parseTaskRow);
+        return { subtasks, count: subtasks.length };
+      }
+      case 'create_subtask': {
+        const { parent_task_id, subtasks: inputSubtasks } = args;
+        const parentRow = await queryOne('SELECT * FROM tasks WHERE id = $1 AND workspace_id = $2', [parent_task_id, workspaceId]);
+        if (!parentRow) return { error: `Parent task ${parent_task_id} not found` };
+        const parent = parseTaskRow(parentRow);
+        const validSubtasks = (inputSubtasks || []).filter(s => s && s.title);
+        if (validSubtasks.length === 0) return { error: 'subtasks array with at least one title is required' };
+        const bulkBytes = Buffer.byteLength(JSON.stringify(validSubtasks), 'utf8');
+        const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
+        if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
+        const created = [];
+        await transaction(async (client) => {
+          await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
+          const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+          const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE parent_task_id = $1', [parent_task_id])).next;
+          let offset = 0;
+          for (const s of validSubtasks) {
+            const id = uuidv4();
+            const autoSD = vnDateStr();
+            const autoST = vnTimeStr();
+            await client.execute(
+              `INSERT INTO tasks (id, task_number, title, priority, status, work_for, assignees, notes, estimate_deadline, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '{}', $13, $14, '', $15, '', '[]', $16, $17)`,
+              [
+                id, baseNum + offset,
+                String(s.title).slice(0, 500),
+                s.priority || 'Normal',
+                s.status || 'Todo',
+                parent.work_for || '',
+                s.assignees || '',
+                s.notes || '',
+                s.estimate_deadline || '',
+                s.description || '',
+                parent.category_id || null,
+                baseOrder + offset,
+                autoSD, autoST,
+                autoSD + ' ' + autoST,
+                workspaceId,
+                parent_task_id,
+              ]
+            );
+            created.push({ id, title: s.title });
+            offset++;
+          }
+        });
+        await aiAddStorage(context.user_id, bulkBytes);
+        context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', {});
+        return { ok: true, parent_task_id, created: created.length, subtasks: created };
       }
       case 'reorder_tasks': {
         const ids = (args.task_ids || []).filter(id => typeof id === 'string');
@@ -1335,6 +1446,7 @@ async function executeTool(name, rawArgs, context) {
             );
           }
         }
+        context.broadcastEntityChange?.(workspaceId, 'task', 'reorder', 'batch', { taskIds: ids });
         return { ok: true };
       }
       case 'create_category': {
@@ -1356,6 +1468,7 @@ async function executeTool(name, rawArgs, context) {
           [id, String(args.name).trim(), typeVal, pid, maxOrder.next, workspaceId]
         );
         const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [id]);
+        context.broadcastEntityChange?.(workspaceId, 'category', 'create', id, cat);
         return { category: cat };
       }
       case 'update_category': {
@@ -1389,6 +1502,7 @@ async function executeTool(name, rawArgs, context) {
           }
         });
         const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [args.category_id]);
+        context.broadcastEntityChange?.(workspaceId, 'category', 'update', args.category_id, cat);
         return { category: cat };
       }
       case 'delete_category': {
@@ -1448,6 +1562,7 @@ async function executeTool(name, rawArgs, context) {
             [allIds]
           );
         });
+        context.broadcastEntityChange?.(workspaceId, 'category', 'delete', args.category_id, { id: args.category_id, deletedIds: allIds });
         return { ok: true, deleted: args.category_id };
       }
       case 'list_docs': {
@@ -1727,6 +1842,7 @@ async function executeTool(name, rawArgs, context) {
         });
         await aiAddStorage(context.user_id, dupBytes);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [newId]));
+        context.broadcastEntityChange?.(workspaceId, 'task', 'create', newId, task);
         return { task };
       }
       case 'set_task_reminders': {
@@ -1736,6 +1852,7 @@ async function executeTool(name, rawArgs, context) {
         const stored = normalizeRemindersForStore(Array.isArray(reminders) ? reminders : []);
         await execute("UPDATE tasks SET reminders = $1, updated_at = NOW() WHERE id = $2", [JSON.stringify(stored), task_id]);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [task_id]));
+        context.broadcastEntityChange?.(workspaceId, 'task', 'update', task_id, task);
         return { task };
       }
       case 'bulk_move_tasks': {
@@ -1757,6 +1874,7 @@ async function executeTool(name, rawArgs, context) {
           );
           moved.push(id);
         }
+        if (moved.length > 0) context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', {});
         return { moved: moved.length, failed: failed.length, movedIds: moved, failedIds: failed };
       }
       case 'bulk_import_tasks': {
@@ -1800,6 +1918,7 @@ async function executeTool(name, rawArgs, context) {
           }
         });
         await aiAddStorage(context.user_id, bulkBytes);
+        context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', {});
         return { created: created.length, tasks: created };
       }
       case 'execute_task': {
@@ -1830,6 +1949,7 @@ async function executeTool(name, rawArgs, context) {
         );
         // Mark task In process immediately
         await execute("UPDATE tasks SET status = $1, result = $2, updated_at = NOW() WHERE id = $3", ['In process', `Execution doc: ${docId}`, task.id]);
+        context.broadcastEntityChange?.(workspaceId, 'task', 'update', task.id, { id: task.id, status: 'In process' });
         return {
           task,
           execution_doc_id: docId,
@@ -1873,7 +1993,8 @@ Rules:
 - If the user does not specify a field, omit it or leave it empty — do not invent data.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
-- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user).
+- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
+- create_task also accepts parent_task_id to attach a single task as a sub-task of an existing task.
 - execute_task: when you call it, you will receive the task object and an execution_doc_id. Read the task content, perform the real intellectual work in your own reasoning, call update_doc with the full Markdown result, call update_task to mark Completed, then tell the user the task is done and give them the doc id.
 - After actions, reply briefly in the user's language confirming what you did (task titles, ids if helpful). Use Markdown in replies (headings, lists, bold) when it improves clarity.
 
