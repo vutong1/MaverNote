@@ -409,7 +409,7 @@ function AiAgentsInner() {
                 disabledTasks={disabledToolsTasks}
                 disabledMoney={disabledToolsMoney}
                 disabledRelationship={disabledToolsRelationship}
-                onToggleTask={(name) => {
+                onToggleTask={(name: string) => {
                   setDisabledToolsTasks((prev) => {
                     const next = new Set(prev);
                     if (next.has(name)) next.delete(name);
@@ -417,7 +417,7 @@ function AiAgentsInner() {
                     return next;
                   });
                 }}
-                onToggleMoney={(name) => {
+                onToggleMoney={(name: string) => {
                   setDisabledToolsMoney((prev) => {
                     const next = new Set(prev);
                     if (next.has(name)) next.delete(name);
@@ -425,7 +425,7 @@ function AiAgentsInner() {
                     return next;
                   });
                 }}
-                onToggleRelationship={(name) => {
+                onToggleRelationship={(name: string) => {
                   setDisabledToolsRelationship((prev) => {
                     const next = new Set(prev);
                     if (next.has(name)) next.delete(name);
@@ -672,7 +672,23 @@ function PromptTab({
   saving,
   showBase,
   onToggleBase,
-}: any) {
+}: {
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  basePromptTasks: string;
+  basePromptMoney: string;
+  basePromptRelationship: string;
+  extraTasks: string;
+  extraMoney: string;
+  extraRelationship: string;
+  onExtraTasksChange: (v: string) => void;
+  onExtraMoneyChange: (v: string) => void;
+  onExtraRelationshipChange: (v: string) => void;
+  onSave: () => void;
+  saving: boolean;
+  showBase: boolean;
+  onToggleBase: () => void;
+}) {
   const meta = AGENTS_META[agentTab as AgentId];
   const basePrompt = agentTab === 'tasks' ? basePromptTasks : agentTab === 'money' ? basePromptMoney : basePromptRelationship;
   const extra = agentTab === 'tasks' ? extraTasks : agentTab === 'money' ? extraMoney : extraRelationship;
@@ -770,7 +786,21 @@ function ToolsTab({
   onToggleRelationship,
   onSave,
   saving,
-}: any) {
+}: {
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  taskTools: ToolDef[];
+  financeTools: ToolDef[];
+  relationshipTools: ToolDef[];
+  disabledTasks: Set<string>;
+  disabledMoney: Set<string>;
+  disabledRelationship: Set<string>;
+  onToggleTask: (name: string) => void;
+  onToggleMoney: (name: string) => void;
+  onToggleRelationship: (name: string) => void;
+  onSave: () => void;
+  saving: boolean;
+}) {
   const tools = agentTab === 'tasks' ? taskTools : agentTab === 'money' ? financeTools : relationshipTools;
   const disabled = agentTab === 'tasks' ? disabledTasks : agentTab === 'money' ? disabledMoney : disabledRelationship;
   const onToggle = agentTab === 'tasks' ? onToggleTask : agentTab === 'money' ? onToggleMoney : onToggleRelationship;
@@ -891,7 +921,44 @@ function ConfigTab({
   onClearApiKey,
   saving,
   isAdmin,
-}: any) {
+}: {
+  agentTab: AgentId;
+  onAgentTabChange: (id: AgentId) => void;
+  modelTasks: string;
+  modelMoney: string;
+  modelRelationship: string;
+  onModelTasksChange: (v: string) => void;
+  onModelMoneyChange: (v: string) => void;
+  onModelRelationshipChange: (v: string) => void;
+  temperatureTasks: number;
+  temperatureMoney: number;
+  temperatureRelationship: number;
+  onTempTasksChange: (v: number) => void;
+  onTempMoneyChange: (v: number) => void;
+  onTempRelationshipChange: (v: number) => void;
+  maxRoundsTasks: number;
+  maxRoundsMoney: number;
+  maxRoundsRelationship: number;
+  onMaxRoundsTasksChange: (v: number) => void;
+  onMaxRoundsMoneyChange: (v: number) => void;
+  onMaxRoundsRelationshipChange: (v: number) => void;
+  maxRoundsStreamTasks: number;
+  maxRoundsStreamMoney: number;
+  maxRoundsStreamRelationship: number;
+  onMaxRoundsStreamTasksChange: (v: number) => void;
+  onMaxRoundsStreamMoneyChange: (v: number) => void;
+  onMaxRoundsStreamRelationshipChange: (v: number) => void;
+  apiKey: string;
+  onApiKeyChange: (v: string) => void;
+  showApiKey: boolean;
+  onToggleShowApiKey: () => void;
+  apiKeySet: boolean;
+  apiKeyHint: string;
+  onSave: () => void;
+  onClearApiKey: () => void;
+  saving: boolean;
+  isAdmin: boolean;
+}) {
   const model = agentTab === 'tasks' ? modelTasks : agentTab === 'money' ? modelMoney : modelRelationship;
   const onModelChange = agentTab === 'tasks' ? onModelTasksChange : agentTab === 'money' ? onModelMoneyChange : onModelRelationshipChange;
   const temperature = agentTab === 'tasks' ? temperatureTasks : agentTab === 'money' ? temperatureMoney : temperatureRelationship;
