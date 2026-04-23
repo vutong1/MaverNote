@@ -51,10 +51,14 @@ const DOCK_ITEMS: DockItem[] = [
 ];
 
 const BASE = 44;
-const PEAK = 72;
+const PEAK = 80;
 // Bandwidth: icons within this pixel distance from cursor get magnified.
-// ~3 icon widths gives the classic macOS dock spread.
-const MAG_BANDWIDTH = BASE * 3;
+// ~2.8 icon widths gives the classic macOS dock spread.
+const MAG_BANDWIDTH = BASE * 2.8;
+// Gap between rest icons along the dock axis.
+const ICON_GAP = 6;
+// Float distance from screen edge (macOS dock hovers above the edge).
+const EDGE_FLOAT = 8;
 
 // Continuous cosine falloff — matches macOS dock magnification curve.
 // dist: pixel distance from cursor to icon's rest center (along dock axis).
@@ -70,87 +74,80 @@ function dockScaleByDistance(dist: number | null): number {
 
 // ── Position styles for each edge ───────────────────────────────────────────
 function getWrapperStyle(edge: DockEdge): React.CSSProperties {
+  const base: React.CSSProperties = { position: 'fixed', display: 'flex', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
   switch (edge) {
-    case 'bottom': return { position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
-    case 'top':    return { position: 'fixed', top: 0,    left: '50%', transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column-reverse', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
-    case 'left':   return { position: 'fixed', left: 0,   top: '50%',  transform: 'translateY(-50%)', display: 'flex', flexDirection: 'row-reverse', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
-    case 'right':  return { position: 'fixed', right: 0,  top: '50%',  transform: 'translateY(-50%)', display: 'flex', flexDirection: 'row',         alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
+    case 'bottom': return { ...base, bottom: EDGE_FLOAT, left: '50%', transform: 'translateX(-50%)', flexDirection: 'column' };
+    case 'top':    return { ...base, top: EDGE_FLOAT,    left: '50%', transform: 'translateX(-50%)', flexDirection: 'column-reverse' };
+    case 'left':   return { ...base, left: EDGE_FLOAT,   top: '50%',  transform: 'translateY(-50%)', flexDirection: 'row-reverse' };
+    case 'right':  return { ...base, right: EDGE_FLOAT,  top: '50%',  transform: 'translateY(-50%)', flexDirection: 'row' };
   }
 }
 
 function getPanelStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties {
   const glass: React.CSSProperties = {
     pointerEvents: 'auto',
-    background: 'color-mix(in srgb, var(--sidebar-bg) 78%, transparent)',
-    backdropFilter: 'blur(28px) saturate(190%)',
-    WebkitBackdropFilter: 'blur(28px) saturate(190%)',
-    border: '1px solid var(--border-color)',
+    background: 'color-mix(in srgb, var(--sidebar-bg) 62%, transparent)',
+    backdropFilter: 'blur(42px) saturate(200%)',
+    WebkitBackdropFilter: 'blur(42px) saturate(200%)',
+    border: '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
   };
 
+  // Collapse slides the panel entirely off-edge (edge + float distance).
   const collapseTranslate = {
-    bottom: `translateY(${collapsed ? 'calc(100% + 4px)' : '0'})`,
-    top:    `translateY(${collapsed ? 'calc(-100% - 4px)' : '0'})`,
-    left:   `translateX(${collapsed ? 'calc(-100% - 4px)' : '0'})`,
-    right:  `translateX(${collapsed ? 'calc(100% + 4px)' : '0'})`,
+    bottom: `translateY(${collapsed ? `calc(100% + ${EDGE_FLOAT + 4}px)` : '0'})`,
+    top:    `translateY(${collapsed ? `calc(-100% - ${EDGE_FLOAT + 4}px)` : '0'})`,
+    left:   `translateX(${collapsed ? `calc(-100% - ${EDGE_FLOAT + 4}px)` : '0'})`,
+    right:  `translateX(${collapsed ? `calc(100% + ${EDGE_FLOAT + 4}px)` : '0'})`,
   }[edge];
 
-  const radius = {
-    bottom: '20px 20px 0 0',
-    top:    '0 0 20px 20px',
-    left:   '0 20px 20px 0',
-    right:  '20px 0 0 20px',
-  }[edge];
+  // Full pill radius — macOS dock is a uniform rounded rectangle, not edge-flush.
+  const radius = '22px';
 
-  const borderRemove = {
-    bottom: { borderBottom: 'none' },
-    top:    { borderTop: 'none' },
-    left:   { borderLeft: 'none' },
-    right:  { borderRight: 'none' },
-  }[edge];
-
-  const shadow = {
-    bottom: '0 -4px 32px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 12%, transparent)',
-    top:    '0 4px 32px var(--shadow-color), inset 0 -1px 0 color-mix(in srgb, white 12%, transparent)',
-    left:   '4px 0 32px var(--shadow-color), inset -1px 0 0 color-mix(in srgb, white 12%, transparent)',
-    right:  '-4px 0 32px var(--shadow-color), inset 1px 0 0 color-mix(in srgb, white 12%, transparent)',
-  }[edge];
+  const shadow = [
+    '0 10px 40px -4px var(--shadow-color)',
+    '0 2px 8px -2px rgba(0,0,0,0.18)',
+    'inset 0 1px 0 color-mix(in srgb, white 18%, transparent)',
+    'inset 0 -1px 0 color-mix(in srgb, black 14%, transparent)',
+  ].join(', ');
 
   const isHoriz = edge === 'bottom' || edge === 'top';
   const layout: React.CSSProperties = isHoriz
-    ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: '10px 12px 12px' }
-    : { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, padding: '12px 10px 12px 12px' };
+    ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: ICON_GAP, padding: '8px 10px' }
+    : { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: ICON_GAP, padding: '10px 8px' };
 
   return {
     ...glass,
     ...layout,
-    ...borderRemove,
     borderRadius: radius,
     boxShadow: shadow,
     transform: collapseTranslate,
     opacity: collapsed ? 0 : 1,
-    transition: 'transform 0.38s cubic-bezier(0.34,1.38,0.64,1), opacity 0.22s ease',
+    transition: 'transform 0.42s cubic-bezier(0.34,1.38,0.64,1), opacity 0.22s ease',
+    willChange: 'transform',
   };
 }
 
-function getHandleStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties {
+function getHandleStyle(edge: DockEdge, _collapsed: boolean): React.CSSProperties {
   const base: React.CSSProperties = {
     pointerEvents: 'auto',
-    background: 'color-mix(in srgb, var(--sidebar-bg) 85%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    border: '1px solid var(--border-color)',
+    background: 'color-mix(in srgb, var(--sidebar-bg) 75%, transparent)',
+    backdropFilter: 'blur(20px) saturate(180%)',
+    WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+    border: '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
     zIndex: 1,
+    boxShadow: '0 4px 12px -2px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 14%, transparent)',
   };
+  // Pill-shaped handle floating next to the dock.
   switch (edge) {
-    case 'bottom': return { ...base, width: 56, height: 14, borderRadius: '6px 6px 0 0', borderBottom: 'none', marginTop: collapsed ? 0 : -1 };
-    case 'top':    return { ...base, width: 56, height: 14, borderRadius: '0 0 6px 6px', borderTop: 'none',    marginBottom: collapsed ? 0 : -1 };
-    case 'left':   return { ...base, width: 14, height: 56, borderRadius: '0 6px 6px 0', borderLeft: 'none',   marginRight: collapsed ? 0 : -1 };
-    case 'right':  return { ...base, width: 14, height: 56, borderRadius: '6px 0 0 6px', borderRight: 'none',  marginLeft: collapsed ? 0 : -1 };
+    case 'bottom': return { ...base, width: 44, height: 12, borderRadius: 6, marginTop: 6 };
+    case 'top':    return { ...base, width: 44, height: 12, borderRadius: 6, marginBottom: 6 };
+    case 'left':   return { ...base, width: 12, height: 44, borderRadius: 6, marginRight: 6 };
+    case 'right':  return { ...base, width: 12, height: 44, borderRadius: 6, marginLeft: 6 };
   }
 }
 
@@ -225,6 +222,9 @@ export default function RightDock() {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem('dock_edge', edge);
+    // Stale centers on layout change; recompute on next mouse enter.
+    restCentersRef.current = [];
+    setCursorAxis(null);
   }, [edge, mounted]);
 
   // Close picker on outside click
@@ -506,8 +506,19 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
   // While the cursor is in the dock, size follows the cursor in real-time
   // (no transition on width/height). On enter/leave, spring back smoothly.
   const sizeTransition = magnifying
-    ? 'border-radius 0.12s ease, background 0.12s ease'
-    : 'width 0.26s cubic-bezier(0.34,1.56,0.64,1), height 0.26s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.12s ease';
+    ? 'border-radius 0.12s ease, background 0.18s ease, box-shadow 0.18s ease'
+    : 'width 0.28s cubic-bezier(0.34,1.56,0.64,1), height 0.28s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.18s ease, box-shadow 0.18s ease';
+
+  // macOS-style tinted app-icon tile: radial gradient from the icon's accent
+  // color, with a subtle top highlight and bottom inner shadow for depth.
+  const tileBg = `radial-gradient(130% 130% at 50% 0%, color-mix(in srgb, ${resolvedColor} ${isActive ? 32 : 22}%, transparent) 0%, color-mix(in srgb, ${resolvedColor} ${isActive ? 18 : 11}%, transparent) 55%, color-mix(in srgb, ${resolvedColor} ${isActive ? 10 : 5}%, transparent) 100%)`;
+
+  const tileShadow = [
+    'inset 0 1px 0 color-mix(in srgb, white 22%, transparent)',
+    'inset 0 -1px 2px color-mix(in srgb, black 22%, transparent)',
+    `0 2px 6px -2px color-mix(in srgb, ${resolvedColor} 35%, transparent)`,
+    isActive ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 45%, transparent)` : '',
+  ].filter(Boolean).join(', ');
 
   return (
     <div
@@ -526,23 +537,26 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
         style={{
           width: size,
           height: size,
-          borderRadius: Math.round(size * 0.28),
+          borderRadius: Math.round(size * 0.26),
           transition: sizeTransition,
-          background: isActive ? `color-mix(in srgb, ${resolvedColor} 18%, transparent)` : 'transparent',
-          boxShadow: isActive ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 35%, transparent)` : 'none',
+          background: tileBg,
+          boxShadow: tileShadow,
           flexShrink: 0,
+          willChange: 'width, height',
         }}
         aria-label={label}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
       >
         <span style={{
-          color: isActive ? resolvedColor : 'var(--text-secondary)',
-          transition: 'color 0.12s',
+          color: resolvedColor,
+          filter: isActive ? 'none' : 'saturate(0.92)',
+          transition: 'color 0.12s, filter 0.18s',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           pointerEvents: 'none',
+          textShadow: `0 1px 2px color-mix(in srgb, ${resolvedColor} 40%, transparent)`,
         }}>
           {children}
         </span>

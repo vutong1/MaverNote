@@ -751,6 +751,8 @@ function NotesPage() {
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [editingCrumbId, setEditingCrumbId] = useState<string | null>(null);
+  const [editingCrumbValue, setEditingCrumbValue] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -1333,12 +1335,37 @@ function NotesPage() {
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {breadcrumbs.slice(0, -1).map(crumb => (
                   <span key={crumb.id} className="flex items-center gap-1 flex-shrink-0">
-                    <button onClick={() => handleSelectNote(crumb.id)}
-                      className="text-xs hover:underline truncate"
-                      style={{ maxWidth: 80, color: 'var(--text-tertiary)' }}>
-                      {crumb.icon && <span className="mr-0.5">{crumb.icon}</span>}
-                      {crumb.title || 'Untitled'}
-                    </button>
+                    {editingCrumbId === crumb.id ? (
+                      <input
+                        autoFocus
+                        value={editingCrumbValue}
+                        onChange={e => setEditingCrumbValue(e.target.value.replace(/\n/g, ''))}
+                        onBlur={() => {
+                          const title = editingCrumbValue.trim() || 'Untitled';
+                          if (title !== (crumb.title || 'Untitled')) handleRenameNote(crumb.id, title);
+                          setEditingCrumbId(null);
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
+                          else if (e.key === 'Escape') { e.preventDefault(); setEditingCrumbId(null); }
+                        }}
+                        className="text-xs bg-transparent outline-none border-b border-[var(--border-color)] truncate"
+                        style={{ maxWidth: 120, color: 'var(--text-primary)' }}
+                      />
+                    ) : (
+                      <button
+                        onClick={() => handleSelectNote(crumb.id)}
+                        onDoubleClick={() => {
+                          setEditingCrumbId(crumb.id);
+                          setEditingCrumbValue(crumb.title || '');
+                        }}
+                        title="Click to open • Double-click to rename"
+                        className="text-xs hover:underline truncate"
+                        style={{ maxWidth: 80, color: 'var(--text-tertiary)' }}>
+                        {crumb.icon && <span className="mr-0.5">{crumb.icon}</span>}
+                        {crumb.title || 'Untitled'}
+                      </button>
+                    )}
                     <span className="text-xs opacity-40" style={{ color: 'var(--text-tertiary)' }}>/</span>
                   </span>
                 ))}
