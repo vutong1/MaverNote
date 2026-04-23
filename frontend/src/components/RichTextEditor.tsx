@@ -382,6 +382,7 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
     editorProps: {
       attributes: {
         class: `prose prose-sm max-w-none focus:outline-none ${grow ? 'min-h-0 flex-1' : 'min-h-[400px]'} px-6 py-4`,
+        spellcheck: 'false',
       },
       /**
        * Fix: allow deleting any selected atom/leaf node (e.g. <hr>, mermaid blocks)
