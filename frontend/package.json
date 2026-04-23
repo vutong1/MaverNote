@@ -33,6 +33,7 @@
     "@tiptap/pm": "^3.22.1",
     "@tiptap/react": "^3.22.1",
     "@tiptap/starter-kit": "^3.22.1",
+    "@tiptap/suggestion": "^3.22.4",
     "date-fns": "^4.1.0",
     "highlight.js": "^11.11.1",
     "katex": "^0.16.45",
@@ -49,6 +50,8 @@
     "rehype-highlight": "^7.0.2",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
+    "tippy.js": "^6.3.7",
+    "y-indexeddb": "^9.0.12",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.22"
   },

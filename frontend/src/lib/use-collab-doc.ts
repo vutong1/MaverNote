@@ -5,9 +5,11 @@ import * as Y from 'yjs';
 import { useWs } from './ws-context';
 import type { WsServerMessage, WsPresence } from '@/types';
 
+import { IndexeddbPersistence } from 'y-indexeddb';
+
 /**
  * Custom hook that manages a Yjs Y.Doc synced over the app's existing
- * WebSocket connection.  Returns the Y.Doc (always the same reference for
+ * WebSocket connection. Returns the Y.Doc (always the same reference for
  * a given docId) plus presence info.
  *
  * Usage:
@@ -17,6 +19,7 @@ import type { WsServerMessage, WsPresence } from '@/types';
 export function useCollabDoc(docId: string | null) {
   const { send, onMessage, status } = useWs();
   const ydocRef = useRef<Y.Doc | null>(null);
+  const persistenceRef = useRef<IndexeddbPersistence | null>(null);
   const [connected, setConnected] = useState(false);
   const [presence, setPresence] = useState<WsPresence['users']>([]);
   const joinedRef = useRef<string | null>(null);
@@ -24,8 +27,15 @@ export function useCollabDoc(docId: string | null) {
 
   // Reset ydoc when docId changes
   useEffect(() => {
-    ydocRef.current = docId ? new Y.Doc() : null;
+    if (docId) {
+      ydocRef.current = new Y.Doc();
+      persistenceRef.current = new IndexeddbPersistence(`mavernote-doc-${docId}`, ydocRef.current);
+    } else {
+      ydocRef.current = null;
+    }
     return () => {
+      persistenceRef.current?.destroy();
+      persistenceRef.current = null;
       ydocRef.current?.destroy();
       ydocRef.current = null;
     };
