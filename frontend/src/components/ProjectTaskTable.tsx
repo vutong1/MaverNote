@@ -914,13 +914,32 @@ function DatePickerCell({
       document.body
     );
 
+  const MONTHS_SHORT_DP = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const todayRefDp = startOfDay(new Date());
+  let prettyDp = strValue;
+  let relClassDp = '';
+  if (parsedValue) {
+    const diff = Math.round((startOfDay(parsedValue).getTime() - todayRefDp.getTime()) / 86400000);
+    if (diff === 0) { prettyDp = 'Today'; relClassDp = 'text-[var(--primary)] font-medium'; }
+    else if (diff === 1) prettyDp = 'Tomorrow';
+    else if (diff === -1) { prettyDp = 'Yesterday'; relClassDp = 'text-red-500'; }
+    else if (diff < -1) { relClassDp = 'text-red-500'; }
+    if (diff !== 0 && diff !== 1 && diff !== -1) {
+      const sameYear = parsedValue.getFullYear() === todayRefDp.getFullYear();
+      prettyDp = sameYear
+        ? `${parsedValue.getDate()} ${MONTHS_SHORT_DP[parsedValue.getMonth()]}`
+        : `${parsedValue.getDate()} ${MONTHS_SHORT_DP[parsedValue.getMonth()]} ${String(parsedValue.getFullYear()).slice(-2)}`;
+    }
+  }
+
   return (
     <>
       <div
         ref={anchorRef}
         role="button"
         tabIndex={0}
-        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)]"
+        title={strValue}
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-1 -mx-1 py-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1.5 max-w-full"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
@@ -934,7 +953,14 @@ function DatePickerCell({
           }
         }}
       >
-        {strValue || <span className="text-gray-300">—</span>}
+        {strValue ? (
+          <>
+            <Calendar size={12} className={`shrink-0 ${relClassDp || 'text-[var(--text-tertiary)]'}`} aria-hidden />
+            <span className={`tabular-nums truncate ${relClassDp || ''}`}>{prettyDp}</span>
+          </>
+        ) : (
+          <span className="text-[var(--text-tertiary)]">—</span>
+        )}
       </div>
       {panel}
     </>
