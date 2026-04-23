@@ -8,6 +8,7 @@ import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import {
   CalendarDays,
   Clock,
+  Crown,
   Home,
   LayoutDashboard,
   Settings,
@@ -40,6 +41,7 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Clock,           label: 'Time Visual',    href: '/time-visual',    color: '#5856d6' },
   { Icon: LayoutDashboard, label: 'Dashboard',      href: '/dashboard',      color: '#007aff' },
   { Icon: Zap,             label: 'Sprints',        href: '/sprints',        color: '#ffd60a' },
+  { Icon: Crown,           label: 'CEO',            href: '/you-are-the-ceo', color: '#d946ef' },
   { Icon: Bot,             label: 'AI Agents',      href: '/ai-agents',      color: '#34c759' },
   { Icon: Sparkles,        label: 'Manifest',       href: '/manifest',       color: '#ff2d55' },
   { Icon: Wallet,          label: 'Finance',        href: '/finance',        color: '#00c7be' },

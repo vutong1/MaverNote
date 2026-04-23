@@ -6,6 +6,7 @@ import { Bot, ChevronDown, Loader2, Send, Sparkles, Trash2, X } from 'lucide-rea
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
+import ChatMarkdown from './ChatMarkdown';
 
 type Msg = { role: 'user' | 'assistant'; content: string; ts: number };
 
@@ -225,13 +226,13 @@ export default function FloatingCeoChat() {
                 className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words ${
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
                     m.role === 'user'
-                      ? 'bg-[var(--primary)] text-white rounded-br-md'
+                      ? 'bg-[var(--primary)] text-white rounded-br-md whitespace-pre-wrap'
                       : 'bg-[var(--background)] border border-[var(--border-color)] text-[var(--text-primary)] rounded-bl-md'
                   }`}
                 >
-                  {m.content}
+                  {m.role === 'assistant' ? <ChatMarkdown>{m.content}</ChatMarkdown> : m.content}
                 </div>
               </div>
             ))}
