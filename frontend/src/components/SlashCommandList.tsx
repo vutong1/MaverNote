@@ -104,6 +104,18 @@ export const getSuggestionItems = ({ query }: { query: string }): CommandItem[] 
         alert('Summoning @Money agent... (Coming soon)');
       },
     },
+    {
+      title: 'Ask @Orchestrator',
+      description: 'AI CEO: Delegate tasks to specialized agents.',
+      icon: <Sparkles size={18} className="text-purple-500" />,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        const promptText = window.prompt('What do you want the AI Orchestrator to do?');
+        if (promptText) {
+          window.dispatchEvent(new CustomEvent('ai-orchestrator-request', { detail: { prompt: promptText, editor } }));
+        }
+      },
+    },
   ];
 
   return items.filter(item => item.title.toLowerCase().includes(query.toLowerCase())).slice(0, 10);

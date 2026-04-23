@@ -809,6 +809,38 @@ function NotesPage() {
   }, [workspaceId, showToast]);
 
   useEffect(() => {
+    const handleAiRequest = async (e: any) => {
+      if (!workspaceId) {
+        showToast('Workspace required for AI');
+        return;
+      }
+      const { prompt, editor } = e.detail;
+      
+      editor.commands.insertContent('<p><span class="text-purple-500 animate-pulse">✨ CEO Agent is orchestrating tasks...</span></p>');
+      
+      try {
+        const res = await fetch('/api/ai/orchestrator', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+          },
+          body: JSON.stringify({ prompt, workspace_id: workspaceId })
+        });
+        const data = await res.json();
+        
+        const replyHtml = data.reply ? data.reply.replace(/\\n/g, '<br/>') : (data.error || 'Done.');
+        editor.commands.insertContent(`<blockquote><strong>AI Orchestrator:</strong><br/>${replyHtml}</blockquote><p></p>`);
+      } catch (err) {
+        editor.commands.insertContent(`<blockquote><strong>AI Error:</strong> Failed to connect to Orchestrator.</blockquote><p></p>`);
+      }
+    };
+
+    window.addEventListener('ai-orchestrator-request', handleAiRequest);
+    return () => window.removeEventListener('ai-orchestrator-request', handleAiRequest);
+  }, [workspaceId, showToast]);
+
+  useEffect(() => {
     if (!selectedId) {
       setCurrentNote(null); setTitleValue('');
       setNoteShare(undefined); setCommentCount(0); setShowComments(false);
