@@ -3927,6 +3927,163 @@ app.put('/api/ai/config', requireAdmin, async (req, res) => {
   }
 });
 
+// ── AI Agents Org Chart (custom agents) ──────────────────────────────────────
+const CORE_AGENT_IDS = new Set(['ceo', 'tasks', 'money', 'relationship']);
+
+function mapAiAgentRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    workspace_id: row.workspace_id,
+    parent_id: row.parent_id,
+    name: row.name,
+    role: row.role,
+    description: row.description,
+    system_prompt: row.system_prompt,
+    gradient: row.gradient,
+    tools_allowed: Array.isArray(row.tools_allowed) ? row.tools_allowed : [],
+    position_x: row.position_x,
+    position_y: row.position_y,
+    sort_order: row.sort_order,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+app.get('/api/ai/agents', requireAuth, async (req, res) => {
+  try {
+    const workspaceId = String(req.query.workspace_id || '');
+    if (!workspaceId) return res.status(400).json({ error: 'workspace_id required' });
+    await assertWorkspaceAccess(req.user.id, workspaceId);
+    const rows = await db.queryAll(
+      'SELECT * FROM ai_agents WHERE workspace_id = $1 ORDER BY sort_order, created_at',
+      [workspaceId]
+    );
+    res.json({ agents: rows.map(mapAiAgentRow) });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/ai/agents error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/ai/agents', requireAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const workspaceId = String(b.workspace_id || '');
+    if (!workspaceId) return res.status(400).json({ error: 'workspace_id required' });
+    await assertWorkspaceAccess(req.user.id, workspaceId);
+    const id = uuidv4();
+    const parentId = String(b.parent_id || 'ceo');
+    if (!CORE_AGENT_IDS.has(parentId)) {
+      const exists = await db.queryOne(
+        'SELECT id FROM ai_agents WHERE id = $1 AND workspace_id = $2',
+        [parentId, workspaceId]
+      );
+      if (!exists) return res.status(400).json({ error: 'parent_id not found in workspace' });
+    }
+    const toolsAllowed = Array.isArray(b.tools_allowed) ? b.tools_allowed.filter(s => typeof s === 'string') : [];
+    const row = (await db.execute(
+      `INSERT INTO ai_agents
+        (id, workspace_id, parent_id, name, role, description, system_prompt, gradient, tools_allowed, position_x, position_y, sort_order, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)
+       RETURNING *`,
+      [
+        id,
+        workspaceId,
+        parentId,
+        String(b.name || 'New Agent').slice(0, 200),
+        String(b.role || 'Specialist').slice(0, 200),
+        String(b.description || ''),
+        String(b.system_prompt || ''),
+        String(b.gradient || 'linear-gradient(135deg, #8b5cf6, #d946ef)'),
+        JSON.stringify(toolsAllowed),
+        b.position_x != null ? Number(b.position_x) : null,
+        b.position_y != null ? Number(b.position_y) : null,
+        Number.isFinite(Number(b.sort_order)) ? Number(b.sort_order) : 0,
+        req.user.id,
+      ]
+    )).rows[0];
+    res.json({ agent: mapAiAgentRow(row) });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/ai/agents error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/ai/agents/:id', requireAuth, async (req, res) => {
+  try {
+    const id = req.params.id;
+    const existing = await db.queryOne('SELECT * FROM ai_agents WHERE id = $1', [id]);
+    if (!existing) return res.status(404).json({ error: 'Agent not found' });
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    const b = req.body || {};
+    const sets = [];
+    const params = [];
+    let idx = 1;
+    const pushSet = (col, val) => { sets.push(`${col} = $${idx++}`); params.push(val); };
+    if (b.parent_id != null) {
+      const parentId = String(b.parent_id);
+      if (!CORE_AGENT_IDS.has(parentId) && parentId !== id) {
+        const ex = await db.queryOne(
+          'SELECT id FROM ai_agents WHERE id = $1 AND workspace_id = $2',
+          [parentId, existing.workspace_id]
+        );
+        if (!ex) return res.status(400).json({ error: 'parent_id not found in workspace' });
+      }
+      if (parentId === id) return res.status(400).json({ error: 'Agent cannot be its own parent' });
+      pushSet('parent_id', parentId);
+    }
+    if (typeof b.name === 'string') pushSet('name', b.name.slice(0, 200));
+    if (typeof b.role === 'string') pushSet('role', b.role.slice(0, 200));
+    if (typeof b.description === 'string') pushSet('description', b.description);
+    if (typeof b.system_prompt === 'string') pushSet('system_prompt', b.system_prompt);
+    if (typeof b.gradient === 'string') pushSet('gradient', b.gradient);
+    if (Array.isArray(b.tools_allowed)) {
+      sets.push(`tools_allowed = $${idx++}::jsonb`);
+      params.push(JSON.stringify(b.tools_allowed.filter(s => typeof s === 'string')));
+    }
+    if (b.position_x != null) pushSet('position_x', Number(b.position_x));
+    if (b.position_y != null) pushSet('position_y', Number(b.position_y));
+    if (Number.isFinite(Number(b.sort_order))) pushSet('sort_order', Number(b.sort_order));
+    if (sets.length === 0) return res.json({ agent: mapAiAgentRow(existing) });
+    sets.push(`updated_at = NOW()`);
+    params.push(id);
+    const row = (await db.execute(
+      `UPDATE ai_agents SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`,
+      params
+    )).rows[0];
+    res.json({ agent: mapAiAgentRow(row) });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('PUT /api/ai/agents/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/ai/agents/:id', requireAuth, async (req, res) => {
+  try {
+    const id = req.params.id;
+    const existing = await db.queryOne('SELECT workspace_id FROM ai_agents WHERE id = $1', [id]);
+    if (!existing) return res.status(404).json({ error: 'Agent not found' });
+    await assertWorkspaceAccess(req.user.id, existing.workspace_id);
+    // Reparent children to the deleted agent's parent so the tree stays connected.
+    const parent = await db.queryOne('SELECT parent_id FROM ai_agents WHERE id = $1', [id]);
+    await db.execute(
+      'UPDATE ai_agents SET parent_id = $1, updated_at = NOW() WHERE parent_id = $2 AND workspace_id = $3',
+      [parent?.parent_id || 'ceo', id, existing.workspace_id]
+    );
+    await db.execute('DELETE FROM ai_agents WHERE id = $1', [id]);
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/ai/agents/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 app.post('/api/ai/suggest-task-schedules', requireAuth, aiLimiter, async (req, res) => {
   try {
     const { workspace_id, task_ids, hint } = req.body || {};

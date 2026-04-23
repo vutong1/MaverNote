@@ -42,6 +42,33 @@ function normalizeFinanceDisplayCurrencyAi(raw) {
 }
 
 /** Loads user's finance_settings.display_currency so Money Assistant matches the UI. */
+// Load custom agents from ai_agents table for the current workspace when
+// running the orchestrator. Skipped silently if table/rows don't exist yet.
+async function enrichOrchestratorContext(context) {
+  if (!context) return context;
+  if (Array.isArray(context.custom_agents)) return context;
+  const wsId = context.workspace_id;
+  if (!wsId) return { ...context, custom_agents: [] };
+  try {
+    const rows = await queryAll(
+      'SELECT id, parent_id, name, role, description, system_prompt, tools_allowed FROM ai_agents WHERE workspace_id = $1 ORDER BY sort_order, created_at',
+      [wsId]
+    );
+    const custom = rows.map(r => ({
+      id: r.id,
+      parent_id: r.parent_id,
+      name: r.name,
+      role: r.role,
+      description: r.description,
+      system_prompt: r.system_prompt,
+      tools_allowed: Array.isArray(r.tools_allowed) ? r.tools_allowed : [],
+    }));
+    return { ...context, custom_agents: custom };
+  } catch {
+    return { ...context, custom_agents: [] };
+  }
+}
+
 async function enrichFinanceAssistantContext(context) {
   if (!context || context.assistant_mode !== 'finance') return context;
   const uid = context.user_id;
@@ -1041,8 +1068,36 @@ async function executeTool(name, rawArgs, context) {
   if (name === 'delegate_to_agent') {
     const { agent, instructions } = args;
     try {
-      const subContext = { ...context, assistant_mode: agent };
       if (agent === 'orchestrator') return { error: 'Cannot delegate to orchestrator' };
+      const CORE = ['tasks', 'money', 'relationship'];
+      let subContext;
+      if (CORE.includes(agent)) {
+        subContext = { ...context, assistant_mode: agent };
+      } else {
+        // Custom agent — look up in ctx.custom_agents (loaded per workspace)
+        const list = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
+        const custom = list.find(a => a.id === agent);
+        if (!custom) return { error: `Unknown agent: ${agent}` };
+        // Inherit root-agent tool set from its nearest core ancestor; default to 'tasks'
+        const byId = new Map(list.map(a => [a.id, a]));
+        let cursor = custom;
+        let rootCore = 'tasks';
+        for (let i = 0; i < 20 && cursor; i++) {
+          if (CORE.includes(cursor.parent_id)) { rootCore = cursor.parent_id; break; }
+          cursor = byId.get(cursor.parent_id) || null;
+        }
+        subContext = {
+          ...context,
+          assistant_mode: rootCore,
+          custom_agent_override: {
+            name: custom.name,
+            role: custom.role,
+            description: custom.description,
+            system_prompt: custom.system_prompt,
+            tools_allowed: Array.isArray(custom.tools_allowed) ? custom.tools_allowed : [],
+          },
+        };
+      }
       const res = await _runAiChatInner([{ role: 'user', content: instructions }], subContext);
       return { success: true, agent_reply: res.reply };
     } catch(e) {
@@ -1935,16 +1990,18 @@ ${extraRelationship ? `\nExtra instructions:\n${extraRelationship}\n` : ''}`;
 
 function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'orchestrator') {
+    const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
+    const agentEnum = ['tasks', 'money', 'relationship', ...customAgents.map(a => a.id)];
     return [
       {
         type: 'function',
         function: {
           name: 'delegate_to_agent',
-          description: 'Delegate a task to a specialized agent (tasks, money, relationship). Give it highly specific instructions so it can work autonomously. If user asks to do something across multiple domains, call this multiple times in parallel for different agents.',
+          description: 'Delegate a task to a specialized agent. Give it highly specific instructions so it can work autonomously. If user asks to do something across multiple domains, call this multiple times in parallel for different agents.',
           parameters: {
             type: 'object',
             properties: {
-              agent: { type: 'string', enum: ['tasks', 'money', 'relationship'] },
+              agent: { type: 'string', enum: agentEnum },
               instructions: { type: 'string' }
             },
             required: ['agent', 'instructions']
@@ -1953,26 +2010,54 @@ function resolveToolsForContext(context, cfg) {
       }
     ];
   }
+  const override = context?.custom_agent_override;
   if (context?.assistant_mode === 'finance') {
-    const disabled = Array.isArray(cfg.tools_disabled_money) ? cfg.tools_disabled_money : [];
+    let disabled = Array.isArray(cfg.tools_disabled_money) ? cfg.tools_disabled_money : [];
+    if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
+      const all = getFinanceTools([]);
+      const allow = new Set(override.tools_allowed);
+      disabled = all.map(t => t.function.name).filter(n => !allow.has(n));
+    }
     return getFinanceTools(disabled);
   }
   if (context?.assistant_mode === 'relationship') {
     return getRelationshipTools();
   }
-  const disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
+  let disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
+  if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
+    const all = getTools([]);
+    const allow = new Set(override.tools_allowed);
+    disabled = all.map(t => t.function.name).filter(n => !allow.has(n));
+  }
   return getTools(disabled);
 }
 
 function resolveSystemPrompt(context, cfg) {
-  if (context?.assistant_mode === 'orchestrator') return `You are the CEO/Orchestrator AI of MaverNote. Your job is to listen to the user and delegate tasks to your expert agents:
+  if (context?.assistant_mode === 'orchestrator') {
+    const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
+    const customList = customAgents.map(a =>
+      `- '${a.id}': ${a.name}${a.role ? ` (${a.role})` : ''}${a.description ? ` — ${a.description}` : ''}`
+    ).join('\n');
+    return `You are the CEO/Orchestrator AI of MaverNote. Your job is to listen to the user and delegate tasks to your expert agents:
 - 'tasks': Project Manager (tasks, documents, categories)
 - 'money': CFO (finances, jars, transactions)
-- 'relationship': CRM Director (contacts, karma)
+- 'relationship': CRM Director (contacts, karma)${customList ? `\n${customList}` : ''}
 You do not perform the actions yourself. You must use the delegate_to_agent tool to tell the agents what to do. Provide them with ALL necessary context from the user's prompt. You can call multiple agents if needed. Once they finish, summarize the results for the user clearly.`;
-  if (context?.assistant_mode === 'finance') return buildFinanceSystemPrompt(context, cfg);
-  if (context?.assistant_mode === 'relationship') return buildRelationshipSystemPrompt(context, cfg);
-  return buildSystemPrompt(context, cfg);
+  }
+  let base;
+  if (context?.assistant_mode === 'finance') base = buildFinanceSystemPrompt(context, cfg);
+  else if (context?.assistant_mode === 'relationship') base = buildRelationshipSystemPrompt(context, cfg);
+  else base = buildSystemPrompt(context, cfg);
+  const override = context?.custom_agent_override;
+  if (override && (override.system_prompt || override.name)) {
+    const extras = [
+      override.name ? `You are acting as "${override.name}"${override.role ? ` (${override.role})` : ''}.` : '',
+      override.description ? `Role description: ${override.description}` : '',
+      override.system_prompt ? `Specific directives:\n${override.system_prompt}` : '',
+    ].filter(Boolean).join('\n\n');
+    return `${base}\n\n── Custom agent override ──\n${extras}`;
+  }
+  return base;
 }
 
 async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt, apiKey: apiKeyOpt } = {}) {
@@ -2037,7 +2122,8 @@ async function _runAiChatInner(history, context) {
   const cfg = await getAiConfig();
   const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
   if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
-  const ctx = await enrichFinanceAssistantContext(context);
+  let ctx = await enrichFinanceAssistantContext(context);
+  ctx = await enrichOrchestratorContext(ctx);
   const tools = resolveToolsForContext(ctx, cfg);
   const systemContent = resolveSystemPrompt(ctx, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];

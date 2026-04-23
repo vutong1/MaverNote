@@ -153,6 +153,49 @@ const AGENTS_META: Record<AgentId, {
   },
 };
 
+const CORE_AGENTS: AgentData[] = [
+  {
+    id: 'ceo',
+    name: 'Orchestrator Agent',
+    role: 'CEO / Router',
+    description: 'Understands your requests in /notes and delegates work to specialized agents.',
+    gradient: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+    isCore: true,
+    parentId: null,
+    toolsCount: 0,
+  },
+  {
+    id: 'tasks',
+    name: 'Tasks Agent',
+    role: 'Project Manager',
+    description: 'Manages tasks, categories, documents, sprints, and shares.',
+    gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
+    isCore: true,
+    parentId: 'ceo',
+    toolsCount: 0,
+  },
+  {
+    id: 'money',
+    name: 'Finance Agent',
+    role: 'CFO',
+    description: 'Manages personal finances, jars, transactions, and assets.',
+    gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
+    isCore: true,
+    parentId: 'ceo',
+    toolsCount: 0,
+  },
+  {
+    id: 'relationship',
+    name: 'Relationship Agent',
+    role: 'CRM Director',
+    description: 'Manages personal relationships, contacts, and karma scores.',
+    gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
+    isCore: true,
+    parentId: 'ceo',
+    toolsCount: 0,
+  },
+];
+
 export default function AiAgentsPage() {
   return (
     <AuthGuard>
@@ -173,48 +216,7 @@ function AiAgentsInner() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [agents, setAgents] = useState<AgentData[]>([
-    {
-      id: 'ceo',
-      name: 'Orchestrator Agent',
-      role: 'CEO / Router',
-      description: 'Understands your requests in /notes and delegates work to specialized agents.',
-      gradient: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
-      isCore: true,
-      parentId: null,
-      toolsCount: 0,
-    },
-    {
-      id: 'tasks',
-      name: 'Tasks Agent',
-      role: 'Project Manager',
-      description: 'Manages tasks, categories, documents, sprints, and shares.',
-      gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
-      isCore: true,
-      parentId: 'ceo',
-      toolsCount: 0,
-    },
-    {
-      id: 'money',
-      name: 'Finance Agent',
-      role: 'CFO',
-      description: 'Manages personal finances, jars, transactions, and assets.',
-      gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
-      isCore: true,
-      parentId: 'ceo',
-      toolsCount: 0,
-    },
-    {
-      id: 'relationship',
-      name: 'Relationship Agent',
-      role: 'CRM Director',
-      description: 'Manages personal relationships, contacts, and karma scores.',
-      gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
-      isCore: true,
-      parentId: 'ceo',
-      toolsCount: 0,
-    }
-  ]);
+  const [agents, setAgents] = useState<AgentData[]>(CORE_AGENTS);
 
   const [extraInstructionsTasks, setExtraInstructionsTasks] = useState('');
   const [extraInstructionsMoney, setExtraInstructionsMoney] = useState('');
@@ -283,9 +285,10 @@ function AiAgentsInner() {
       return;
     }
     try {
-      const [cfgData, allDocs] = await Promise.all([
+      const [cfgData, allDocs, customAgentsRes] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
         api.docs.list(workspaceId),
+        api.ai.listAgents(workspaceId).catch(() => ({ agents: [] })),
       ]);
       applyConfig(cfgData);
       const results = allDocs
@@ -296,14 +299,29 @@ function AiAgentsInner() {
           return tb - ta;
         });
       setExecDocs(results);
-      
-      // Update tool counts
-      setAgents(prev => prev.map(a => {
+
+      const customAgents: AgentData[] = (customAgentsRes.agents || []).map((raw) => {
+        const a = raw as Record<string, unknown>;
+        const tools = Array.isArray(a.tools_allowed) ? (a.tools_allowed as string[]) : [];
+        return {
+          id: String(a.id),
+          name: String(a.name || 'Agent'),
+          role: String(a.role || 'Specialist'),
+          description: String(a.description || ''),
+          gradient: String(a.gradient || 'linear-gradient(135deg, #8b5cf6, #d946ef)'),
+          isCore: false,
+          parentId: String(a.parent_id || 'ceo'),
+          toolsCount: tools.length,
+        };
+      });
+
+      const coreWithCounts = CORE_AGENTS.map(a => {
         if (a.id === 'tasks') return { ...a, toolsCount: cfgData.all_tools?.length || 0 };
         if (a.id === 'money') return { ...a, toolsCount: cfgData.all_tools_finance?.length || 0 };
         if (a.id === 'relationship') return { ...a, toolsCount: cfgData.all_tools_relationship?.length || 0 };
         return a;
-      }));
+      });
+      setAgents([...coreWithCounts, ...customAgents]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load');
     } finally {
@@ -423,28 +441,69 @@ function AiAgentsInner() {
         <main className="flex-1 min-w-0 pb-20">
           <div className="bg-[var(--background)] rounded-3xl border border-[var(--border-color)] shadow-sm overflow-hidden min-h-[600px]">
             {tab === 'overview' && (
-              <CompanyStructureTab 
-                execDocs={execDocs} 
-                loading={loading} 
+              <CompanyStructureTab
+                execDocs={execDocs}
+                loading={loading}
                 agents={agents}
-                onEdit={(id) => {
+                onEdit={async (id) => {
                   if (['tasks', 'money', 'relationship'].includes(id)) {
                     setAgentCfgTab(id as AgentId);
                     setTab('prompt');
-                  } else if (id !== 'ceo') {
-                    alert('Editing custom agents coming soon!');
+                    return;
+                  }
+                  if (id === 'ceo') return;
+                  const current = agents.find(a => a.id === id);
+                  if (!current) return;
+                  const choice = window.prompt(
+                    `Edit agent "${current.name}".\n\nType:\n  1 = Rename\n  2 = Edit description / system prompt\n  3 = Delete agent\n\nEnter 1, 2, or 3:`,
+                    '1'
+                  );
+                  if (!choice) return;
+                  try {
+                    if (choice === '1') {
+                      const name = window.prompt('New name:', current.name);
+                      if (name == null) return;
+                      const role = window.prompt('Role / title:', current.role) ?? current.role;
+                      await api.ai.updateAgent(id, { name, role });
+                      await loadAll();
+                    } else if (choice === '2') {
+                      const description = window.prompt('Short description:', current.description) ?? current.description;
+                      const systemPrompt = window.prompt('System prompt (directives for this agent):', '') ?? '';
+                      await api.ai.updateAgent(id, {
+                        description,
+                        ...(systemPrompt ? { system_prompt: systemPrompt } : {}),
+                      });
+                      await loadAll();
+                    } else if (choice === '3') {
+                      if (!window.confirm(`Delete "${current.name}"? Its children will be re-parented.`)) return;
+                      await api.ai.deleteAgent(id);
+                      await loadAll();
+                    }
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to update agent');
                   }
                 }}
-                onAddSubordinate={(parentId) => {
-                  const newId = `agent_${Date.now()}`;
-                  setAgents([...agents, {
-                    id: newId,
-                    name: 'New Agent',
-                    role: 'Specialist',
-                    description: 'A new specialized agent.',
-                    parentId,
-                    toolsCount: 0,
-                  }]);
+                onAddSubordinate={async (parentId) => {
+                  if (!workspaceId) {
+                    setErr('Open a workspace first');
+                    return;
+                  }
+                  const name = window.prompt('New agent name:', 'New Agent');
+                  if (!name) return;
+                  const role = window.prompt('Role / title:', 'Specialist') || 'Specialist';
+                  const description = window.prompt('Short description:', '') || '';
+                  try {
+                    await api.ai.createAgent({
+                      workspace_id: workspaceId,
+                      parent_id: parentId,
+                      name,
+                      role,
+                      description,
+                    });
+                    await loadAll();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to create agent');
+                  }
                 }}
               />
             )}
