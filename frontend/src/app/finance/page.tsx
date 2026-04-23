@@ -16,7 +16,6 @@ import {
   Sparkles, Gem, Sprout, Shield, Globe, Activity,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import MoneyAssistantChat from '@/components/MoneyAssistantChat';
 import {
   FinanceMoneyFormatProvider,
   useFinanceMoneyFormat,
@@ -1208,17 +1207,6 @@ export default function FinancePage() {
           onClose={() => setModal(null)} />
       )}
 
-      <MoneyAssistantChat
-        financeTab={activeTab}
-        onTabChange={(tab) => {
-          if (tab === 'money_flow') {
-            router.push('/finance/money-flow');
-            return;
-          }
-          setActiveTab(tab);
-        }}
-        onAfterAgentAction={loadAll}
-      />
     </div>
     </FinanceMoneyFormatProvider>
   );

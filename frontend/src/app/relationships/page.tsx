@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
-import RelationshipAssistantChat from '@/components/RelationshipAssistantChat';
 import {
   Users, Plus, Search, X, ChevronLeft, Home, Edit3, Trash2,
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
@@ -1327,7 +1326,6 @@ function RelationshipsInner() {
           </div>
         )}
       </div>
-      <RelationshipAssistantChat onAfterAction={() => { void loadContacts(); void loadAnalytics(); }} />
     </>
   );
 }
