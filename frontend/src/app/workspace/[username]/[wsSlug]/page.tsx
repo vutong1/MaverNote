@@ -12,7 +12,6 @@ import KanbanView from '@/components/KanbanView';
 import AddTaskModal from '@/components/AddTaskModal';
 import SmartGroupedProjectView from '@/components/SmartGroupedProjectView';
 import TodayFocusView from '@/components/TodayFocusView';
-import QuickCaptureBar, { buildAiColumnHints, buildAiColumnsSummary } from '@/components/QuickCaptureBar';
 import SmartReminder from '@/components/SmartReminder';
 import DocumentView from '@/components/DocumentView';
 import FolderView from '@/components/FolderView';
@@ -781,9 +780,6 @@ function WorkspaceInner() {
     return 'tasks_project' as const;
   }, [isDocumentCategory, isFolderCategory, viewMode]);
 
-  const aiColumnHints = useMemo(() => buildAiColumnHints(columns), [columns]);
-  const aiColumnsSummary = useMemo(() => buildAiColumnsSummary(columns), [columns]);
-
   const currentViewConfig = useMemo<Record<string, unknown>>(() => ({
     viewMode, filters, sort, groupBy, columns,
   }), [viewMode, filters, sort, groupBy, columns]);
@@ -1075,26 +1071,6 @@ function WorkspaceInner() {
         onCancel={() => setDeleteTaskConfirmId(null)}
       />
 
-      <QuickCaptureBar
-        onSubmit={handleQuickCapture}
-        categories={categories}
-        disabled={!showTaskViews || (viewMode !== 'project' && viewMode !== 'today')}
-        context={{
-          selectedCategoryId: selectedCategory,
-          selectedCategoryName: selectedCatName,
-          selectedCategoryType: selectedCat?.type ?? null,
-          isAllTasks,
-          view: aiView,
-          viewMode: showTaskViews ? viewMode : null,
-          filters,
-          sort,
-          groupBy,
-          columns: aiColumnsSummary,
-          columnHints: aiColumnHints,
-          workspace_id: workspaceId,
-        }}
-        onAfterAgentAction={loadData}
-      />
       <SmartReminder />
     </div>
   );
