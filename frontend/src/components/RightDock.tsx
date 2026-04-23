@@ -221,6 +221,23 @@ export default function RightDock() {
     window.dispatchEvent(new CustomEvent('right-dock-state', { detail: { collapsed } }));
   }, [collapsed, mounted]);
 
+  // Auto-collapse on routes where the dock covers interactive elements
+  // (CEO chat input, Finance action cards). User can still click the handle to reopen.
+  const AUTO_COLLAPSE_PREFIXES = ['/you-are-the-ceo', '/finance'];
+  const prevPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    const matches = (p: string) => AUTO_COLLAPSE_PREFIXES.some(pref => p === pref || p.startsWith(pref + '/'));
+    const isProtected = matches(pathname);
+    const wasProtected = prevPathRef.current ? matches(prevPathRef.current) : false;
+    // Only force-collapse when ENTERING a protected route (so the user can reopen it
+    // manually while still on that page without us fighting them).
+    if (isProtected && !wasProtected && !collapsed) {
+      setCollapsed(true);
+    }
+    prevPathRef.current = pathname;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem('dock_edge', edge);
