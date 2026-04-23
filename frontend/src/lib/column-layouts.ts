@@ -5,16 +5,16 @@ const STORAGE_KEY = 'mavernote-column-layouts-v1';
 const SETTINGS_KEY = 'task_table_columns';
 
 export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
-  { key: 'task_number', label: '#', width: 40, visible: true, resizable: false },
-  { key: 'title', label: 'Task', width: 280, visible: true, resizable: true },
+  { key: 'task_number', label: '# No', width: 40, visible: true, resizable: false },
+  { key: 'title', label: 'Tasks', width: 280, visible: true, resizable: true },
   { key: 'priority', label: 'Priority', width: 120, visible: true, resizable: true },
   { key: 'status', label: 'Status', width: 120, visible: true, resizable: true },
   { key: 'time_to_do', label: 'Time to do', width: 100, visible: true, resizable: true },
   { key: 'work_for', label: 'Work for', width: 150, visible: true, resizable: true },
+  { key: 'start_datetime', label: 'Start Time', width: 155, visible: true, resizable: true },
+  { key: 'end_datetime', label: 'End Time', width: 155, visible: true, resizable: true },
   { key: 'assignees', label: 'Assignees', width: 160, visible: true, resizable: true },
   { key: 'notes', label: 'Notes', width: 140, visible: true, resizable: true },
-  { key: 'start_datetime', label: 'Start', width: 155, visible: true, resizable: true },
-  { key: 'end_datetime', label: 'End', width: 155, visible: true, resizable: true },
   { key: 'overdue', label: 'Overdue', width: 90, visible: true, resizable: true },
   { key: 'documents', label: 'Documents', width: 120, visible: true, resizable: true },
   { key: 'result', label: 'Result', width: 120, visible: true, resizable: true },
@@ -32,6 +32,8 @@ const LEGACY_KEY_MAP: Record<string, string | null> = {
   start_date: 'start_datetime',
   start_time: null,        // merged into start_datetime — drop
   end_time: 'end_datetime',
+  estimate_deadline: null, // dropped
+  end_date: null,          // dropped
 };
 
 export function migrateColumns(cols: ColumnConfig[]): ColumnConfig[] {
@@ -44,7 +46,16 @@ export function migrateColumns(cols: ColumnConfig[]): ColumnConfig[] {
     if (mapped === null) continue; // drop removed keys
     if (seen.has(mapped)) continue; // dedup (e.g. if both start_date and start_datetime existed)
     seen.add(mapped);
-    result.push(mapped !== col.key ? { ...col, key: mapped } : col);
+    
+    const finalCol = mapped !== col.key ? { ...col, key: mapped } : { ...col };
+    
+    // Forcefully update labels from NATIVE_TASK_FIELDS so users see the renamed columns
+    const nativeEquivalent = NATIVE_TASK_FIELDS.find(n => n.key === mapped);
+    if (nativeEquivalent) {
+      finalCol.label = nativeEquivalent.label;
+    }
+
+    result.push(finalCol);
   }
   // Ensure start_datetime and end_datetime are present with correct labels
   for (const native of NATIVE_TASK_FIELDS) {
