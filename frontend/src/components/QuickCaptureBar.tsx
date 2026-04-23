@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -192,23 +192,43 @@ export default function QuickCaptureBar({
     setChatLoading(true);
     setMessages((prev) => [...prev, { role: 'assistant' as const, content: '' }]);
     let accumulated = '';
+    let displayed = '';
     let streamedModel = '';
+    let streamDone = false;
+    let typeInterval: NodeJS.Timeout | null = null;
+
     try {
       await api.ai.chatStream(
         { messages: historyForApi, context: context as unknown as Record<string, unknown> },
         (token) => {
-          if (!accumulated) { setChatLoading(false); setIsStreaming(true); }
+          if (!typeInterval) {
+            setChatLoading(false);
+            setIsStreaming(true);
+            typeInterval = setInterval(() => {
+              if (displayed.length < accumulated.length) {
+                const diff = accumulated.length - displayed.length;
+                const chunkSize = diff > 40 ? Math.floor(diff / 4) : diff > 10 ? 2 : 1;
+                displayed += accumulated.slice(displayed.length, displayed.length + chunkSize);
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const last = updated.length - 1;
+                  if (last >= 0 && updated[last].role === 'assistant') {
+                    updated[last] = { role: 'assistant', content: displayed };
+                  }
+                  return updated.slice(-MAX_SESSION_MESSAGES);
+                });
+              } else if (streamDone) {
+                if (typeInterval) {
+                  clearInterval(typeInterval);
+                  typeInterval = null;
+                }
+              }
+            }, 20);
+          }
           accumulated += token;
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated.length - 1;
-            if (last >= 0 && updated[last].role === 'assistant') {
-              updated[last] = { role: 'assistant', content: accumulated };
-            }
-            return updated.slice(-MAX_SESSION_MESSAGES);
-          });
         },
         (err) => {
+          streamDone = true;
           setChatLoading(false);
           setMessages((prev) => {
             const updated = [...prev];
@@ -221,19 +241,21 @@ export default function QuickCaptureBar({
         },
         (meta) => { if (meta.model) streamedModel = meta.model; },
       );
-      // Attach model label to last assistant message
-      if (streamedModel) {
-        setMessages((prev) => {
-          const updated = [...prev];
-          const last = updated.length - 1;
-          if (last >= 0 && updated[last].role === 'assistant') {
-            updated[last] = { ...updated[last], model: streamedModel };
-          }
-          return updated;
-        });
-      }
+      streamDone = true;
+      
+      // Attach model label to last assistant message, and ensure it catches up if interval is slow
+      setMessages((prev) => {
+        const updated = [...prev];
+        const last = updated.length - 1;
+        if (last >= 0 && updated[last].role === 'assistant') {
+          updated[last] = { ...updated[last], content: accumulated, model: streamedModel || updated[last].model };
+        }
+        return updated;
+      });
+      
       if (onAfterAgentAction) await onAfterAgentAction();
     } catch (e) {
+      streamDone = true;
       const msg = e instanceof Error ? e.message : 'Request failed';
       setMessages((prev) => {
         const updated = [...prev];
