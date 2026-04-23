@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import ChatMarkdown from './ChatMarkdown';
+import MentionHints from './MentionHints';
 
 type Msg = { role: 'user' | 'assistant'; content: string; ts: number };
 
@@ -55,8 +56,11 @@ export default function FloatingCeoChat() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [hintsOpen, setHintsOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
 
   useEffect(() => {
     if (!workspaceId) { setMessages([]); return; }
@@ -272,11 +276,22 @@ export default function FloatingCeoChat() {
                 Chọn một workspace ở thanh sidebar để chat với CEO.
               </div>
             ) : (
-              <div className="flex items-end gap-2">
+              <div className="relative flex items-end gap-2">
+                <MentionHints
+                  value={input}
+                  workspaceId={workspaceId}
+                  open={hintsOpen}
+                  onPick={(text) => setInput(prev => prev + text)}
+                  onDismiss={() => setHintsOpen(false)}
+                />
                 <textarea
                   ref={inputRef}
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setInput(v);
+                    if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();

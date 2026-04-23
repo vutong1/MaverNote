@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import ChatMarkdown from '@/components/ChatMarkdown';
+import MentionHints from '@/components/MentionHints';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -136,6 +137,9 @@ function CeoInner() {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [hintsOpen, setHintsOpen] = useState(false);
+
+  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -451,10 +455,21 @@ function CeoInner() {
           )}
           <div className="max-w-3xl mx-auto w-full px-5 py-4">
             <div className="relative flex items-end gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-sm focus-within:border-[var(--primary)] focus-within:ring-4 focus-within:ring-[var(--primary)]/10 transition-all">
+              <MentionHints
+                value={input}
+                workspaceId={workspaceId}
+                open={hintsOpen}
+                onPick={(text) => setInput(prev => prev + text)}
+                onDismiss={() => setHintsOpen(false)}
+              />
               <textarea
                 ref={inputRef}
                 value={input}
-                onChange={e => setInput(e.target.value)}
+                onChange={e => {
+                  const v = e.target.value;
+                  setInput(v);
+                  if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                }}
                 onKeyDown={onKeyDown}
                 placeholder={workspaceId ? 'Tell your CEO what to do...' : 'Select a workspace to start chatting'}
                 disabled={!workspaceId || sending}

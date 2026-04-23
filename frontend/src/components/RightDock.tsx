@@ -360,6 +360,7 @@ export default function RightDock() {
           onClick={() => setCollapsed(c => !c)}
           onContextMenu={(e) => { e.preventDefault(); setPickerOpen(p => !p); }}
           style={getHandleStyle(edge, collapsed)}
+          className={collapsed ? 'dock-bounce' : undefined}
           title={`${collapsed ? 'Show' : 'Hide'} dock · Right-click to change position`}
           aria-label={`${collapsed ? 'Show' : 'Hide'} dock`}
         >
