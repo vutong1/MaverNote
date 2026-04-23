@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Bot, ChevronDown, Loader2, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, ChevronDown, Loader2, MessageSquarePlus, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -132,6 +132,15 @@ export default function FloatingCeoChat() {
     if (workspaceId) localStorage.removeItem(STORAGE_KEY_PREFIX + workspaceId);
   };
 
+  const newSession = () => {
+    if (sending) return;
+    if (messages.length === 0) return; // already fresh — no-op
+    setMessages([]);
+    if (workspaceId) localStorage.removeItem(STORAGE_KEY_PREFIX + workspaceId);
+    setInput('');
+    setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
   const hidden = HIDDEN_PATH_PREFIXES.some(p => pathname === p || pathname.startsWith(p + '/') || pathname === p.replace(/\/$/, ''));
   if (hidden) return null;
   if (!user) return null;
@@ -169,6 +178,16 @@ export default function FloatingCeoChat() {
                 {workspaceId ? `Orchestrating · ${currentWorkspace?.name ?? 'Workspace'}` : 'Select a workspace to chat'}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={newSession}
+              disabled={sending || messages.length === 0}
+              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              aria-label="New chat"
+              title="New chat"
+            >
+              <MessageSquarePlus size={15} />
+            </button>
             <button
               type="button"
               onClick={clearHistory}
