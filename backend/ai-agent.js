@@ -1103,6 +1103,9 @@ async function executeTool(name, rawArgs, context) {
           const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [b.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${b.category_id} not found` };
         }
+        const estimatedBytes = Buffer.byteLength(JSON.stringify(b), 'utf8');
+        const quotaCheck = await aiCheckStorageQuota(context.user_id, estimatedBytes);
+        if (!quotaCheck.allowed) return { error: `Storage quota exceeded (${quotaCheck.current}/${quotaCheck.limit} bytes)` };
         const id = uuidv4();
         let cfJson = '{}';
         if (b.custom_fields && typeof b.custom_fields === 'object') {
@@ -1152,6 +1155,7 @@ async function executeTool(name, rawArgs, context) {
             ]
           );
         });
+        await aiAddStorage(context.user_id, estimatedBytes);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [id]));
         return { ok: true, task };
       }
@@ -1630,6 +1634,9 @@ async function executeTool(name, rawArgs, context) {
         const src = parseTaskRow(existingRow);
         const newId = uuidv4();
         const titleStr = new_title ? String(new_title).slice(0, 500) : `${src.title} (copy)`;
+        const dupBytes = Buffer.byteLength(JSON.stringify(src), 'utf8');
+        const dupQuota = await aiCheckStorageQuota(context.user_id, dupBytes);
+        if (!dupQuota.allowed) return { error: `Storage quota exceeded (${dupQuota.current}/${dupQuota.limit} bytes)` };
         await transaction(async (client) => {
           const num = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
           const order = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
@@ -1652,6 +1659,7 @@ async function executeTool(name, rawArgs, context) {
             ]
           );
         });
+        await aiAddStorage(context.user_id, dupBytes);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [newId]));
         return { task };
       }
@@ -1688,6 +1696,10 @@ async function executeTool(name, rawArgs, context) {
       case 'bulk_import_tasks': {
         const { tasks: inputTasks } = args;
         if (!Array.isArray(inputTasks) || inputTasks.length === 0) return { error: 'tasks array required' };
+        const validInputs = inputTasks.filter(t => t && t.title);
+        const bulkBytes = Buffer.byteLength(JSON.stringify(validInputs), 'utf8');
+        const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
+        if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
         const created = [];
         await transaction(async (client) => {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
@@ -1721,6 +1733,7 @@ async function executeTool(name, rawArgs, context) {
             offset++;
           }
         });
+        await aiAddStorage(context.user_id, bulkBytes);
         return { created: created.length, tasks: created };
       }
       case 'execute_task': {

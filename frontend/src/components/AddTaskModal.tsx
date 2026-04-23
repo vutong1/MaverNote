@@ -365,15 +365,6 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
                 placeholder="DD/MM/YYYY"
               />
             </div>
-            <div>
-              <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>End Date</label>
-              <AppleInput
-                type="text"
-                value={formData.end_date}
-                onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
-                placeholder="DD/MM/YYYY"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

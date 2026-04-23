@@ -71,12 +71,8 @@ export function isOverdueBucket(task: Task, now: Date = new Date()): boolean {
   if (task.overdue === 'Overdue') return true;
   const due = parseTaskDate(task.estimate_deadline) ?? parseTaskDate(task.end_date);
   if (!due) return false;
-  
-  const midNow = midnight(now);
-  const diffDays = Math.ceil((due.getTime() - midNow.getTime()) / 86_400_000);
-  
-  // User request: Tasks within 1 week should be prioritized/flagged as urgent/overdue
-  return diffDays <= 7;
+  // Strictly past the reference day (so day-navigation shows tasks in correct bucket for each day).
+  return dayCmp(due, now) < 0;
 }
 
 /** True when a task needs attention today (due today, or starts today) but is NOT overdue. */
