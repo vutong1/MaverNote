@@ -3793,6 +3793,7 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     }
     const mergedContext = context && typeof context === 'object' ? { ...context } : {};
     mergedContext.user_id = req.user.id;
+    mergedContext.broadcastEntityChange = broadcastEntityChange;
     if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
@@ -3831,6 +3832,7 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   }
   const mergedContext = context && typeof context === 'object' ? { ...context } : {};
   mergedContext.user_id = req.user.id;
+  mergedContext.broadcastEntityChange = broadcastEntityChange;
   try {
     if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
       if (req.user.id === '__api_token__') {
