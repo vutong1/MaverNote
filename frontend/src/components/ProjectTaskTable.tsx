@@ -1957,6 +1957,12 @@ function ResizableHeader({
   onDrop,
   onDragEnd,
   headerExtra,
+  isEditingName,
+  editingNameValue,
+  onEditingNameChange,
+  onCommitRename,
+  onCancelRename,
+  onDoubleClick,
 }: {
   column: ColumnConfig;
   onResize: (key: string, width: number) => void;
@@ -1970,6 +1976,12 @@ function ResizableHeader({
   onDragEnd?: () => void;
   /** e.g. AI button on Time to do column */
   headerExtra?: React.ReactNode;
+  isEditingName?: boolean;
+  editingNameValue?: string;
+  onEditingNameChange?: (val: string) => void;
+  onCommitRename?: () => void;
+  onCancelRename?: () => void;
+  onDoubleClick?: () => void;
 }) {
   const startX = useRef(0);
   const startWidth = useRef(0);
@@ -2005,17 +2017,39 @@ function ResizableHeader({
       className={`relative bg-[var(--card-bg-solid)] px-2 py-2 text-xs font-semibold text-[var(--text-secondary)] whitespace-nowrap select-none ${headerAlignClass(column.key)} ${isSticky ? 'sticky z-20' : ''} ${isDragTarget ? 'ring-2 ring-[var(--primary)] ring-inset' : ''} ${isDragSource ? 'opacity-40' : ''}`}
       style={{ width: column.width, minWidth: column.width, ...(isSticky ? { left: stickyLeft } : {}) }}
       onContextMenu={onContextMenu}
-      draggable={canDrag}
+      draggable={canDrag && !isEditingName}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
+      onDoubleClick={onDoubleClick}
     >
-      <div className="flex items-center gap-1 min-w-0">
-        <ColumnHeaderContent column={column} />
-        {headerExtra}
+      <div className="flex items-center gap-1 min-w-0 w-full">
+        {isEditingName ? (
+          <input
+            autoFocus
+            value={editingNameValue}
+            onChange={(e) => onEditingNameChange?.(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); onCommitRename?.(); }
+              if (e.key === 'Escape') onCancelRename?.();
+            }}
+            onBlur={onCommitRename}
+            className="w-full bg-[var(--background)] border border-[var(--primary)] focus:outline-none px-1.5 py-0.5 rounded text-xs text-[var(--text-primary)] min-w-[50px] shadow-sm"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.stopPropagation()}
+            onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          />
+        ) : (
+          <>
+            <ColumnHeaderContent column={column} />
+            {headerExtra}
+          </>
+        )}
       </div>
-      {column.resizable && (
+      {column.resizable && !isEditingName && (
         <div className="resize-handle" onMouseDown={handleMouseDown} />
       )}
     </th>
@@ -2831,6 +2865,16 @@ export default function ProjectTaskTable({
                   onDragOver={(e) => handleColDragOver(e, col.key)}
                   onDrop={(e) => handleColDrop(e, col.key)}
                   onDragEnd={handleColDragEnd}
+                  isEditingName={editingColName?.key === col.key}
+                  editingNameValue={editingColName?.key === col.key ? editingColName.label : ''}
+                  onEditingNameChange={(val) => setEditingColName(prev => prev ? { ...prev, label: val } : null)}
+                  onCommitRename={commitColRename}
+                  onCancelRename={() => setEditingColName(null)}
+                  onDoubleClick={() => {
+                    if (col.key !== 'task_number') {
+                      setEditingColName({ key: col.key, label: col.label });
+                    }
+                  }}
                   headerExtra={
                     col.key === 'time_to_do' && workspaceId ? (
                       <button
@@ -3068,7 +3112,6 @@ export default function ProjectTaskTable({
               onClick={() => {
                 setEditingColName({ key: colContextMenu.colKey, label: colContextMenu.colLabel });
                 setColContextMenu(null);
-                setTimeout(() => editColNameRef.current?.focus(), 50);
               }}
             >
               <Pencil size={13} /> Edit name
@@ -3101,34 +3144,6 @@ export default function ProjectTaskTable({
         document.body
       )}
 
-      {/* Edit column name modal */}
-      {editingColName && createPortal(
-        <>
-          <div className="fixed inset-0 z-[200] bg-black/30" onClick={() => setEditingColName(null)} />
-          <div className="fixed left-1/2 top-1/2 z-[201] w-[340px] -translate-x-1/2 -translate-y-1/2 bg-[var(--background)] rounded-xl shadow-2xl border border-[var(--border-color)] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border-color)]">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Rename column</h3>
-            </div>
-            <div className="p-4">
-              <input
-                ref={editColNameRef}
-                type="text"
-                value={editingColName.label}
-                onChange={(e) => setEditingColName({ ...editingColName, label: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') commitColRename(); if (e.key === 'Escape') setEditingColName(null); }}
-                className="text-sm w-full border border-[var(--border-color)] rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[var(--primary)] bg-[var(--background)] text-[var(--text-primary)]"
-                placeholder="Column name"
-                autoFocus
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[var(--sidebar-hover)] border-t border-[var(--border-color)]">
-              <button type="button" className="px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--sidebar-active)] rounded-lg" onClick={() => setEditingColName(null)}>Cancel</button>
-              <button type="button" disabled={!editingColName.label.trim()} className="px-3 py-1.5 text-xs bg-[var(--primary)] text-white rounded-lg hover:opacity-90 disabled:opacity-40 font-medium" onClick={commitColRename}>Save</button>
-            </div>
-          </div>
-        </>,
-        document.body
-      )}
 
       {/* Edit column type modal */}
       {editingColType && createPortal(
