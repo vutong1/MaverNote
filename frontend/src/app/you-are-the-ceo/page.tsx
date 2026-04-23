@@ -20,6 +20,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
+import ChatMarkdown from '@/components/ChatMarkdown';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -560,13 +561,13 @@ function MessageRow({ msg, userName, thinking }: { msg: Msg; userName: string; t
           </div>
         ) : (
           <div
-            className={`inline-block max-w-full rounded-2xl px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
+            className={`inline-block max-w-full rounded-2xl px-4 py-3 text-[14px] leading-relaxed break-words ${
               isUser
-                ? 'bg-[var(--primary)] text-white'
+                ? 'bg-[var(--primary)] text-white whitespace-pre-wrap'
                 : 'bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)]'
             }`}
           >
-            {msg.content || '...'}
+            {isUser ? (msg.content || '...') : <ChatMarkdown>{msg.content || '...'}</ChatMarkdown>}
           </div>
         )}
       </div>
