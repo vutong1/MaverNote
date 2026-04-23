@@ -5481,14 +5481,19 @@ const DEFAULT_JARS_DATA = [
 ];
 
 async function ensureDefaultJars(userId) {
-  const existing = await db.queryOne('SELECT id FROM finance_jars WHERE user_id = $1 LIMIT 1', [userId]);
-  if (existing) return;
-  for (const j of DEFAULT_JARS_DATA) {
-    await db.execute(
-      'INSERT INTO finance_jars (id,user_id,name,emoji,percentage,color,description,is_default,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-      [uuidv4(), userId, j.name, j.emoji, j.percentage, j.color, j.description, j.isDefault ? 1 : 0, j.sortOrder]
-    );
-  }
+  // Use an advisory lock inside a transaction to prevent duplicate default jars
+  // when concurrent requests (e.g. GET /jars + GET /overview via Promise.all) hit this on first load.
+  await db.transaction(async (client) => {
+    await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [userId]);
+    const existing = await client.queryOne('SELECT id FROM finance_jars WHERE user_id = $1 LIMIT 1', [userId]);
+    if (existing) return;
+    for (const j of DEFAULT_JARS_DATA) {
+      await client.execute(
+        'INSERT INTO finance_jars (id,user_id,name,emoji,percentage,color,description,is_default,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [uuidv4(), userId, j.name, j.emoji, j.percentage, j.color, j.description, j.isDefault ? 1 : 0, j.sortOrder]
+      );
+    }
+  });
 }
 
 function jarRow(r) {
@@ -5818,7 +5823,7 @@ app.post('/api/finance/goals', requireAuth, writeLimiter, async (req, res) => {
 
 app.put('/api/finance/goals/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const existing = await db.queryOne('SELECT id FROM finance_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    const existing = await db.queryOne('SELECT id, target_amount FROM finance_goals WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     if (!existing) return res.status(404).json({ error: 'Not found' });
     const { name, targetAmount, currentAmount, targetDate, emoji, color, description, status } = req.body;
     const updates = []; const params = []; let i = 1;
@@ -5827,8 +5832,8 @@ app.put('/api/finance/goals/:id', requireAuth, writeLimiter, async (req, res) =>
     if (currentAmount !== undefined) {
       const cur = Math.max(0, Number(currentAmount));
       updates.push(`current_amount = $${i++}`); params.push(cur);
-      const tgt = targetAmount !== undefined ? Number(targetAmount) : null;
-      if (tgt !== null && cur >= tgt) { updates.push(`status = $${i++}`); params.push('completed'); }
+      const tgt = targetAmount !== undefined ? Number(targetAmount) : Number(existing.target_amount);
+      if (cur >= tgt) { updates.push(`status = $${i++}`); params.push('completed'); }
     }
     if (targetDate !== undefined) { updates.push(`target_date = $${i++}`); params.push(targetDate); }
     if (emoji !== undefined) { updates.push(`emoji = $${i++}`); params.push(emoji); }
@@ -5971,7 +5976,7 @@ app.put('/api/finance/money-flow/:id', requireAuth, writeLimiter, async (req, re
   } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
 
-app.delete('/api/finance/money-flow/:id', requireAuth, async (req, res) => {
+app.delete('/api/finance/money-flow/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
     const r = await db.execute('DELETE FROM finance_money_flow WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     if (r.rowCount === 0) return res.status(404).json({ error: 'Not found' });
