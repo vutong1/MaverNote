@@ -506,21 +506,20 @@ function DateTimePickerCell({
   return (
     <>
       <div ref={anchorRef} role="button" tabIndex={0} title={fullTitle}
-        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-1 -mx-1 py-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1.5"
+        className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] text-[var(--text-secondary)] rounded px-1 -mx-1 py-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] inline-flex items-center gap-1.5 max-w-full"
         onPointerDown={e => e.stopPropagation()}
         onClick={e => { e.stopPropagation(); openPicker(); }}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openPicker(); } }}>
         {rawDate ? (
-          <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
-            <CalendarClock size={11} className={`shrink-0 ${relClass ? relClass : 'text-[var(--text-tertiary)]'}`} aria-hidden />
-            <span className={relClass || undefined}>{prettyDate}</span>
-            {displayTime ? (
-              <>
-                <span className="text-[var(--text-tertiary)]/60" aria-hidden>·</span>
-                <span className="text-[var(--text-tertiary)]">{displayTime}</span>
-              </>
-            ) : null}
-          </span>
+          <>
+            <CalendarClock size={12} className={`shrink-0 ${relClass ? relClass : 'text-[var(--text-tertiary)]'}`} aria-hidden />
+            <span className="flex flex-col leading-tight tabular-nums min-w-0">
+              <span className={`truncate ${relClass || ''}`}>{prettyDate}</span>
+              {displayTime ? (
+                <span className="text-[10px] text-[var(--text-tertiary)] truncate">{displayTime}</span>
+              ) : null}
+            </span>
+          </>
         ) : (
           <span className="text-[var(--text-tertiary)]">—</span>
         )}
