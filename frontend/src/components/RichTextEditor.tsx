@@ -28,6 +28,7 @@ import { marked } from 'marked';
 import katex from 'katex';
 import type { Doc as YDoc } from 'yjs';
 import type { NodeViewProps } from '@tiptap/react';
+import { SlashCommandExtension, getSlashSuggestionProps } from './SlashCommandExtension';
 
 // ─── lowlight instance ──────────────────────────────────────────────────────
 const lowlight = createLowlight(common);
@@ -358,6 +359,9 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
       TableCell,
       TableHeader,
       MermaidBlock,
+      SlashCommandExtension.configure({
+        suggestion: getSlashSuggestionProps(),
+      }),
     ];
     if (ydoc) {
       base.push(
