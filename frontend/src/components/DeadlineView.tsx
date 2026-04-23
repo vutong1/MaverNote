@@ -135,9 +135,21 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                   </h3>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{task.task_number}</span>
-                    <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] font-medium">
-                      <Calendar size={13} className="text-[var(--text-tertiary)]" />
-                      {task.estimate_deadline || task.end_date}
+                    <div className={`flex items-center gap-1.5 text-[12px] font-medium tabular-nums ${isOverdue ? 'text-red-500' : isUrgent ? 'text-orange-500' : 'text-[var(--text-secondary)]'}`} title={task.estimate_deadline || task.end_date || ''}>
+                      <Calendar size={13} />
+                      {(() => {
+                        const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                        const today = midnight(new Date());
+                        const d = midnight(deadline);
+                        const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
+                        if (diff === 0) return 'Today';
+                        if (diff === 1) return 'Tomorrow';
+                        if (diff === -1) return 'Yesterday';
+                        const sameYear = deadline.getFullYear() === today.getFullYear();
+                        return sameYear
+                          ? `${deadline.getDate()} ${MONTHS[deadline.getMonth()]}`
+                          : `${deadline.getDate()} ${MONTHS[deadline.getMonth()]} ${String(deadline.getFullYear()).slice(-2)}`;
+                      })()}
                     </div>
                     {isUrgent && (
                       <div className="flex items-center gap-1 text-[11px] font-bold text-red-500 uppercase tracking-tighter">

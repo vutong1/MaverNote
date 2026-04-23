@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil } from 'lucide-react';
+import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil, CalendarClock, Calendar } from 'lucide-react';
 import TaskDetailModal from '@/components/TaskDetailModal';
 import ConfirmModal from '@/components/ConfirmModal';
 
@@ -42,6 +42,48 @@ const DEFAULT_COLUMNS: Column[] = [
   { key: 'Stalled', label: 'Stalled', dotColor: '#af52de' },
   { key: 'Completed', label: 'Completed', dotColor: '#34c759' },
 ];
+
+const _MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function _startOfDay(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function _parseDMY(s: string): Date | null {
+  if (!s) return null;
+  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
+  return isNaN(d.getTime()) ? null : d;
+}
+function prettyDateDMY(s: string | null | undefined): string {
+  if (!s) return '';
+  const raw = String(s).trim();
+  const [datePart, timePart] = raw.split(' ');
+  const d = _parseDMY(datePart || '');
+  if (!d) return raw;
+  const today = _startOfDay(new Date());
+  const diff = Math.round((_startOfDay(d).getTime() - today.getTime()) / 86400000);
+  let label: string;
+  if (diff === 0) label = 'Today';
+  else if (diff === 1) label = 'Tomorrow';
+  else if (diff === -1) label = 'Yesterday';
+  else {
+    const sameYear = d.getFullYear() === today.getFullYear();
+    label = sameYear
+      ? `${d.getDate()} ${_MONTHS_SHORT[d.getMonth()]}`
+      : `${d.getDate()} ${_MONTHS_SHORT[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`;
+  }
+  return timePart ? `${label} · ${timePart}` : label;
+}
+function prettyRangeDMY(start: string, end: string): string {
+  const s = prettyDateDMY(start);
+  const e = prettyDateDMY(end);
+  if (s && e) return `${s} – ${e}`;
+  return s || e || '';
+}
+function isOverdueDMY(s: string | null | undefined): boolean {
+  if (!s) return false;
+  const d = _parseDMY(String(s).trim().split(' ')[0] || '');
+  if (!d) return false;
+  return _startOfDay(d).getTime() < _startOfDay(new Date()).getTime();
+}
 
 const PRIORITY_STYLES: Record<string, { bg: string; text: string; border: string }> = {
   Important: { bg: 'rgba(255,59,48,0.08)', text: 'var(--danger)', border: 'rgba(255,59,48,0.15)' },
@@ -191,17 +233,12 @@ function KanbanCard({
 }) {
   const pStyle = PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.Normal;
 
-  const parts: string[] = [];
-  if (task.start_datetime) {
-    parts.push(task.start_datetime);
-    if (task.end_datetime) parts.push(`– ${task.end_datetime}`);
-  } else {
-    if (task.start_date) parts.push(task.start_date);
-    if (task.start_time) parts.push(task.start_time);
-    if (task.end_time) parts.push(`– ${task.end_time}`);
-  }
-  const timeInfo = parts.join(' ');
-  const deadline = task.estimate_deadline || task.end_date || '';
+  const startDt = task.start_datetime || [task.start_date, task.start_time].filter(Boolean).join(' ');
+  const endDt = task.end_datetime || [task.end_date, task.end_time].filter(Boolean).join(' ');
+  const timeInfo = prettyRangeDMY(startDt, endDt);
+  const rawDeadline = task.estimate_deadline || task.end_date || '';
+  const deadline = prettyDateDMY(rawDeadline);
+  const deadlineOverdue = isOverdueDMY(rawDeadline);
 
   return (
     <div
@@ -254,13 +291,16 @@ function KanbanCard({
       </div>
 
       {timeInfo && (
-        <div className="flex items-center gap-1 mt-2.5 text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-          <Clock size={10} className="shrink-0" aria-hidden />
-          <span>{timeInfo}</span>
+        <div className="flex items-center gap-1 mt-2.5 text-[10px] tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
+          <CalendarClock size={10} className="shrink-0" aria-hidden />
+          <span className="truncate">{timeInfo}</span>
         </div>
       )}
       {deadline && (
-        <div className="text-[10px] mt-1" style={{ color: 'var(--text-tertiary)' }}>Deadline: {deadline}</div>
+        <div className={`flex items-center gap-1 mt-1 text-[10px] tabular-nums ${deadlineOverdue ? 'text-red-500 font-medium' : ''}`} style={deadlineOverdue ? undefined : { color: 'var(--text-tertiary)' }}>
+          <Calendar size={10} className="shrink-0" aria-hidden />
+          <span className="truncate">Deadline: {deadline}</span>
+        </div>
       )}
     </div>
   );
