@@ -1038,6 +1038,17 @@ async function executeTool(name, rawArgs, context) {
       return { error: 'Invalid tool arguments JSON', detail: String(e.message) };
     }
   }
+  if (name === 'delegate_to_agent') {
+    const { agent, instructions } = args;
+    try {
+      const subContext = { ...context, assistant_mode: agent };
+      if (agent === 'orchestrator') return { error: 'Cannot delegate to orchestrator' };
+      const res = await _runAiChatInner([{ role: 'user', content: instructions }], subContext);
+      return { success: true, agent_reply: res.reply };
+    } catch(e) {
+      return { error: e.message };
+    }
+  }
   if (context?.assistant_mode === 'finance') {
     const uid = context.user_id;
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Money Assistant' };
@@ -1923,6 +1934,25 @@ ${extraRelationship ? `\nExtra instructions:\n${extraRelationship}\n` : ''}`;
 }
 
 function resolveToolsForContext(context, cfg) {
+  if (context?.assistant_mode === 'orchestrator') {
+    return [
+      {
+        type: 'function',
+        function: {
+          name: 'delegate_to_agent',
+          description: 'Delegate a task to a specialized agent (tasks, money, relationship). Give it highly specific instructions so it can work autonomously. If user asks to do something across multiple domains, call this multiple times in parallel for different agents.',
+          parameters: {
+            type: 'object',
+            properties: {
+              agent: { type: 'string', enum: ['tasks', 'money', 'relationship'] },
+              instructions: { type: 'string' }
+            },
+            required: ['agent', 'instructions']
+          }
+        }
+      }
+    ];
+  }
   if (context?.assistant_mode === 'finance') {
     const disabled = Array.isArray(cfg.tools_disabled_money) ? cfg.tools_disabled_money : [];
     return getFinanceTools(disabled);
@@ -1935,6 +1965,11 @@ function resolveToolsForContext(context, cfg) {
 }
 
 function resolveSystemPrompt(context, cfg) {
+  if (context?.assistant_mode === 'orchestrator') return `You are the CEO/Orchestrator AI of MaverNote. Your job is to listen to the user and delegate tasks to your expert agents:
+- 'tasks': Project Manager (tasks, documents, categories)
+- 'money': CFO (finances, jars, transactions)
+- 'relationship': CRM Director (contacts, karma)
+You do not perform the actions yourself. You must use the delegate_to_agent tool to tell the agents what to do. Provide them with ALL necessary context from the user's prompt. You can call multiple agents if needed. Once they finish, summarize the results for the user clearly.`;
   if (context?.assistant_mode === 'finance') return buildFinanceSystemPrompt(context, cfg);
   if (context?.assistant_mode === 'relationship') return buildRelationshipSystemPrompt(context, cfg);
   return buildSystemPrompt(context, cfg);

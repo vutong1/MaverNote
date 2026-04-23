@@ -3751,6 +3751,34 @@ Rules:
 
 // ── AI agent chat (OpenAI + tools; key from env only) ──
 
+app.post('/api/ai/orchestrator', requireAuth, aiLimiter, async (req, res) => {
+  try {
+    const chatCfg = await getAiConfig();
+    if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
+      return res.status(503).json({ error: 'AI is not configured.' });
+    }
+    const { prompt, workspace_id } = req.body || {};
+    if (!prompt) return res.status(400).json({ error: 'prompt required' });
+    if (!workspace_id) return res.status(400).json({ error: 'workspace_id required' });
+    
+    await assertWorkspaceAccess(req.user.id, workspace_id);
+    
+    const context = {
+      user_id: req.user.id,
+      workspace_id,
+      assistant_mode: 'orchestrator'
+    };
+    
+    const messages = [{ role: 'user', content: prompt }];
+    const result = await runAiChat(messages, context);
+    res.json(result);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('AI orchestrator error:', err);
+    res.status(500).json({ error: 'AI orchestrator failed' });
+  }
+});
+
 app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
   try {
     const chatCfg = await getAiConfig();
