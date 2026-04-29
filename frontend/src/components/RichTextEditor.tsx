@@ -1,7 +1,7 @@
 'use client';
 
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
-import { Node as TiptapNode } from '@tiptap/core';
+import { Node as TiptapNode, type Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
@@ -116,7 +116,20 @@ function MermaidNodeView({ node, editor, updateAttributes }: NodeViewProps) {
       mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict' });
       const id = `mmd${Math.abs((Math.random() * 1e9) | 0)}`;
       mermaid.render(id, src)
-        .then(({ svg: rendered }) => { if (!cancelled) { setSvg(rendered); setRenderError(''); } })
+        .then(({ svg: rendered }) => {
+          if (cancelled) return;
+          // Sanitize SVG output before injecting into the DOM
+          import('dompurify').then((dp) => {
+            const DOMPurify = dp.default;
+            const clean = DOMPurify.sanitize(rendered, { USE_PROFILES: { svg: true, svgFilters: true } });
+            setSvg(clean);
+            setRenderError('');
+          }).catch(() => {
+            // DOMPurify unavailable (SSR edge case) — fall back to raw output
+            setSvg(rendered);
+            setRenderError('');
+          });
+        })
         .catch((e: unknown) => { if (!cancelled) { setRenderError(String(e)); setSvg(''); } });
     }).catch((e: unknown) => { if (!cancelled) setRenderError('Mermaid load failed: ' + String(e)); });
     return () => { cancelled = true; };
@@ -318,11 +331,93 @@ function ToolbarSep() {
   return <div className="w-px h-5 bg-gray-200 mx-0.5" />;
 }
 
+// ── Right-click Context Menu ──────────────────────────────────────────────────
+function ContextMenuPopup({ pos, editor, onClose, onAddImage, onAddTable }: {
+  pos: { x: number; y: number };
+  editor: TiptapEditor;
+  onClose: () => void;
+  onAddImage: () => void;
+  onAddTable: () => void;
+}) {
+  const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const items = [
+    { title: 'Heading 1',     desc: 'Big section heading.',         icon: <Heading1 size={16} />,   action: () => { editor.chain().focus().toggleHeading({ level: 1 }).run(); onClose(); } },
+    { title: 'Heading 2',     desc: 'Medium section heading.',      icon: <Heading2 size={16} />,   action: () => { editor.chain().focus().toggleHeading({ level: 2 }).run(); onClose(); } },
+    { title: 'Heading 3',     desc: 'Small section heading.',       icon: <Heading3 size={16} />,   action: () => { editor.chain().focus().toggleHeading({ level: 3 }).run(); onClose(); } },
+    { title: 'Bullet List',   desc: 'Simple bulleted list.',        icon: <List size={16} />,       action: () => { editor.chain().focus().toggleBulletList().run(); onClose(); } },
+    { title: 'Numbered List', desc: 'Create a numbered list.',      icon: <ListOrdered size={16} />,action: () => { editor.chain().focus().toggleOrderedList().run(); onClose(); } },
+    { title: 'Task List',     desc: 'Track tasks with checkboxes.', icon: <ListChecks size={16} />, action: () => { editor.chain().focus().toggleTaskList().run(); onClose(); } },
+    { title: 'Quote',         desc: 'Capture a quote.',             icon: <Quote size={16} />,      action: () => { editor.chain().focus().toggleBlockquote().run(); onClose(); } },
+    { title: 'Code Block',    desc: 'Capture a code snippet.',      icon: <Code size={16} />,       action: () => { editor.chain().focus().toggleCodeBlock().run(); onClose(); } },
+    { title: 'Divider',       desc: 'Visually divide blocks.',      icon: <Minus size={16} />,      action: () => { editor.chain().focus().setHorizontalRule().run(); onClose(); } },
+    { title: 'Table',         desc: 'Insert a 3×3 table.',          icon: <TableIcon size={16} />,  action: () => { onClose(); onAddTable(); } },
+    { title: 'Image',         desc: 'Insert image from URL.',       icon: <ImageIcon size={16} />,  action: () => { onClose(); onAddImage(); } },
+  ];
+
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const selRef = useRef(selectedIdx);
+  selRef.current = selectedIdx;
+
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowDown')  { e.preventDefault(); setSelectedIdx(s => (s + 1) % itemsRef.current.length); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx(s => (s - 1 + itemsRef.current.length) % itemsRef.current.length); }
+      else if (e.key === 'Enter')   { e.preventDefault(); itemsRef.current[selRef.current]?.action(); }
+      else if (e.key === 'Escape')  { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
+    document.addEventListener('keydown', handle, true);
+    return () => document.removeEventListener('keydown', handle, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const menuW = 256;
+  const menuH = items.length * 52 + 40;
+  const x = pos.x + menuW > window.innerWidth  ? Math.max(4, pos.x - menuW) : pos.x;
+  const y = pos.y + menuH > window.innerHeight ? Math.max(4, pos.y - menuH) : pos.y;
+
+  return (
+    <div
+      className="fixed z-[200] w-64 rounded-xl shadow-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] overflow-hidden"
+      style={{ top: y, left: x, backdropFilter: 'blur(12px)' }}
+    >
+      <div className="px-3 py-1.5 border-b border-[var(--border-color)]">
+        <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>Insert block</p>
+      </div>
+      <div className="py-1 overflow-y-auto" style={{ maxHeight: 380 }}>
+        {items.map((item, i) => (
+          <button
+            key={i}
+            className={`flex items-center gap-3 px-2 py-1.5 text-left w-full transition-colors ${
+              i === selectedIdx ? 'bg-[color-mix(in_srgb,var(--primary)_15%,transparent)]' : 'hover:bg-[var(--sidebar-hover)]'
+            }`}
+            onMouseEnter={() => setSelectedIdx(i)}
+            onClick={item.action}
+          >
+            <div className={`flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--sidebar-hover)] ${
+              i === selectedIdx ? 'text-[var(--primary)]' : 'text-[var(--text-secondary)]'
+            }`}>
+              {item.icon}
+            </div>
+            <div className="min-w-0 flex flex-col">
+              <span className={`text-[13px] font-semibold truncate ${
+                i === selectedIdx ? 'text-[var(--primary)]' : 'text-[var(--text-primary)]'
+              }`}>{item.title}</span>
+              <span className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>{item.desc}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function RichTextEditor({ content, onUpdate = () => {}, editable = true, grow = false, ydoc, userName, userColor }: RichTextEditorProps) {
   const [showFontFamily, setShowFontFamily] = useState(false);
   const [showFontSize, setShowFontSize] = useState(false);
   const [showTextColor, setShowTextColor] = useState(false);
   const [showHighlight, setShowHighlight] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
 
@@ -472,10 +567,19 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
     editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   }, [editor]);
 
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    if (!editable || !editor) return;
+    e.preventDefault();
+    // Move cursor to the right-clicked position
+    const pos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+    if (pos) editor.commands.setTextSelection(pos.pos);
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  }, [editable, editor]);
+
   if (!editor) return null;
 
   return (
-    <div className={`border border-gray-200 rounded-lg overflow-hidden${grow ? ' flex flex-col flex-1' : ''}`} style={{ backgroundColor: 'var(--card-bg)' }}>
+    <div className={`border border-gray-200 rounded-lg overflow-hidden${grow ? ' flex flex-col flex-1' : ''}`} style={{ backgroundColor: 'var(--card-bg)' }} onContextMenu={handleContextMenu}>
       {editable && (
         <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-gray-200 bg-gray-50/80">
           <ToolbarButton onClick={() => editor.chain().focus().undo().run()} title="Undo" disabled={!editor.can().undo()}>
@@ -695,6 +799,18 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
         </div>
       ) : (
         <EditorContent editor={editor} />
+      )}
+      {contextMenu && (
+        <>
+          <div className="fixed inset-0 z-[199]" onClick={() => setContextMenu(null)} />
+          <ContextMenuPopup
+            pos={contextMenu}
+            editor={editor}
+            onClose={() => setContextMenu(null)}
+            onAddImage={addImage}
+            onAddTable={addTable}
+          />
+        </>
       )}
     </div>
   );

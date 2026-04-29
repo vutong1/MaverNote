@@ -59,6 +59,8 @@ export default function FloatingCeoChat() {
   const [hintsOpen, setHintsOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Ref to always-current send function — prevents stale closure in event handler
+  const sendRef = useRef<(text: string) => Promise<void>>(() => Promise.resolve());
 
   const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
 
@@ -81,25 +83,6 @@ export default function FloatingCeoChat() {
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
-
-  // Listen to slash-command events (from the notes editor and anywhere else).
-  // Handling them here removes the "Coming soon" gap and routes them through
-  // the same floating chat that works on every page.
-  useEffect(() => {
-    const handle = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { prompt?: string; mode?: string } | undefined;
-      if (!detail?.prompt) return;
-      const prefix = detail.mode === 'tasks' ? '@Tasks: '
-        : detail.mode === 'money' ? '@Money: '
-        : detail.mode === 'relationship' ? '@Relationship: '
-        : '';
-      setOpen(true);
-      void send(prefix + detail.prompt);
-    };
-    window.addEventListener('ceo-chat-request', handle);
-    return () => window.removeEventListener('ceo-chat-request', handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId]);
 
   const send = useCallback(async (text: string) => {
     const trimmed = text.trim();
@@ -129,6 +112,25 @@ export default function FloatingCeoChat() {
       setSending(false);
     }
   }, [messages, sending, workspaceId]);
+
+  // Keep sendRef pointing at the latest send callback so the event listener never captures a stale closure
+  useEffect(() => { sendRef.current = send; }, [send]);
+
+  // Listen to slash-command events — uses sendRef so workspace switches are always reflected
+  useEffect(() => {
+    const handle = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { prompt?: string; mode?: string } | undefined;
+      if (!detail?.prompt) return;
+      const prefix = detail.mode === 'tasks' ? '@Tasks: '
+        : detail.mode === 'money' ? '@Money: '
+        : detail.mode === 'relationship' ? '@Relationship: '
+        : '';
+      setOpen(true);
+      void sendRef.current(prefix + detail.prompt);
+    };
+    window.addEventListener('ceo-chat-request', handle);
+    return () => window.removeEventListener('ceo-chat-request', handle);
+  }, []); // registered once — sendRef handles freshness
 
   const clearHistory = () => {
     if (!window.confirm('Clear CEO chat history for this workspace?')) return;

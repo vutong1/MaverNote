@@ -24,7 +24,8 @@ const JWT_EXPIRES_IN = '7d';
 
 const COOKIE_NAME = 'auth_token';
 const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const isSecureContext = process.env.COOKIE_SECURE === 'true';
+// Secure by default — opt out explicitly with COOKIE_SECURE=false (local dev only)
+const isSecureContext = process.env.COOKIE_SECURE !== 'false';
 
 function cookieOptions() {
   return { httpOnly: true, secure: isSecureContext, sameSite: 'strict', path: '/', maxAge: COOKIE_MAX_AGE_MS };
@@ -42,24 +43,90 @@ function parseCookieToken(cookieHeader) {
   return null;
 }
 
-const loginAttempts = new Map();
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_ATTEMPTS = 10;
-function checkLoginRateLimit(ip) {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { loginAttempts.set(ip, { count: 0, resetAt: now + LOGIN_WINDOW_MS }); return true; }
-  return entry.count < LOGIN_MAX_ATTEMPTS;
+// ---------------------------------------------------------------------------
+// Rate limiting — Redis-backed when available so limits are shared across all
+// cluster workers. Falls back to per-process in-memory Maps when Redis is off.
+// Using Redis INCR + EXPIREAT gives O(1) atomic counters without TTL drift.
+// ---------------------------------------------------------------------------
+const Redis = require('ioredis');
+
+let _authRedis = null;
+function getAuthRedis() {
+  if (_authRedis) return _authRedis;
+  if (!process.env.REDIS_URL && process.env.REDIS_ENABLED !== 'true') return null;
+  const url = process.env.REDIS_URL || 'redis://redis:6379';
+  _authRedis = new Redis(url, { maxRetriesPerRequest: 2, enableOfflineQueue: false,
+    retryStrategy: (t) => t > 3 ? null : Math.min(t * 300, 2000) });
+  _authRedis.on('error', () => {}); // suppress unhandled error events
+  return _authRedis;
 }
-function recordFailedLogin(ip) {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS }); }
-  else entry.count++;
+
+/**
+ * Shared rate limiter using Redis INCR/EXPIREAT when available.
+ * Falls back to an in-memory Map per process (cluster-unsafe fallback).
+ * Returns { allowed, remaining } — call increment() only on violations/attempts.
+ */
+function makeRateLimiter(prefix, windowMs, max) {
+  const fallback = new Map();
+  const cleanupInterval = setInterval(() => {
+    const now = Date.now();
+    for (const [k, e] of fallback) if (now > e.resetAt) fallback.delete(k);
+  }, 30 * 60 * 1000);
+  if (cleanupInterval.unref) cleanupInterval.unref();
+
+  return {
+    async check(key) {
+      const redis = getAuthRedis();
+      if (redis && redis.status === 'ready') {
+        try {
+          const rkey = `maver:auth:rl:${prefix}:${key}`;
+          const count = await redis.get(rkey);
+          return { allowed: count === null || Number(count) < max };
+        } catch { /* fall through to in-memory */ }
+      }
+      const now = Date.now();
+      const e = fallback.get(key);
+      if (!e || now > e.resetAt) return { allowed: true };
+      return { allowed: e.count < max };
+    },
+    async increment(key) {
+      const redis = getAuthRedis();
+      if (redis && redis.status === 'ready') {
+        try {
+          const rkey = `maver:auth:rl:${prefix}:${key}`;
+          const newCount = await redis.incr(rkey);
+          if (newCount === 1) await redis.pexpire(rkey, windowMs);
+          return newCount;
+        } catch { /* fall through */ }
+      }
+      const now = Date.now();
+      const e = fallback.get(key);
+      if (!e || now > e.resetAt) { fallback.set(key, { count: 1, resetAt: now + windowMs }); return 1; }
+      e.count++;
+      return e.count;
+    },
+    async reset(key) {
+      const redis = getAuthRedis();
+      if (redis && redis.status === 'ready') {
+        try { await redis.del(`maver:auth:rl:${prefix}:${key}`); return; } catch { /* fall through */ }
+      }
+      fallback.delete(key);
+    },
+  };
 }
-function clearLoginAttempts(ip) { loginAttempts.delete(ip); }
-const _loginCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of loginAttempts) { if (now > e.resetAt) loginAttempts.delete(ip); } }, 30 * 60 * 1000);
-if (_loginCleanupInterval.unref) _loginCleanupInterval.unref(); // Don't prevent process exit
+
+const loginLimiter   = makeRateLimiter('login',    15 * 60 * 1000, 10);
+const registerLimiter = makeRateLimiter('register', 60 * 60 * 1000, 5);
+const forgotLimiter  = makeRateLimiter('forgot',   15 * 60 * 1000, 5);
+const totpLimiter    = makeRateLimiter('totp',     15 * 60 * 1000, 15);
+
+async function checkLoginRateLimit(ip)    { return (await loginLimiter.check(ip)).allowed; }
+async function recordFailedLogin(ip)      { await loginLimiter.increment(ip); }
+async function clearLoginAttempts(ip)     { await loginLimiter.reset(ip); }
+async function checkRegisterRateLimit(ip) { const ok = (await registerLimiter.check(ip)).allowed; if (ok) await registerLimiter.increment(ip); return ok; }
+async function checkForgotRateLimit(ip)   { const ok = (await forgotLimiter.check(ip)).allowed; if (ok) await forgotLimiter.increment(ip); return ok; }
+async function checkTotpVerifyRateLimit(ip)  { return (await totpLimiter.check(ip)).allowed; }
+async function recordTotpVerifyFailure(ip)   { await totpLimiter.increment(ip); }
 
 function signToken(user) {
   const tv = Number(user.token_version ?? 0);
@@ -88,53 +155,11 @@ function jwtTokenVersionMatches(decoded, userRow) {
   return jwtTv === dbTv;
 }
 
-// Rate limiting for register and forgot-password
-const registerAttempts = new Map();
-const REGISTER_WINDOW_MS = 60 * 60 * 1000; // 1 hour
-const REGISTER_MAX_ATTEMPTS = 5;
-function checkRegisterRateLimit(ip) {
-  const now = Date.now();
-  const entry = registerAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { registerAttempts.set(ip, { count: 1, resetAt: now + REGISTER_WINDOW_MS }); return true; }
-  entry.count++;
-  return entry.count <= REGISTER_MAX_ATTEMPTS;
-}
-const forgotAttempts = new Map();
-const FORGOT_WINDOW_MS = 15 * 60 * 1000;
-const FORGOT_MAX_ATTEMPTS = 5;
-function checkForgotRateLimit(ip) {
-  const now = Date.now();
-  const entry = forgotAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { forgotAttempts.set(ip, { count: 1, resetAt: now + FORGOT_WINDOW_MS }); return true; }
-  entry.count++;
-  return entry.count <= FORGOT_MAX_ATTEMPTS;
-}
-const _registerForgotCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of registerAttempts) { if (now > e.resetAt) registerAttempts.delete(ip); } for (const [ip, e] of forgotAttempts) { if (now > e.resetAt) forgotAttempts.delete(ip); } }, 30 * 60 * 1000);
-if (_registerForgotCleanupInterval.unref) _registerForgotCleanupInterval.unref();
-
-const totpVerifyAttempts = new Map();
-const TOTP_WINDOW_MS = 15 * 60 * 1000;
-const TOTP_MAX_ATTEMPTS = 15;
-function checkTotpVerifyRateLimit(ip) {
-  const now = Date.now();
-  const entry = totpVerifyAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { totpVerifyAttempts.set(ip, { count: 0, resetAt: now + TOTP_WINDOW_MS }); return true; }
-  return entry.count < TOTP_MAX_ATTEMPTS;
-}
-function recordTotpVerifyFailure(ip) {
-  const now = Date.now();
-  const entry = totpVerifyAttempts.get(ip);
-  if (!entry || now > entry.resetAt) { totpVerifyAttempts.set(ip, { count: 1, resetAt: now + TOTP_WINDOW_MS }); }
-  else entry.count++;
-}
-const _totpCleanupInterval = setInterval(() => { const now = Date.now(); for (const [ip, e] of totpVerifyAttempts) { if (now > e.resetAt) totpVerifyAttempts.delete(ip); } }, 30 * 60 * 1000);
-if (_totpCleanupInterval.unref) _totpCleanupInterval.unref();
-
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRegisterRateLimit(ip)) return res.status(429).json({ error: 'Too many registration attempts. Please try again later.' });
+    if (!(await checkRegisterRateLimit(ip))) return res.status(429).json({ error: 'Too many registration attempts. Please try again later.' });
     const { email, password, name } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
     const emailStr = String(email).trim().toLowerCase();
@@ -175,13 +200,13 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkLoginRateLimit(ip)) return res.status(429).json({ error: 'Too many login attempts. Please wait 15 minutes before trying again.' });
+    if (!(await checkLoginRateLimit(ip))) return res.status(429).json({ error: 'Too many login attempts. Please wait 15 minutes before trying again.' });
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
     const user = await queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [String(email).trim()]);
-    if (!user || !(await bcrypt.compare(String(password), user.password_hash))) { recordFailedLogin(ip); return res.status(401).json({ error: 'Invalid email or password' }); }
+    if (!user || !(await bcrypt.compare(String(password), user.password_hash))) { await recordFailedLogin(ip); return res.status(401).json({ error: 'Invalid email or password' }); }
     if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval. Please wait for admin to approve your access.' });
-    clearLoginAttempts(ip);
+    await clearLoginAttempts(ip);
     if (user.totp_enabled) {
       const tempToken = jwt.sign({ sub: user.id }, JWT_SECRET + ':2fa_pending', { expiresIn: '5m' });
       return res.json({ requiresTOTP: true, temp_token: tempToken });
@@ -442,7 +467,7 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   try {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkForgotRateLimit(ip)) return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
+    if (!(await checkForgotRateLimit(ip))) return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
     const { email } = req.body || {};
     if (!email) return res.status(400).json({ error: 'Email is required' });
     const emailStr = String(email).trim().toLowerCase();
@@ -535,7 +560,7 @@ router.post('/2fa/disable', requireAuth, async (req, res) => {
 router.post('/2fa/verify', async (req, res) => {
   try {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkTotpVerifyRateLimit(ip)) {
+    if (!(await checkTotpVerifyRateLimit(ip))) {
       return res.status(429).json({ error: 'Too many verification attempts. Please try again later.' });
     }
     const { temp_token, code } = req.body || {};
@@ -547,7 +572,7 @@ router.post('/2fa/verify', async (req, res) => {
     if (!user.approved && user.role !== 'admin') return res.status(403).json({ error: 'Account pending approval' });
     const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
     if (!valid) {
-      recordTotpVerifyFailure(ip);
+      await recordTotpVerifyFailure(ip);
       return res.status(400).json({ error: 'Invalid authenticator code' });
     }
     totpVerifyAttempts.delete(ip);
