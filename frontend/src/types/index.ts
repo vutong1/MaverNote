@@ -104,7 +104,25 @@ export type CategoryDropAction =
 
 export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt';
 
-export type ColumnDataType = 'task' | 'text' | 'time_estimate' | 'date' | 'time' | 'dropdown' | 'number' | 'checkbox' | 'url';
+export type ColumnDataType =
+  | 'task'
+  | 'text'
+  | 'time_estimate'
+  | 'date'
+  | 'time'
+  | 'dropdown'
+  | 'number'
+  | 'checkbox'
+  | 'url'
+  | 'email'
+  | 'phone'
+  | 'rating'
+  | 'multi_select'
+  | 'progress'
+  | 'color_label'
+  | 'currency'
+  | 'created_at'
+  | 'updated_at';
 
 export interface DropdownOption {
   value: string;
@@ -124,6 +142,12 @@ export interface ColumnConfig {
   dataType?: ColumnDataType;
   /** Options for dropdown-type columns */
   dropdownOptions?: DropdownOption[];
+  /** Options for multi_select columns */
+  multiSelectOptions?: DropdownOption[];
+  /** Number format: plain number, currency, or percent */
+  numberFormat?: 'number' | 'currency_vnd' | 'currency_usd' | 'percent';
+  /** Maximum rating stars (default 5) */
+  ratingMax?: number;
 }
 
 export interface FilterConfig {
