@@ -415,11 +415,14 @@ function handleDocUpdate(ws, state, payload) {
     }
     applyUpdate(room.ydoc, update);
 
-    // Broadcast to all other clients in the room
+    // Broadcast to local clients in this room
     const msg = { type: 'doc-update', doc_id: docId, update: updateB64, user_id: state.userId };
     for (const peer of room.clients) {
       if (peer !== ws) send(peer, msg);
     }
+
+    // Fan-out to other workers via Redis (they apply + relay to their local clients)
+    publishDocUpdate(docId, updateB64, state.userId);
 
     schedulePersist(docId);
   } catch (err) {
@@ -441,6 +444,7 @@ function handleAwarenessUpdate(ws, state, payload) {
   for (const peer of room.clients) {
     if (peer !== ws) send(peer, msg);
   }
+  publishAwareness(docId, updateB64, state.userId);
 }
 
 function handleCursorUpdate(ws, state, payload) {
@@ -512,10 +516,14 @@ function cleanupClient(ws) {
 // ---------------------------------------------------------------------------
 
 const ENTITY_REDIS_CHANNEL = 'maver:ws:entity';
+const DOC_REDIS_CHANNEL    = 'maver:ws:docupdate';
+// Unique per-process identifier so we can skip re-broadcasting messages we published ourselves.
+const WORKER_ID = `${process.pid}-${Math.random().toString(36).slice(2)}`;
+
 /** @type {Redis | null} */
-let redisEntityPub = null;
+let redisPub = null;
 /** @type {Redis | null} */
-let redisEntitySub = null;
+let redisSub = null;
 
 function deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data) {
   const subs = workspaceSubscribers.get(workspaceId);
@@ -531,45 +539,78 @@ function deliverEntityChangeLocal(workspaceId, entityType, action, entityId, dat
   for (const ws of subs) send(ws, msg);
 }
 
-function initEntityChangeRedisBridge() {
-  if (redisEntityPub) return;
+/**
+ * Deliver a doc-update that arrived from Redis to local clients on this worker.
+ * Applies the Yjs update to the local room (if open) so the in-memory CRDT stays
+ * consistent even when originating from another worker.
+ */
+function deliverDocUpdateLocal(docId, updateB64, userId, originWorkerId) {
+  if (originWorkerId === WORKER_ID) return; // skip own publish
+  const room = docRooms.get(docId);
+  if (!room) return; // no local clients for this doc — nothing to do
+  try {
+    const update = Uint8Array.from(Buffer.from(updateB64, 'base64'));
+    applyUpdate(room.ydoc, update);
+    schedulePersist(docId);
+  } catch (e) {
+    console.error(`[ws-redis] doc-update apply error for ${docId}:`, e.message);
+    return;
+  }
+  const msg = { type: 'doc-update', doc_id: docId, update: updateB64, user_id: userId };
+  for (const ws of room.clients) send(ws, msg);
+}
+
+function deliverAwarenessLocal(docId, updateB64, userId, originWorkerId) {
+  if (originWorkerId === WORKER_ID) return;
+  const room = docRooms.get(docId);
+  if (!room) return;
+  const msg = { type: 'awareness-update', doc_id: docId, update: updateB64, user_id: userId };
+  for (const ws of room.clients) send(ws, msg);
+}
+
+function initRedisBridge() {
+  if (redisPub) return;
   if (!process.env.REDIS_URL && process.env.REDIS_ENABLED !== 'true') return;
   const url = process.env.REDIS_URL || 'redis://redis:6379';
   try {
-    redisEntityPub = new Redis(url, { maxRetriesPerRequest: 3, enableOfflineQueue: true });
-    redisEntitySub = redisEntityPub.duplicate();
-    redisEntitySub.on('message', (channel, message) => {
-      if (channel !== ENTITY_REDIS_CHANNEL) return;
+    redisPub = new Redis(url, { maxRetriesPerRequest: 3, enableOfflineQueue: true });
+    redisSub = redisPub.duplicate();
+
+    redisSub.on('message', (channel, message) => {
       try {
         const o = JSON.parse(message);
-        deliverEntityChangeLocal(o.workspaceId, o.entityType, o.action, o.entityId, o.data);
+        if (channel === ENTITY_REDIS_CHANNEL) {
+          deliverEntityChangeLocal(o.workspaceId, o.entityType, o.action, o.entityId, o.data);
+        } else if (channel === DOC_REDIS_CHANNEL) {
+          if (o.kind === 'update') deliverDocUpdateLocal(o.docId, o.update, o.userId, o.workerId);
+          else if (o.kind === 'awareness') deliverAwarenessLocal(o.docId, o.update, o.userId, o.workerId);
+        }
       } catch (e) {
-        console.error('[ws-redis] entity message parse error:', e.message);
+        console.error('[ws-redis] message parse error:', e.message);
       }
     });
-    redisEntitySub
-      .subscribe(ENTITY_REDIS_CHANNEL)
-      .then(() => console.log('[ws-redis] entity-change fan-out via Redis (multi-worker / multi-node)'))
+
+    redisSub
+      .subscribe(ENTITY_REDIS_CHANNEL, DOC_REDIS_CHANNEL)
+      .then(() => console.log('[ws-redis] entity+doc fan-out via Redis (multi-worker / multi-node)'))
       .catch((err) => console.error('[ws-redis] subscribe failed:', err));
-    redisEntityPub.on('error', (e) => console.error('[ws-redis] pub:', e.message));
-    redisEntitySub.on('error', (e) => console.error('[ws-redis] sub:', e.message));
+
+    redisPub.on('error', (e) => console.error('[ws-redis] pub:', e.message));
+    redisSub.on('error', (e) => console.error('[ws-redis] sub:', e.message));
   } catch (e) {
     console.error('[ws-redis] bridge init failed:', e.message);
-    redisEntityPub = null;
-    redisEntitySub = null;
+    redisPub = null;
+    redisSub = null;
   }
 }
 
+// Keep alias for backward compat — server.js calls initEntityChangeRedisBridge
+const initEntityChangeRedisBridge = initRedisBridge;
+
 function broadcastEntityChange(workspaceId, entityType, action, entityId, data) {
-  const payload = JSON.stringify({
-    workspaceId,
-    entityType,
-    action,
-    entityId,
-    data: data || {},
-  });
-  if (redisEntityPub) {
-    redisEntityPub.publish(ENTITY_REDIS_CHANNEL, payload).catch(() => {
+  const payload = JSON.stringify({ workspaceId, entityType, action, entityId, data: data || {} });
+  if (redisPub) {
+    redisPub.publish(ENTITY_REDIS_CHANNEL, payload).catch(() => {
       deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data);
     });
     return;
@@ -577,25 +618,33 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, data) 
   deliverEntityChangeLocal(workspaceId, entityType, action, entityId, data);
 }
 
-async function closeEntityRedisBridge() {
-  if (redisEntitySub) {
+function publishDocUpdate(docId, updateB64, userId) {
+  if (!redisPub) return;
+  const payload = JSON.stringify({ kind: 'update', docId, update: updateB64, userId, workerId: WORKER_ID });
+  redisPub.publish(DOC_REDIS_CHANNEL, payload).catch(() => {});
+}
+
+function publishAwareness(docId, updateB64, userId) {
+  if (!redisPub) return;
+  const payload = JSON.stringify({ kind: 'awareness', docId, update: updateB64, userId, workerId: WORKER_ID });
+  redisPub.publish(DOC_REDIS_CHANNEL, payload).catch(() => {});
+}
+
+async function closeRedisBridge() {
+  if (redisSub) {
     try {
-      await redisEntitySub.unsubscribe(ENTITY_REDIS_CHANNEL);
-      await redisEntitySub.quit();
-    } catch {
-      /* ignore */
-    }
-    redisEntitySub = null;
+      await redisSub.unsubscribe(ENTITY_REDIS_CHANNEL, DOC_REDIS_CHANNEL);
+      await redisSub.quit();
+    } catch { /* ignore */ }
+    redisSub = null;
   }
-  if (redisEntityPub) {
-    try {
-      await redisEntityPub.quit();
-    } catch {
-      /* ignore */
-    }
-    redisEntityPub = null;
+  if (redisPub) {
+    try { await redisPub.quit(); } catch { /* ignore */ }
+    redisPub = null;
   }
 }
+// Keep alias used in shutdown code
+const closeEntityRedisBridge = closeRedisBridge;
 
 // ---------------------------------------------------------------------------
 // Graceful shutdown — persist all dirty docs
@@ -784,6 +833,23 @@ function attachWebSocket(server) {
       ws.ping();
     }
   }, HEARTBEAT_INTERVAL_MS);
+
+  // --- Periodic docRooms GC sweep (every 5 min) ---
+  // Prevents unbounded Map growth when GC timers are missed (e.g. abrupt disconnects).
+  const docGcSweepTimer = setInterval(async () => {
+    for (const [docId, room] of docRooms) {
+      if (room.clients.size > 0) continue;        // still has active clients
+      if (room.persistTimer || room.gcTimer) continue; // already scheduled
+      // Room is empty and no timers — persist if dirty and evict
+      if (room.dirty) {
+        room.dirty = false;
+        try { await persistDoc(docId, room.ydoc); } catch { /* logged inside persistDoc */ }
+      }
+      room.ydoc.destroy();
+      docRooms.delete(docId);
+    }
+  }, 5 * 60 * 1000);
+  if (docGcSweepTimer.unref) docGcSweepTimer.unref();
 
   // --- Graceful shutdown hooks (registered once at module level) ---
 }

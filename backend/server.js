@@ -1,6 +1,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const sanitizeHtml = require('sanitize-html');
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
@@ -69,8 +70,8 @@ function broadcastEntityChange(workspaceId, entityType, action, entityId, payloa
 }
 
 const app = express();
-// Cloudflare / Nginx / Dokploy may add multiple X-Forwarded-* hops; trust the chain (not only the first hop).
-app.set('trust proxy', true);
+// Trust exactly one proxy hop (Nginx/Cloudflare). Using `true` lets clients spoof X-Forwarded-For.
+app.set('trust proxy', 1);
 const PORT = 4000;
 
 function safeJsonParse(str, fallback) {
@@ -100,18 +101,47 @@ function validateUpdateFields(tableName, fieldNames) {
     }
   }
 }
+
+// Allowlist-based HTML sanitizer for user-generated rich-text (comments, etc.)
+// Strips all event handlers, javascript: URIs, and unknown tags/attributes.
+const SANITIZE_OPTIONS = {
+  allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img', 'span', 'details', 'summary', 'mark', 'del', 'ins', 'sup', 'sub', 's', 'u']),
+  allowedAttributes: {
+    ...sanitizeHtml.defaults.allowedAttributes,
+    a: ['href', 'target', 'rel'],
+    img: ['src', 'alt', 'width', 'height'],
+    span: ['class', 'style'],
+    '*': ['class'],
+  },
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+  allowedSchemesByTag: { img: ['http', 'https', 'data'] },
+  disallowedTagsMode: 'discard',
+};
+function sanitizeCommentHtml(html) {
+  if (!html) return '';
+  return sanitizeHtml(String(html).slice(0, 50000), SANITIZE_OPTIONS);
+}
+
 const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+if (allowedOrigins.length === 0 && process.env.NODE_ENV === 'production') {
+  console.error('[SECURITY FATAL] CORS_ALLOWED_ORIGINS must be set in production! Set it to your frontend URL (e.g. https://app.example.com). Refusing to start with open CORS.');
+  process.exit(1);
+}
+if (allowedOrigins.length === 0) {
+  console.warn('[SECURITY WARNING] CORS_ALLOWED_ORIGINS is not set — all origins are allowed. Set this env var in production!');
+}
+
 const corsOptions = {
   origin(origin, callback) {
-    // Allow server-to-server requests and same-origin requests without an Origin header.
+    // Server-to-server / same-origin requests have no Origin header — always allow.
     if (!origin) return callback(null, true);
-    if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
+    // Dev: allow all when list is empty (already warned above)
+    if (allowedOrigins.length === 0) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
     return callback(new Error(`CORS blocked for origin: ${origin}`));
   },
   credentials: true, // Required so browsers include / accept the httpOnly auth cookie
@@ -429,8 +459,9 @@ async function countWorkspaceOwners(workspaceId) {
 
 /** Default cap when GET /api/tasks omits limit (avoids OOM on huge workspaces). */
 const DEFAULT_TASKS_LIST_LIMIT = 500;
-/** Hard cap for GET /api/docs and /api/docs/tree when listing a whole workspace. */
-const MAX_DOCS_LIST_ROWS = 10000;
+/** Default and max page sizes for doc listing endpoints. */
+const DOCS_DEFAULT_LIMIT = 200;
+const DOCS_MAX_LIMIT = 500;
 
 // ── Workspaces ──
 
@@ -1018,16 +1049,18 @@ app.put('/api/categories/:id', requireAuth, writeLimiter, async (req, res) => {
         return res.status(400).json({ error: 'Category cannot be its own parent' });
       }
       if (req.body.parent_id) {
-        // Check for indirect circular references (A→B→C→A)
-        let check = await db.queryOne('SELECT id, parent_id FROM categories WHERE id = $1', [req.body.parent_id]);
-        let depth = 0;
-        while (check && check.parent_id && depth < 100) {
-          if (check.parent_id === req.params.id) {
-            return res.status(400).json({ error: 'Circular parent reference detected' });
-          }
-          check = await db.queryOne('SELECT id, parent_id FROM categories WHERE id = $1', [check.parent_id]);
-          depth++;
-        }
+        // Single recursive CTE to detect indirect cycles (A→B→C→A) in one query
+        const cycle = await db.queryOne(`
+          WITH RECURSIVE ancestors(id, parent_id) AS (
+            SELECT id, parent_id FROM categories WHERE id = $1
+            UNION ALL
+            SELECT c.id, c.parent_id FROM categories c
+              INNER JOIN ancestors a ON c.id = a.parent_id
+            WHERE a.parent_id IS NOT NULL
+          )
+          SELECT 1 FROM ancestors WHERE id = $2 LIMIT 1
+        `, [req.body.parent_id, req.params.id]);
+        if (cycle) return res.status(400).json({ error: 'Circular parent reference detected' });
       }
       fieldUpdates.push('parent_id');
       updates.push(`parent_id = $${paramIdx++}`);
@@ -1251,15 +1284,15 @@ app.get('/api/tasks', requireAuth, async (req, res) => {
         return res.json({ tasks, hasMore, nextCursor });
       }
 
-      // Legacy OFFSET pagination
+      // OFFSET pagination — use window function so count + data come back in one pass
       const pg = Math.max(parseInt(page, 10) || 1, 1);
       const offset = (pg - 1) * lim;
-      // Count rows matching filters without fragile ORDER BY stripping (PG rejects COUNT(*) ... ORDER BY sort_order).
-      const countQuery = `SELECT COUNT(*)::bigint AS count FROM (${query}) AS _tasks_count`;
-      const totalFiltered = Number((await db.queryOne(countQuery, params)).count) || 0;
-      query += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
+      // Wrap query in CTE so window function counts full filtered set, then LIMIT/OFFSET outside
+      const pagedQuery = `SELECT *, COUNT(*) OVER()::bigint AS _total FROM (${query}) AS _q LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
       params.push(lim, offset);
-      const tasks = (await db.queryAll(query, params)).map(parseTaskRow);
+      const rawRows = await db.queryAll(pagedQuery, params);
+      const totalFiltered = rawRows.length > 0 ? Number(rawRows[0]._total) : 0;
+      const tasks = rawRows.map(r => { const { _total, ...row } = r; return parseTaskRow(row); });
       return res.json({ tasks, total: totalFiltered, page: pg, limit: lim, hasMore: offset + tasks.length < totalFiltered });
     }
 
@@ -1771,7 +1804,9 @@ async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId,
 // Clone a task AND its entire subtree (via parent_task_id recursion) into target,
 // copying tags + comments + dependencies per node, and creating pair rows for all.
 // sourceIsLeft: true when source project is the `left_category_id` side of this sync.
-async function cloneTaskSubtree(client, sourceTask, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, parentTaskIdInTarget) {
+const CLONE_MAX_DEPTH = 50;
+async function cloneTaskSubtree(client, sourceTask, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, parentTaskIdInTarget, _depth = 0) {
+  if (_depth > CLONE_MAX_DEPTH) throw new Error(`Task subtree too deep to clone (max ${CLONE_MAX_DEPTH} levels)`);
   const newId = await cloneTaskRow(client, sourceTask, targetWorkspaceId, targetCategoryId, parentTaskIdInTarget);
   const leftTaskId = sourceIsLeft ? sourceTask.id : newId;
   const rightTaskId = sourceIsLeft ? newId : sourceTask.id;
@@ -1785,7 +1820,7 @@ async function cloneTaskSubtree(client, sourceTask, targetWorkspaceId, targetCat
 
   const children = await client.queryAll('SELECT * FROM tasks WHERE parent_task_id = $1 ORDER BY sort_order', [sourceTask.id]);
   for (const child of children) {
-    await cloneTaskSubtree(client, child, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, newId);
+    await cloneTaskSubtree(client, child, targetWorkspaceId, targetCategoryId, syncId, sourceIsLeft, newId, _depth + 1);
   }
   return newId;
 }
@@ -2259,13 +2294,14 @@ app.post('/api/tasks/reorder', requireAuth, writeLimiter, async (req, res) => {
 
 app.get('/api/docs', requireAuth, async (req, res) => {
   try {
-    const { category_id, parent_id, workspace_id } = req.query;
+    const { category_id, parent_id, workspace_id, limit: limitParam, offset: offsetParam } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+    const limit = Math.min(Math.max(parseInt(limitParam, 10) || DOCS_DEFAULT_LIMIT, 1), DOCS_MAX_LIMIT);
+    const offset = Math.max(parseInt(offsetParam, 10) || 0, 0);
     let accessibleDocIds = null; // null = all
     try {
       await assertWorkspaceAccess(req.user.id, workspace_id);
     } catch {
-      // Not a workspace member — get accessible docs via category_members + doc_members
       const catRows = await db.queryAll(
         'SELECT cm.category_id FROM category_members cm INNER JOIN categories c ON c.id = cm.category_id WHERE c.workspace_id = $1 AND cm.user_id = $2',
         [workspace_id, req.user.id]
@@ -2277,7 +2313,6 @@ app.get('/api/docs', requireAuth, async (req, res) => {
       );
       const directDocIds = docMemberRows.map(r => r.doc_id);
       if (catIds.length === 0 && directDocIds.length === 0) return res.status(403).json({ error: 'Access denied' });
-      // Collect all docs in accessible categories + directly accessible docs
       const catDocIds = catIds.length > 0
         ? (await db.queryAll('SELECT id FROM docs WHERE category_id = ANY($1::text[]) AND workspace_id = $2', [catIds, workspace_id])).map(r => r.id)
         : [];
@@ -2298,9 +2333,13 @@ app.get('/api/docs', requireAuth, async (req, res) => {
       params.push(parent_id);
     }
     query += ' ORDER BY sort_order, created_at';
-    query += ` LIMIT $${paramIdx++}`;
-    params.push(MAX_DOCS_LIST_ROWS);
-    res.json(await db.queryAll(query, params));
+    // Window function gives total count in one pass — no second query needed
+    const pagedQuery = `SELECT *, COUNT(*) OVER()::bigint AS _total FROM (${query}) AS _q LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
+    params.push(limit, offset);
+    const rawRows = await db.queryAll(pagedQuery, params);
+    const total = rawRows.length > 0 ? Number(rawRows[0]._total) : 0;
+    const docs = rawRows.map(r => { const { _total, ...d } = r; return d; });
+    res.json({ docs, total, limit, offset, hasMore: offset + docs.length < total });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/docs error:', err);
@@ -2310,8 +2349,10 @@ app.get('/api/docs', requireAuth, async (req, res) => {
 
 app.get('/api/docs/tree', requireAuth, async (req, res) => {
   try {
-    const { category_id, workspace_id } = req.query;
+    const { category_id, workspace_id, depth: depthParam } = req.query;
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id is required' });
+    // depth=1 → root only, depth=2 → root+children, etc. Default 3 (sidebar nav). Max 6.
+    const depth = Math.min(Math.max(parseInt(depthParam, 10) || 3, 1), 6);
     let accessibleDocIds = null;
     try {
       await assertWorkspaceAccess(req.user.id, workspace_id);
@@ -2332,18 +2373,37 @@ app.get('/api/docs/tree', requireAuth, async (req, res) => {
         : [];
       accessibleDocIds = [...new Set([...catDocIds, ...directDocIds])];
     }
-    let paramIdx = 1;
-    let query = `SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM docs WHERE workspace_id = $${paramIdx++}`;
-    const params = [workspace_id];
+    // Recursive CTE limited to requested depth — returns full shallow tree in one query.
+    // Build params array first so placeholder indices are unambiguous.
+    const params = [workspace_id]; // $1
+    let accessFilter = '';
     if (accessibleDocIds !== null) {
-      query += ` AND id = ANY($${paramIdx++}::text[])`;
       params.push(accessibleDocIds);
+      accessFilter = ` AND d.id = ANY($${params.length}::text[])`;
     }
-    if (category_id) { query += ` AND category_id = $${paramIdx++}`; params.push(category_id); }
-    query += ' ORDER BY sort_order, created_at';
-    query += ` LIMIT $${paramIdx++}`;
-    params.push(MAX_DOCS_LIST_ROWS);
-    res.json(await db.queryAll(query, params));
+    let catFilter = '';
+    if (category_id) {
+      params.push(category_id);
+      catFilter = ` AND d.category_id = $${params.length}`;
+    }
+    params.push(depth);
+    const depthIdx = params.length; // $2, $3, or $4 depending on filters
+    const treeQuery = `
+      WITH RECURSIVE tree(id, title, parent_id, category_id, sort_order, created_at, updated_at, node_depth) AS (
+        SELECT d.id, d.title, d.parent_id, d.category_id, d.sort_order, d.created_at, d.updated_at, 1
+        FROM docs d
+        WHERE d.workspace_id = $1${accessFilter}${catFilter} AND d.parent_id IS NULL
+        UNION ALL
+        SELECT d.id, d.title, d.parent_id, d.category_id, d.sort_order, d.created_at, d.updated_at, t.node_depth + 1
+        FROM docs d
+        INNER JOIN tree t ON d.parent_id = t.id
+        WHERE d.workspace_id = $1${accessFilter} AND t.node_depth < $${depthIdx}
+      )
+      SELECT id, title, parent_id, category_id, sort_order, created_at, updated_at FROM tree
+      ORDER BY sort_order, created_at
+      LIMIT ${DOCS_MAX_LIMIT}
+    `;
+    res.json(await db.queryAll(treeQuery, params));
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('GET /api/docs/tree error:', err);
@@ -3794,7 +3854,7 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     const mergedContext = context && typeof context === 'object' ? { ...context } : {};
     mergedContext.user_id = req.user.id;
     mergedContext.broadcastEntityChange = broadcastEntityChange;
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
@@ -3834,7 +3894,7 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   mergedContext.user_id = req.user.id;
   mergedContext.broadcastEntityChange = broadcastEntityChange;
   try {
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
@@ -4205,7 +4265,7 @@ app.post('/api/tasks/:id/comments', requireAuth, writeLimiter, async (req, res) 
 
     const id = uuidv4();
     const plainContent = String(content).trim();
-    const htmlContent = content_html ? String(content_html).slice(0, 50000) : '';
+    const htmlContent = sanitizeCommentHtml(content_html);
     await db.execute(
       'INSERT INTO task_comments (id, task_id, user_id, content, content_html, parent_comment_id, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
       [id, req.params.id, req.user.id, plainContent, htmlContent, parent_comment_id || null, task.workspace_id]
@@ -4238,7 +4298,7 @@ app.put('/api/comments/:id', requireAuth, writeLimiter, async (req, res) => {
     if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
 
     const plainContent = String(content).trim();
-    const htmlContent = content_html ? String(content_html).slice(0, 50000) : (comment.content_html || '');
+    const htmlContent = content_html ? sanitizeCommentHtml(content_html) : (comment.content_html || '');
     const nowIso = new Date().toISOString();
     await db.execute('UPDATE task_comments SET content = $1, content_html = $2, updated_at = $3::timestamptz WHERE id = $4',
       [plainContent, htmlContent, nowIso, req.params.id]);
@@ -4311,7 +4371,7 @@ app.post('/api/docs/:id/comments', requireAuth, writeLimiter, async (req, res) =
 
     const id = uuidv4();
     const plainContent = String(content).trim();
-    const htmlContent = content_html ? String(content_html).slice(0, 50000) : '';
+    const htmlContent = sanitizeCommentHtml(content_html);
     await db.execute(
       'INSERT INTO doc_comments (id, doc_id, user_id, content, content_html, parent_comment_id, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
       [id, req.params.id, req.user.id, plainContent, htmlContent, parent_comment_id || null, doc.workspace_id]
@@ -4342,7 +4402,7 @@ app.put('/api/doc-comments/:id', requireAuth, writeLimiter, async (req, res) => 
     if (String(content).trim().length > 10000) return res.status(400).json({ error: 'Comment too long (max 10000 chars)' });
 
     const plainContent = String(content).trim();
-    const htmlContent = content_html ? String(content_html).slice(0, 50000) : (comment.content_html || '');
+    const htmlContent = content_html ? sanitizeCommentHtml(content_html) : (comment.content_html || '');
     await db.execute('UPDATE doc_comments SET content = $1, content_html = $2, updated_at = $3::timestamptz WHERE id = $4',
       [plainContent, htmlContent, new Date().toISOString(), req.params.id]);
 
@@ -6224,6 +6284,181 @@ app.delete('/api/relationships/:id/interactions/:iid', requireAuth, writeLimiter
       await client.execute('DELETE FROM relationship_interactions WHERE id = $1', [req.params.iid]);
     });
     res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Assets Management Routes ─────────────────────────────────────────────────
+
+// ── Row mappers (pg returns NUMERIC as string; convert to number) ─────────────
+function mapAssetRow(r) {
+  if (!r) return null;
+  return {
+    ...r,
+    current_value:    Number(r.current_value),
+    purchase_value:   r.purchase_value   != null ? Number(r.purchase_value)   : null,
+    sold_value:       r.sold_value       != null ? Number(r.sold_value)       : null,
+    depreciation_rate: r.depreciation_rate != null ? Number(r.depreciation_rate) : null,
+  };
+}
+function mapValuationRow(r) {
+  if (!r) return null;
+  return { ...r, value: Number(r.value) };
+}
+
+app.get('/api/assets', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    let sql = 'SELECT * FROM user_assets WHERE user_id = $1';
+    const params = [uid];
+    let idx = 2;
+    if (req.query.category) { sql += ` AND category = $${idx++}`; params.push(req.query.category); }
+    if (req.query.status) { sql += ` AND status = $${idx++}`; params.push(req.query.status); }
+    sql += ' ORDER BY created_at DESC';
+    const rows = await db.queryAll(sql, params);
+    res.json({ assets: rows.map(mapAssetRow) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/assets/summary', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const rows = await db.queryAll(
+      "SELECT category, status, current_value, purchase_value FROM user_assets WHERE user_id = $1",
+      [uid]
+    );
+    let totalActive = 0, totalAll = 0, activeCount = 0;
+    const byCategory = {};
+    for (const r of rows) {
+      const cv = Number(r.current_value) || 0;
+      totalAll += cv;
+      if (r.status === 'active') { totalActive += cv; activeCount++; }
+      if (!byCategory[r.category]) byCategory[r.category] = { count: 0, total_value: 0 };
+      byCategory[r.category].count++;
+      byCategory[r.category].total_value += cv;
+    }
+    res.json({ total_active_value: totalActive, total_all_value: totalAll, total_count: rows.length, active_count: activeCount, by_category: byCategory });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/assets/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const asset = await db.queryOne('SELECT * FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    const valuations = await db.queryAll(
+      'SELECT * FROM user_asset_valuations WHERE asset_id = $1 ORDER BY valuation_date DESC LIMIT 100',
+      [req.params.id]
+    );
+    res.json({ asset: mapAssetRow(asset), valuations: valuations.map(mapValuationRow) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/assets', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const {
+      name, category = 'other', status = 'active', current_value,
+      purchase_value = null, purchase_date = null,
+      sold_value = null, sold_date = null,
+      currency = 'USD', location = null,
+      serial_number = null, insurance_info = null, depreciation_rate = null,
+      tags = [], notes = null,
+    } = req.body;
+    if (!name || current_value === undefined || current_value === null) return res.status(400).json({ error: 'name and current_value required' });
+    if (isNaN(Number(current_value)) || Number(current_value) < 0) return res.status(400).json({ error: 'current_value must be a non-negative number' });
+    const VALID_STATUSES_ASSET = ['active', 'sold', 'disposed', 'transferred'];
+    const VALID_CATEGORIES_ASSET = ['real_estate','vehicle','investment','cash','crypto','business','collectible','equipment','intellectual_property','other'];
+    if (!VALID_STATUSES_ASSET.includes(status)) return res.status(400).json({ error: 'Invalid status' });
+    if (!VALID_CATEGORIES_ASSET.includes(category)) return res.status(400).json({ error: 'Invalid category' });
+    const id = uuidv4();
+    await db.execute(
+      `INSERT INTO user_assets
+        (id, user_id, name, category, status, current_value, purchase_value, purchase_date,
+         sold_value, sold_date, currency, location, serial_number, insurance_info,
+         depreciation_rate, tags, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [id, uid, name, category, status, current_value, purchase_value, purchase_date,
+       sold_value, sold_date, currency, location, serial_number, insurance_info,
+       depreciation_rate, tags, notes]
+    );
+    const row = await db.queryOne('SELECT * FROM user_assets WHERE id = $1', [id]);
+    res.status(201).json(mapAssetRow(row));
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/assets/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const asset = await db.queryOne('SELECT id FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    const VALID_STATUSES_ASSET_PUT = ['active', 'sold', 'disposed', 'transferred'];
+    const VALID_CATEGORIES_ASSET_PUT = ['real_estate','vehicle','investment','cash','crypto','business','collectible','equipment','intellectual_property','other'];
+    if (req.body.status !== undefined && !VALID_STATUSES_ASSET_PUT.includes(req.body.status)) return res.status(400).json({ error: 'Invalid status' });
+    if (req.body.category !== undefined && !VALID_CATEGORIES_ASSET_PUT.includes(req.body.category)) return res.status(400).json({ error: 'Invalid category' });
+    const UPDATABLE = ['name','category','status','current_value','purchase_value','purchase_date',
+                       'sold_value','sold_date','currency','location','serial_number',
+                       'insurance_info','depreciation_rate','tags','notes'];
+    const sets = [];
+    const params = [];
+    let idx = 1;
+    for (const key of UPDATABLE) {
+      if (req.body[key] !== undefined) {
+        sets.push(`${key} = $${idx++}`);
+        params.push(req.body[key]);
+      }
+    }
+    if (sets.length === 0) return res.status(400).json({ error: 'No valid fields to update' });
+    sets.push('updated_at = NOW()');
+    params.push(req.params.id, uid);
+    await db.execute(`UPDATE user_assets SET ${sets.join(', ')} WHERE id = $${idx++} AND user_id = $${idx}`, params);
+    const row = await db.queryOne('SELECT * FROM user_assets WHERE id = $1', [req.params.id]);
+    res.json(mapAssetRow(row));
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/assets/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const asset = await db.queryOne('SELECT id FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    await db.execute('DELETE FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/assets/:id/valuations', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const asset = await db.queryOne('SELECT id FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    const rows = await db.queryAll(
+      'SELECT * FROM user_asset_valuations WHERE asset_id = $1 ORDER BY valuation_date DESC',
+      [req.params.id]
+    );
+    res.json({ valuations: rows.map(mapValuationRow) });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/assets/:id/valuations', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const asset = await db.queryOne('SELECT id FROM user_assets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    const { value, note = null, valuation_date } = req.body;
+    if (value === undefined || value === null) return res.status(400).json({ error: 'value required' });
+    if (isNaN(Number(value)) || Number(value) < 0) return res.status(400).json({ error: 'value must be a non-negative number' });
+    const id = uuidv4();
+    const date = valuation_date || new Date().toISOString().slice(0, 10);
+    await db.execute(
+      'INSERT INTO user_asset_valuations (id, asset_id, user_id, value, note, valuation_date) VALUES ($1,$2,$3,$4,$5,$6)',
+      [id, req.params.id, uid, value, note, date]
+    );
+    await db.execute(
+      'UPDATE user_assets SET current_value = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3',
+      [value, req.params.id, uid]
+    );
+    const row = await db.queryOne('SELECT * FROM user_asset_valuations WHERE id = $1', [id]);
+    res.status(201).json(mapValuationRow(row));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
 

@@ -8,6 +8,7 @@ const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
 const { normalizeShareScope } = require('./share-scope');
 const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
+const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('./assets-ai-tools');
 
 // Storage quota helpers (mirrors server.js logic, uses same DB)
 async function aiCheckStorageQuota(userId, estimatedBytes) {
@@ -159,31 +160,77 @@ function computeTaskMetrics(tasks) {
   };
 }
 
+// AI context limits — balances coverage vs token budget
+const AI_TASK_FULL_LIMIT = 400;    // load all columns up to this count
+const AI_TASK_SUMMARY_LIMIT = 800; // above full_limit, switch to compact summary fields
+const AI_TASK_HARD_CAP = 800;      // absolute max tasks sent to the model
+
+/**
+ * Smart task loader for AI context:
+ * - ≤400 tasks: full rows (all columns)
+ * - 401–800 tasks: compact rows (key fields only) sorted by priority
+ * - >800 tasks: top 800 by relevance (incomplete + overdue first, then by sort_order)
+ * Returns { tasks, categoryName, totalCount, truncated }
+ */
 async function loadTasksForCategory(categoryId, workspaceId) {
   let tasks = [];
   let categoryName = 'All Tasks';
+
+  // Priority sort: incomplete/overdue first, then by sort_order — useful for triage
+  const PRIORITY_SORT = `
+    CASE WHEN status NOT IN ('Completed','Cancelled') AND estimate_deadline IS NOT NULL THEN 0
+         WHEN status NOT IN ('Completed','Cancelled') THEN 1
+         ELSE 2
+    END, sort_order, task_number
+  `;
+
+  async function fetchTasks(whereClause, args) {
+    // Get total count first (single index-only scan)
+    const countRow = await queryOne(`SELECT COUNT(*)::int AS n FROM tasks WHERE ${whereClause}`, args);
+    const totalCount = countRow?.n ?? 0;
+    if (totalCount === 0) return { rows: [], totalCount };
+
+    if (totalCount <= AI_TASK_FULL_LIMIT) {
+      // Small set: full data
+      const rows = (await queryAll(`SELECT * FROM tasks WHERE ${whereClause} ORDER BY ${PRIORITY_SORT} LIMIT ${AI_TASK_FULL_LIMIT}`, args)).map(parseTaskRow);
+      return { rows, totalCount };
+    }
+
+    // Large set: compact fields only — save tokens, keep relevance
+    const compactSql = `
+      SELECT id, title, status, priority, work_for, category_id, assignees, assigned_user_ids,
+             estimate_deadline, time_to_do, parent_task_id, sort_order, task_number, overdue,
+             start_date, end_date, custom_fields
+      FROM tasks WHERE ${whereClause}
+      ORDER BY ${PRIORITY_SORT}
+      LIMIT ${AI_TASK_HARD_CAP}
+    `;
+    const rows = (await queryAll(compactSql, args)).map(parseTaskRow);
+    return { rows, totalCount };
+  }
+
   if (categoryId) {
     const cat = await queryOne('SELECT * FROM categories WHERE id = $1', [categoryId]);
     if (cat) {
       categoryName = cat.name;
-      if (cat.type === 'project') {
-        const q = workspaceId
-          ? 'SELECT * FROM tasks WHERE work_for = $1 AND workspace_id = $2 ORDER BY sort_order, task_number LIMIT 10000'
-          : 'SELECT * FROM tasks WHERE work_for = $1 ORDER BY sort_order, task_number LIMIT 10000';
-        tasks = (workspaceId ? await queryAll(q, [cat.name, workspaceId]) : await queryAll(q, [cat.name])).map(parseTaskRow);
-      } else {
-        const q = workspaceId
-          ? 'SELECT * FROM tasks WHERE category_id = $1 AND workspace_id = $2 ORDER BY sort_order, task_number LIMIT 10000'
-          : 'SELECT * FROM tasks WHERE category_id = $1 ORDER BY sort_order, task_number LIMIT 10000';
-        tasks = (workspaceId ? await queryAll(q, [categoryId, workspaceId]) : await queryAll(q, [categoryId])).map(parseTaskRow);
-      }
+      const { rows, totalCount } = cat.type === 'project'
+        ? await fetchTasks(
+            workspaceId ? 'work_for = $1 AND workspace_id = $2' : 'work_for = $1',
+            workspaceId ? [cat.name, workspaceId] : [cat.name]
+          )
+        : await fetchTasks(
+            workspaceId ? 'category_id = $1 AND workspace_id = $2' : 'category_id = $1',
+            workspaceId ? [categoryId, workspaceId] : [categoryId]
+          );
+      tasks = rows;
+      return { tasks, categoryName, totalCount, truncated: totalCount > AI_TASK_HARD_CAP };
     }
   } else if (workspaceId) {
-    tasks = (await queryAll('SELECT * FROM tasks WHERE workspace_id = $1 ORDER BY sort_order, task_number LIMIT 10000', [workspaceId])).map(parseTaskRow);
-  } else {
-    tasks = [];
+    const { rows, totalCount } = await fetchTasks('workspace_id = $1', [workspaceId]);
+    tasks = rows;
+    return { tasks, categoryName, totalCount, truncated: totalCount > AI_TASK_HARD_CAP };
   }
-  return { tasks, categoryName };
+  return { tasks, categoryName, totalCount: 0, truncated: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -1116,7 +1163,7 @@ async function executeTool(name, rawArgs, context) {
     const { agent, instructions } = args;
     try {
       if (agent === 'orchestrator') return { error: 'Cannot delegate to orchestrator' };
-      const CORE = ['tasks', 'money', 'relationship'];
+      const CORE = ['tasks', 'money', 'relationship', 'assets'];
       let subContext;
       if (CORE.includes(agent)) {
         subContext = { ...context, assistant_mode: agent };
@@ -1160,6 +1207,11 @@ async function executeTool(name, rawArgs, context) {
     const uid = context.user_id;
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Relationship Assistant' };
     return executeRelationshipTool(name, args, uid);
+  }
+  if (context?.assistant_mode === 'assets') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Assets Assistant' };
+    return executeAssetsTool(name, args, uid);
   }
   const workspaceId = context?.workspace_id || '';
   try {
@@ -1663,7 +1715,7 @@ async function executeTool(name, rawArgs, context) {
           const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [share.category_id, workspaceId]);
           if (!catOk) return { error: 'Category not found or access denied' };
         }
-        const { tasks, categoryName } = await loadTasksForCategory(share.category_id, workspaceId);
+        const { tasks, categoryName, totalCount, truncated } = await loadTasksForCategory(share.category_id, workspaceId);
         const metrics = computeTaskMetrics(tasks);
         const isEdit = share.mode === 'edit';
         const responseTasks = isEdit
@@ -1674,7 +1726,9 @@ async function executeTool(name, rawArgs, context) {
               priority: t.priority,
               estimate_deadline: t.estimate_deadline,
             }));
-        return { share, categoryName, tasks: responseTasks, metrics, type: 'project' };
+        const result = { share, categoryName, tasks: responseTasks, metrics, type: 'project' };
+        if (truncated) result._note = `Showing ${tasks.length} of ${totalCount} total tasks (sorted by urgency). Use filters to narrow the scope.`;
+        return result;
       }
       case 'create_doc': {
         const id = uuidv4();
@@ -2112,7 +2166,7 @@ ${extraRelationship ? `\nExtra instructions:\n${extraRelationship}\n` : ''}`;
 function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'orchestrator') {
     const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
-    const agentEnum = ['tasks', 'money', 'relationship', ...customAgents.map(a => a.id)];
+    const agentEnum = ['tasks', 'money', 'relationship', 'assets', ...customAgents.map(a => a.id)];
     return [
       {
         type: 'function',
@@ -2144,6 +2198,9 @@ function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'relationship') {
     return getRelationshipTools();
   }
+  if (context?.assistant_mode === 'assets') {
+    return getAssetsTools();
+  }
   let disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
     const all = getTools([]);
@@ -2162,12 +2219,14 @@ function resolveSystemPrompt(context, cfg) {
     return `You are the CEO/Orchestrator AI of MaverNote. Your job is to listen to the user and delegate tasks to your expert agents:
 - 'tasks': Project Manager (tasks, documents, categories)
 - 'money': CFO (finances, jars, transactions)
-- 'relationship': CRM Director (contacts, karma)${customList ? `\n${customList}` : ''}
+- 'relationship': CRM Director (contacts, karma)
+- 'assets': Assets Manager (personal/business asset portfolio, net worth tracking)${customList ? `\n${customList}` : ''}
 You do not perform the actions yourself. You must use the delegate_to_agent tool to tell the agents what to do. Provide them with ALL necessary context from the user's prompt. You can call multiple agents if needed. Once they finish, summarize the results for the user clearly.`;
   }
   let base;
   if (context?.assistant_mode === 'finance') base = buildFinanceSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'relationship') base = buildRelationshipSystemPrompt(context, cfg);
+  else if (context?.assistant_mode === 'assets') base = buildAssetsSystemPrompt(context, cfg);
   else base = buildSystemPrompt(context, cfg);
   const override = context?.custom_agent_override;
   if (override && (override.system_prompt || override.name)) {
@@ -2426,11 +2485,13 @@ module.exports = {
   getTools,
   getFinanceTools,
   getRelationshipTools,
+  getAssetsTools,
   getAiConfig,
   setAiConfig,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
   buildRelationshipSystemPrompt,
+  buildAssetsSystemPrompt,
   resolveToolsForContext,
   resolveSystemPrompt,
   pickRuntimeConfig,
