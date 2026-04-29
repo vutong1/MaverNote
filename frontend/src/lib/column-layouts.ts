@@ -19,6 +19,8 @@ export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'documents', label: 'Documents', width: 120, visible: true, resizable: true },
   { key: 'result', label: 'Result', width: 120, visible: true, resizable: true },
   { key: 'external_links', label: 'External Links', width: 130, visible: true, resizable: true },
+  { key: 'created_at', label: 'Created', width: 140, visible: false, resizable: true },
+  { key: 'updated_at', label: 'Updated', width: 140, visible: false, resizable: true },
 ];
 
 /**
@@ -57,12 +59,13 @@ export function migrateColumns(cols: ColumnConfig[]): ColumnConfig[] {
 
     result.push(finalCol);
   }
-  // Ensure start_datetime and end_datetime are present with correct labels
+  // Ensure start_datetime and end_datetime are present (auto-added if missing from old layouts)
   for (const native of NATIVE_TASK_FIELDS) {
     if ((native.key === 'start_datetime' || native.key === 'end_datetime') && !seen.has(native.key)) {
       result.push({ ...native });
     }
   }
+  // created_at / updated_at are opt-in — do not auto-inject them
   return result;
 }
 

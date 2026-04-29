@@ -939,6 +939,8 @@ function WorkspaceInner() {
                 onReorderTasks={handleReorderTasks}
                 workspaceId={workspaceId}
                 userId={userId}
+                sort={sort}
+                onSortChange={setSort}
               />
             )}
 

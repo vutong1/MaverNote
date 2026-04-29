@@ -242,6 +242,21 @@ export default function Toolbar({
     if (addColType === 'dropdown') {
       col.dropdownOptions = dropdownItems.filter((d) => d.label.trim());
     }
+    if (addColType === 'multi_select') {
+      col.multiSelectOptions = dropdownItems.filter((d) => d.label.trim());
+      col.width = 160;
+    }
+    if (addColType === 'currency') {
+      col.numberFormat = 'currency_vnd';
+      col.width = 130;
+    }
+    if (addColType === 'rating') {
+      col.ratingMax = 5;
+      col.width = 100;
+    }
+    if (addColType === 'progress') {
+      col.width = 120;
+    }
     onColumnsChange([...columns, col]);
     resetAddCol();
   };
@@ -511,25 +526,35 @@ export default function Toolbar({
                   {addColStep === 'type' && (
                     <div>
                       <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1.5">New column type</p>
-                      <div className="space-y-0.5">
+                      <div className="space-y-0.5 max-h-[320px] overflow-y-auto">
                         {([
-                          { type: 'task' as ColumnDataType, icon: <FileText size={13} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
                           { type: 'text' as ColumnDataType, icon: <Type size={13} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
                           { type: 'number' as ColumnDataType, icon: <Hash size={13} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
+                          { type: 'currency' as ColumnDataType, icon: <span className="text-[13px] font-bold text-emerald-600 leading-none">₫</span>, label: 'Currency', desc: 'VND / USD with formatting' },
                           { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={13} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
                           { type: 'url' as ColumnDataType, icon: <Link size={13} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
-                          { type: 'time_estimate' as ColumnDataType, icon: <Clock size={13} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
+                          { type: 'email' as ColumnDataType, icon: <span className="text-[12px] font-bold text-blue-500 leading-none">@</span>, label: 'Email', desc: 'Email address (mailto link)' },
+                          { type: 'phone' as ColumnDataType, icon: <span className="text-[12px] font-bold text-green-600 leading-none">#</span>, label: 'Phone', desc: 'Phone number (tel link)' },
                           { type: 'date' as ColumnDataType, icon: <Calendar size={13} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
                           { type: 'time' as ColumnDataType, icon: <Timer size={13} className="text-indigo-500" />, label: 'Time', desc: 'HH:mm clock time' },
-                          { type: 'dropdown' as ColumnDataType, icon: <List size={13} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
+                          { type: 'time_estimate' as ColumnDataType, icon: <Clock size={13} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
+                          { type: 'dropdown' as ColumnDataType, icon: <List size={13} className="text-purple-500" />, label: 'Dropdown', desc: 'Single-select with colors' },
+                          { type: 'multi_select' as ColumnDataType, icon: <List size={13} className="text-pink-500" />, label: 'Multi-Select', desc: 'Multiple tags at once' },
+                          { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[13px]">★</span>, label: 'Rating', desc: 'Star rating (1–5)' },
+                          { type: 'progress' as ColumnDataType, icon: <span className="text-[10px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress', desc: '0–100% progress bar' },
+                          { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-gradient-to-br from-red-400 to-purple-500 inline-block" />, label: 'Color Label', desc: 'Color swatch picker' },
+                          { type: 'task' as ColumnDataType, icon: <FileText size={13} className="text-blue-500" />, label: 'Task Reference', desc: 'Linked task reference' },
                         ]).map((t) => (
                           <button
                             key={t.type}
                             type="button"
                             className="w-full flex items-center gap-2.5 px-2 py-2 text-left hover:bg-blue-50 rounded-md transition-colors"
-                            onClick={() => { setAddColType(t.type); setAddColStep(t.type === 'dropdown' ? 'dropdown-setup' : 'name'); }}
+                            onClick={() => {
+                              setAddColType(t.type);
+                              setAddColStep(t.type === 'dropdown' || t.type === 'multi_select' ? 'dropdown-setup' : 'name');
+                            }}
                           >
-                            {t.icon}
+                            <span className="w-[13px] flex items-center justify-center shrink-0">{t.icon}</span>
                             <div>
                               <div className="text-xs font-medium text-gray-800">{t.label}</div>
                               <div className="text-[10px] text-gray-400">{t.desc}</div>
@@ -571,29 +596,51 @@ export default function Toolbar({
                         className="text-xs w-full border border-gray-200 rounded px-2 py-1 mb-2 focus:outline-none focus:ring-1 focus:ring-blue-400"
                         autoFocus
                       />
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Options</p>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">
+                        {addColType === 'multi_select' ? 'Tags' : 'Options'}
+                      </p>
                       <div className="space-y-1 mb-2 max-h-[140px] overflow-y-auto">
                         {dropdownItems.map((item, i) => (
-                          <div key={i} className="flex items-center gap-1.5">
-                            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                          <div key={i} className="flex items-center gap-1.5 group/opt">
+                            <div className="flex flex-col gap-0 opacity-0 group-hover/opt:opacity-100 shrink-0">
+                              <button type="button" className="p-0 text-gray-300 hover:text-gray-600 leading-none disabled:opacity-20" disabled={i === 0}
+                                onClick={() => { const next = [...dropdownItems]; [next[i-1], next[i]] = [next[i], next[i-1]]; setDropdownItems(next); }}>
+                                <ChevronUp size={9} />
+                              </button>
+                              <button type="button" className="p-0 text-gray-300 hover:text-gray-600 leading-none disabled:opacity-20" disabled={i === dropdownItems.length - 1}
+                                onClick={() => { const next = [...dropdownItems]; [next[i], next[i+1]] = [next[i+1], next[i]]; setDropdownItems(next); }}>
+                                <ChevronDown size={9} />
+                              </button>
+                            </div>
+                            <span className="w-3 h-3 rounded-full shrink-0 cursor-pointer hover:opacity-80" style={{ backgroundColor: item.color }}
+                              title="Click to change color"
+                              onClick={() => setNewDropdownColor(item.color)} />
                             <span className="text-xs flex-1 truncate">{item.label}</span>
-                            <button type="button" className="text-gray-400 hover:text-red-500 p-0.5" onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
+                            <button type="button" className="text-gray-400 hover:text-red-500 p-0.5 opacity-0 group-hover/opt:opacity-100"
+                              onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
                               <X size={10} />
                             </button>
                           </div>
                         ))}
                       </div>
-                      <div className="flex items-center gap-1">
-                        <div className="flex gap-0.5 shrink-0">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <div className="flex gap-0.5 shrink-0 flex-wrap">
                           {DROPDOWN_COLORS.map((c) => (
                             <button
                               key={c}
                               type="button"
-                              className={`w-4 h-4 rounded-full border-2 ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent'}`}
+                              className={`w-4 h-4 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent'}`}
                               style={{ backgroundColor: c }}
                               onClick={() => setNewDropdownColor(c)}
                             />
                           ))}
+                          <input
+                            type="color"
+                            value={newDropdownColor}
+                            onChange={(e) => setNewDropdownColor(e.target.value)}
+                            className="w-4 h-4 rounded-full cursor-pointer border border-gray-200 p-0"
+                            title="Custom color"
+                          />
                         </div>
                       </div>
                       <div className="flex items-center gap-1 mt-1">

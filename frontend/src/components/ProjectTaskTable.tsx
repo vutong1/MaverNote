@@ -8,8 +8,10 @@ import type { LucideIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Building2,
   Calendar,
   CalendarClock,
@@ -66,6 +68,9 @@ interface ProjectTaskTableProps {
   onReorderTasks?: (orderedIds: string[]) => void;
   workspaceId?: string;
   userId?: string;
+  /** Active sort — if provided, column headers show sort indicator and clicking toggles sort */
+  sort?: { field: string; direction: 'asc' | 'desc' } | null;
+  onSortChange?: (sort: { field: string; direction: 'asc' | 'desc' } | null) => void;
 }
 
 type ColContextMenuState = {
@@ -1716,6 +1721,242 @@ function TimeCell({ value, onSave }: { value: string; onSave: (val: string) => v
   );
 }
 
+function EmailCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => { onSave(draft.trim()); setEditing(false); };
+  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+  if (editing) {
+    return (
+      <input ref={inputRef} type="email" value={draft} onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} />
+    );
+  }
+  return (
+    <div role="button" tabIndex={0} className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)]"
+      onClick={(e) => { e.stopPropagation(); start(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}
+      onPointerDown={(e) => e.stopPropagation()}>
+      {value ? (
+        <a href={`mailto:${value}`} onClick={(e) => e.stopPropagation()} className="text-[var(--primary)] underline underline-offset-2 hover:opacity-80 truncate block max-w-full">{value}</a>
+      ) : <span className="text-[var(--text-tertiary)]">—</span>}
+    </div>
+  );
+}
+
+function PhoneCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => { onSave(draft.trim()); setEditing(false); };
+  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+  if (editing) {
+    return (
+      <input ref={inputRef} type="tel" value={draft} onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} />
+    );
+  }
+  return (
+    <div role="button" tabIndex={0} className="editable-cell text-xs cursor-pointer hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)]"
+      onClick={(e) => { e.stopPropagation(); start(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}
+      onPointerDown={(e) => e.stopPropagation()}>
+      {value ? (
+        <a href={`tel:${value}`} onClick={(e) => e.stopPropagation()} className="text-[var(--primary)] underline underline-offset-2 hover:opacity-80">{value}</a>
+      ) : <span className="text-[var(--text-tertiary)]">—</span>}
+    </div>
+  );
+}
+
+function RatingCell({ value, onSave, max = 5 }: { value: string; onSave: (val: string) => void; max?: number }) {
+  const current = parseInt(value || '0', 10);
+  const [hover, setHover] = useState(0);
+  return (
+    <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
+      {Array.from({ length: max }, (_, i) => i + 1).map((star) => (
+        <button key={star} type="button"
+          className={`text-base leading-none transition-transform hover:scale-110 ${star <= (hover || current) ? 'text-amber-400' : 'text-[var(--border-color)]'}`}
+          onClick={(e) => { e.stopPropagation(); onSave(star === current ? '0' : String(star)); }}
+          onMouseEnter={() => setHover(star)} onMouseLeave={() => setHover(0)}
+          aria-label={`${star} star`}>★</button>
+      ))}
+    </div>
+  );
+}
+
+function ProgressCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const pct = Math.min(100, Math.max(0, parseInt(value || '0', 10)));
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const start = () => { setDraft(String(pct)); setEditing(true); };
+  const commit = () => {
+    const v = Math.min(100, Math.max(0, parseInt(draft, 10) || 0));
+    onSave(String(v)); setEditing(false);
+  };
+  useEffect(() => { if (editing) { inputRef.current?.select(); } }, [editing]);
+
+  const barColor = pct >= 100 ? '#22c55e' : pct >= 60 ? '#3b82f6' : pct >= 30 ? '#f59e0b' : '#94a3b8';
+
+  return (
+    <div className="flex items-center gap-2 w-full" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="flex-1 h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden min-w-[40px]">
+        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: barColor }} />
+      </div>
+      {editing ? (
+        <input ref={inputRef} type="number" min={0} max={100} value={draft} onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+          className="w-10 text-xs text-right bg-transparent border-b border-[var(--primary)] outline-none tabular-nums"
+          onClick={(e) => e.stopPropagation()} />
+      ) : (
+        <span role="button" tabIndex={0} className="text-[11px] tabular-nums text-[var(--text-secondary)] cursor-pointer hover:text-[var(--primary)] min-w-[28px] text-right"
+          onClick={(e) => { e.stopPropagation(); start(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}>
+          {pct}%
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ColorLabelCell({ value, onSave }: { value: string; onSave: (val: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#3b82f6','#8b5cf6','#ec4899','#64748b','#000000',''];
+  return (
+    <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button"
+        className="w-6 h-6 rounded-md border border-[var(--border-color)] flex items-center justify-center hover:opacity-80 transition-opacity"
+        style={{ backgroundColor: value || 'transparent' }}
+        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        aria-label="Pick color">
+        {!value && <span className="text-[10px] text-[var(--text-tertiary)]">—</span>}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute z-50 top-full left-0 mt-1 p-2 rounded-lg shadow-xl border border-[var(--border-color)] bg-[var(--background)] flex flex-wrap gap-1 w-[108px]">
+            {COLORS.map((c) => (
+              <button key={c || 'none'} type="button"
+                className={`w-6 h-6 rounded-md border-2 transition-transform hover:scale-110 ${value === c ? 'border-[var(--primary)] scale-110' : 'border-transparent'}`}
+                style={{ backgroundColor: c || 'transparent', outline: c ? 'none' : '1px dashed var(--border-color)' }}
+                onClick={(e) => { e.stopPropagation(); onSave(c); setOpen(false); }}
+                title={c || 'None'} />
+            ))}
+            <input type="color" value={value || '#ffffff'}
+              onChange={(e) => { onSave(e.target.value); setOpen(false); }}
+              className="w-6 h-6 rounded-md border border-[var(--border-color)] cursor-pointer p-0"
+              title="Custom color" onClick={(e) => e.stopPropagation()} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CurrencyCell({ value, onSave, format = 'currency_vnd' }: { value: string; onSave: (val: string) => void; format?: string }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const start = () => { setDraft(value); setEditing(true); };
+  const commit = () => { onSave(draft.trim()); setEditing(false); };
+  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+
+  const display = (() => {
+    const num = parseFloat(value);
+    if (isNaN(num)) return '';
+    if (format === 'currency_usd') return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 }).format(num);
+    if (format === 'currency_vnd') return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', minimumFractionDigits: 0 }).format(num);
+    if (format === 'percent') return `${num.toLocaleString()}%`;
+    return num.toLocaleString();
+  })();
+
+  if (editing) {
+    return (
+      <input ref={inputRef} type="number" value={draft} onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
+        className="w-full text-xs text-right px-1 py-0.5 bg-transparent border-b border-[var(--primary)] outline-none tabular-nums text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} />
+    );
+  }
+  return (
+    <div role="button" tabIndex={0}
+      className="editable-cell text-xs text-right cursor-pointer hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 outline-none focus:ring-1 focus:ring-[var(--primary)] tabular-nums"
+      onClick={(e) => { e.stopPropagation(); start(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } }}
+      onPointerDown={(e) => e.stopPropagation()}>
+      {display || <span className="text-[var(--text-tertiary)]">—</span>}
+    </div>
+  );
+}
+
+function MultiSelectCell({ value, onSave, options }: { value: string; onSave: (val: string) => void; options: DropdownOption[] }) {
+  const selected: string[] = value ? value.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const [open, setOpen] = useState(false);
+
+  const toggle = (v: string) => {
+    const next = selected.includes(v) ? selected.filter((s) => s !== v) : [...selected, v];
+    onSave(next.join(','));
+  };
+
+  return (
+    <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
+      <div role="button" tabIndex={0}
+        className="flex items-center flex-wrap gap-0.5 cursor-pointer min-h-[22px] hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5"
+        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((o) => !o); } }}>
+        {selected.length === 0 ? (
+          <span className="text-[11px] text-[var(--text-tertiary)]">—</span>
+        ) : selected.map((v) => {
+          const opt = options.find((o) => o.value === v);
+          return (
+            <span key={v} className="text-[10px] px-1.5 py-0.5 rounded-full font-medium text-white"
+              style={{ backgroundColor: opt?.color || '#64748b' }}>
+              {opt?.label || v}
+            </span>
+          );
+        })}
+      </div>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute z-50 top-full left-0 mt-1 min-w-[160px] rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--background)] py-1">
+            {options.map((opt) => (
+              <button key={opt.value} type="button"
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--sidebar-hover)] transition-colors text-left"
+                onClick={(e) => { e.stopPropagation(); toggle(opt.value); }}>
+                <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${selected.includes(opt.value) ? 'border-[var(--primary)] bg-[var(--primary)]' : 'border-[var(--border-color)]'}`}>
+                  {selected.includes(opt.value) && <Check size={9} className="text-white" strokeWidth={3} />}
+                </span>
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
+                <span className="text-xs text-[var(--text-primary)] truncate">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function formatIsoTimestamp(iso: string): string {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yy} ${hh}:${min}`;
+  } catch { return '—'; }
+}
+
 function formatReminderSummary(r: Reminder): { title: string; detail: string } {
   switch (r.type) {
     case 'absolute': {
@@ -1915,6 +2156,8 @@ const HEADER_ICONS: Partial<Record<string, LucideIcon>> = {
   documents: Files,
   result: Trophy,
   external_links: Link2,
+  created_at: CalendarClock,
+  updated_at: CalendarClock,
 };
 
 function ColumnHeaderContent({ column }: { column: ColumnConfig }) {
@@ -1963,6 +2206,8 @@ function ResizableHeader({
   onCommitRename,
   onCancelRename,
   onDoubleClick,
+  sortDir,
+  onSort,
 }: {
   column: ColumnConfig;
   onResize: (key: string, width: number) => void;
@@ -1982,6 +2227,8 @@ function ResizableHeader({
   onCommitRename?: () => void;
   onCancelRename?: () => void;
   onDoubleClick?: () => void;
+  sortDir?: 'asc' | 'desc' | null;
+  onSort?: () => void;
 }) {
   const startX = useRef(0);
   const startWidth = useRef(0);
@@ -2043,10 +2290,19 @@ function ResizableHeader({
             onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
           />
         ) : (
-          <>
+          <div
+            className={`flex items-center gap-1 min-w-0 flex-1 ${onSort ? 'cursor-pointer group/sort select-none' : ''}`}
+            onClick={onSort}
+            title={onSort ? (sortDir === 'asc' ? 'Sort descending' : sortDir === 'desc' ? 'Clear sort' : 'Sort ascending') : undefined}
+          >
             <ColumnHeaderContent column={column} />
+            {onSort && (
+              <span className={`shrink-0 transition-opacity ${sortDir ? 'opacity-100' : 'opacity-0 group-hover/sort:opacity-60'}`}>
+                {sortDir === 'asc' ? <ArrowUp size={11} /> : sortDir === 'desc' ? <ArrowDown size={11} /> : <ArrowUp size={11} className="text-[var(--text-tertiary)]" />}
+              </span>
+            )}
             {headerExtra}
-          </>
+          </div>
         )}
       </div>
       {column.resizable && !isEditingName && (
@@ -2136,6 +2392,97 @@ async function pttFetch<T>(path: string, opts?: RequestInit): Promise<T> {
   return res.json();
 }
 
+function AggregationFooter({ tasks, visibleCols, checkboxW }: {
+  tasks: Task[];
+  visibleCols: ColumnConfig[];
+  checkboxW: number;
+}) {
+  const aggregate = (col: ColumnConfig): { label: string; value: string } | null => {
+    const numericKeys = new Set(['time_to_do']);
+    const dt = col.dataType;
+
+    if (col.key === 'task_number') return { label: 'Count', value: String(tasks.length) };
+    if (col.key === 'title') return { label: 'Count', value: String(tasks.length) };
+
+    // Number-like native fields
+    if (col.key === 'time_to_do' || numericKeys.has(col.key)) {
+      let sum = 0;
+      for (const t of tasks) {
+        const raw = String(t[col.key as keyof Task] ?? '');
+        const m = raw.match(/(\d+(?:\.\d+)?)\s*h/i);
+        if (m) sum += parseFloat(m[1]);
+      }
+      return sum > 0 ? { label: 'Sum', value: `${sum.toFixed(1)}h` } : null;
+    }
+
+    // Custom numeric columns
+    if (col.isCustom || col.key.startsWith('custom:')) {
+      if (dt === 'number' || dt === 'currency') {
+        const uuid = col.key.replace(/^custom:/, '');
+        let sum = 0; let count = 0;
+        for (const t of tasks) {
+          const v = parseFloat(t.custom_fields?.[uuid] ?? '');
+          if (!isNaN(v)) { sum += v; count++; }
+        }
+        if (count === 0) return null;
+        const fmt = dt === 'currency'
+          ? (col.numberFormat === 'currency_usd'
+            ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 }).format(sum)
+            : new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', minimumFractionDigits: 0 }).format(sum))
+          : sum.toLocaleString();
+        return { label: 'Sum', value: fmt };
+      }
+      if (dt === 'progress') {
+        const uuid = col.key.replace(/^custom:/, '');
+        const vals = tasks.map(t => parseInt(t.custom_fields?.[uuid] ?? '0', 10)).filter(v => !isNaN(v));
+        if (vals.length === 0) return null;
+        const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+        return { label: 'Avg', value: `${avg}%` };
+      }
+      if (dt === 'rating') {
+        const uuid = col.key.replace(/^custom:/, '');
+        const vals = tasks.map(t => parseFloat(t.custom_fields?.[uuid] ?? '0')).filter(v => v > 0);
+        if (vals.length === 0) return null;
+        const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+        return { label: 'Avg', value: avg };
+      }
+      if (dt === 'checkbox') {
+        const uuid = col.key.replace(/^custom:/, '');
+        const checked = tasks.filter(t => t.custom_fields?.[uuid] === 'true').length;
+        return { label: 'Checked', value: `${checked}/${tasks.length}` };
+      }
+    }
+    return null;
+  };
+
+  const anyAgg = visibleCols.some((c) => aggregate(c) !== null);
+  if (!anyAgg) return null;
+
+  return (
+    <tr className="bg-[var(--bg-secondary)] border-t-2 border-[var(--border-color)]">
+      <td style={{ minWidth: checkboxW, width: checkboxW }} className="border-r border-[var(--border-color)]" />
+      {visibleCols.map((col) => {
+        const agg = aggregate(col);
+        return (
+          <td
+            key={col.key}
+            className="px-2 py-1.5 border-r border-[var(--border-color)] text-right"
+            style={{ width: col.width, minWidth: col.width }}
+          >
+            {agg ? (
+              <div className="flex items-center justify-end gap-1">
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{agg.label}</span>
+                <span className="text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">{agg.value}</span>
+              </div>
+            ) : null}
+          </td>
+        );
+      })}
+      <td className="border-r border-[var(--border-color)]" style={{ width: 80, minWidth: 80 }} />
+    </tr>
+  );
+}
+
 const DEFAULT_KANBAN_COLS = [
   { key: 'Todo', label: 'Todo' },
   { key: 'In process', label: 'In Process' },
@@ -2167,6 +2514,8 @@ export default function ProjectTaskTable({
   onReorderTasks,
   workspaceId,
   userId,
+  sort,
+  onSortChange,
 }: ProjectTaskTableProps) {
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string }[]>(DEFAULT_KANBAN_COLS);
 
@@ -2447,6 +2796,21 @@ export default function ProjectTaskTable({
     if (addColType === 'dropdown') {
       col.dropdownOptions = dropdownItems.filter((d) => d.label.trim());
     }
+    if (addColType === 'multi_select') {
+      col.multiSelectOptions = dropdownItems.filter((d) => d.label.trim());
+      col.width = 160;
+    }
+    if (addColType === 'currency') {
+      col.numberFormat = 'currency_vnd';
+      col.width = 130;
+    }
+    if (addColType === 'rating') {
+      col.ratingMax = 5;
+      col.width = 100;
+    }
+    if (addColType === 'progress') {
+      col.width = 120;
+    }
     onColumnsChange([...columns, col]);
     resetAddCol();
   };
@@ -2673,13 +3037,25 @@ export default function ProjectTaskTable({
         );
       case 'reminders':
         return (
-          <ReminderProjectCell 
+          <ReminderProjectCell
             reminders={task.reminders || []}
             onOpenEditor={(e) => {
               setAnchorElForReminder(e.currentTarget as HTMLElement);
               setEditingReminderId(task.id);
             }}
           />
+        );
+      case 'created_at':
+        return (
+          <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+            {formatIsoTimestamp(task.created_at)}
+          </span>
+        );
+      case 'updated_at':
+        return (
+          <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+            {formatIsoTimestamp(task.updated_at)}
+          </span>
         );
       default: {
         if (col.isCustom || col.key.startsWith('custom:')) {
@@ -2688,61 +3064,47 @@ export default function ProjectTaskTable({
           const dt = col.dataType ?? 'text';
 
           if (dt === 'time_estimate') {
-            return (
-              <TimeToDoCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <TimeToDoCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'date') {
-            return (
-              <DatePickerCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <DatePickerCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'time') {
-            return (
-              <TimeCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <TimeCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'dropdown' && col.dropdownOptions) {
-            return (
-              <CustomDropdownCell
-                value={val}
-                options={col.dropdownOptions}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <CustomDropdownCell value={val} options={col.dropdownOptions} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'number') {
-            return (
-              <NumberCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <NumberCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'checkbox') {
-            return (
-              <CheckboxCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <CheckboxCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'url') {
-            return (
-              <UrlCell
-                value={val}
-                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
-              />
-            );
+            return <UrlCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+          }
+          if (dt === 'email') {
+            return <EmailCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+          }
+          if (dt === 'phone') {
+            return <PhoneCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+          }
+          if (dt === 'rating') {
+            return <RatingCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} max={col.ratingMax ?? 5} />;
+          }
+          if (dt === 'progress') {
+            return <ProgressCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+          }
+          if (dt === 'color_label') {
+            return <ColorLabelCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+          }
+          if (dt === 'currency') {
+            return <CurrencyCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} format={col.numberFormat ?? 'currency_vnd'} />;
+          }
+          if (dt === 'multi_select') {
+            const opts = col.multiSelectOptions ?? col.dropdownOptions ?? [];
+            return <MultiSelectCell value={val} options={opts} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           return (
             <EditableCell
@@ -2875,6 +3237,15 @@ export default function ProjectTaskTable({
                       setEditingColName({ key: col.key, label: col.label });
                     }
                   }}
+                  sortDir={sort?.field === col.key ? sort.direction : null}
+                  onSort={onSortChange && col.key !== 'task_number' ? () => {
+                    if (sort?.field === col.key) {
+                      if (sort.direction === 'asc') onSortChange({ field: col.key, direction: 'desc' });
+                      else onSortChange(null);
+                    } else {
+                      onSortChange({ field: col.key, direction: 'asc' });
+                    }
+                  } : undefined}
                   headerExtra={
                     col.key === 'time_to_do' && workspaceId ? (
                       <button
@@ -3059,6 +3430,9 @@ export default function ProjectTaskTable({
             </tr>
           )}
         </tbody>
+        <tfoot>
+          <AggregationFooter tasks={displayTasks} visibleCols={visibleCols} checkboxW={checkboxW} />
+        </tfoot>
       </table>
 
       <ContextMenu
