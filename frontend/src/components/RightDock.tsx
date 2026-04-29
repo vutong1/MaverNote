@@ -307,10 +307,25 @@ export default function RightDock() {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem('dock_edge', edge);
-    // Stale centers on layout change; recompute on next mouse enter.
     restCentersRef.current = [];
     setCursorAxis(null);
   }, [edge, mounted]);
+
+  // Publish dock clearance as CSS custom properties so other fixed elements
+  // (e.g. FloatingCeoChat) can position themselves to avoid the dock.
+  // Clearance = EDGE_FLOAT + handle(18px) + hitZone+glassBar(effectivePeak+32)
+  useEffect(() => {
+    if (!mounted) return;
+    const clearance = collapsed ? 0 : EDGE_FLOAT + 18 + effectivePeak + 32;
+    document.documentElement.style.setProperty('--dock-clearance-b', edge === 'bottom' ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-t', edge === 'top'    ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-l', edge === 'left'   ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-r', edge === 'right'  ? `${clearance}px` : '0px');
+    return () => {
+      ['--dock-clearance-b','--dock-clearance-t','--dock-clearance-l','--dock-clearance-r']
+        .forEach(v => document.documentElement.style.removeProperty(v));
+    };
+  }, [mounted, edge, collapsed, effectivePeak]);
 
   // Close picker on outside click
   useEffect(() => {

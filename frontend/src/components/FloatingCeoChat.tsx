@@ -156,8 +156,13 @@ export default function FloatingCeoChat() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open CEO Chat"
-          className="fixed bottom-6 right-6 z-[9999] w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white transition-transform hover:scale-105 active:scale-95"
-          style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+          className="fixed z-[9999] w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white hover:scale-105 active:scale-95"
+          style={{
+            background: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+            bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
+            right: 'calc(var(--dock-clearance-r, 0px) + 24px)',
+            transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1), transform 0.15s',
+          }}
         >
           <Sparkles size={22} />
           <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-green-400 border-2 border-white animate-pulse" />
@@ -166,8 +171,14 @@ export default function FloatingCeoChat() {
 
       {open && (
         <div
-          className="fixed bottom-6 right-6 z-[9999] w-[380px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-4rem)] rounded-3xl shadow-2xl border border-[var(--border-color)] bg-[var(--background)] flex flex-col overflow-hidden"
-          style={{ boxShadow: '0 24px 60px -12px rgba(0,0,0,0.25)' }}
+          className="fixed z-[9999] w-[380px] max-w-[calc(100vw-2rem)] h-[560px] rounded-3xl shadow-2xl border border-[var(--border-color)] bg-[var(--background)] flex flex-col overflow-hidden"
+          style={{
+            bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
+            right: 'calc(var(--dock-clearance-r, 0px) + 24px)',
+            maxHeight: 'calc(100vh - var(--dock-clearance-b, 0px) - var(--dock-clearance-t, 0px) - 48px)',
+            transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1)',
+            boxShadow: '0 24px 60px -12px rgba(0,0,0,0.25)',
+          }}
         >
           <header
             className="px-4 py-3 flex items-center gap-3 text-white shrink-0"
