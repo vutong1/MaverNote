@@ -5,7 +5,7 @@ import {
   BookOpen, ChevronDown, ChevronRight, ChevronLeft, FilePlus, Folder, FolderOpen,
   FolderPlus, MessageCircle, MoreHorizontal, Search, Share2, Star, StarOff,
   Trash2, Plus, FileText, X, Menu, Image as ImageIcon, Link2, Check,
-  Pencil, Reply, Globe, Lock,
+  Pencil, Reply, Globe, Lock, AlignJustify,
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import { useWorkspace } from '@/lib/workspace-context';
@@ -337,6 +337,64 @@ function CommentsPanel({ noteId, currentUserId, onClose, onCountChange }: {
             style={{ background: 'var(--primary)' }}>Send</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Document Outline Panel ────────────────────────────────────────────────────
+function DocumentOutlinePanel({
+  headings,
+  onNavigate,
+  onClose,
+}: {
+  headings: { level: 1 | 2 | 3; text: string; idx: number }[];
+  onNavigate: (idx: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="flex-shrink-0 flex flex-col border-l border-[var(--border-color)] overflow-hidden"
+      style={{ width: 220, background: 'var(--sidebar)' }}
+    >
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-color)] flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <AlignJustify size={13} style={{ color: 'var(--text-tertiary)' }} />
+          <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Outline</span>
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+          style={{ color: 'var(--text-tertiary)' }}
+        >
+          <X size={12} />
+        </button>
+      </div>
+      {headings.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center px-4 py-6">
+          <p className="text-xs text-center leading-relaxed" style={{ color: 'var(--text-tertiary)' }}>
+            No headings found.<br />Add headings to navigate.
+          </p>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto py-2 px-1">
+          {headings.map((h) => (
+            <button
+              key={h.idx}
+              onClick={() => onNavigate(h.idx)}
+              className="w-full text-left py-1 px-2 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors flex items-center gap-1.5 min-w-0"
+              style={{
+                paddingLeft: 8 + (h.level - 1) * 12,
+                color: 'var(--text-secondary)',
+                fontWeight: h.level === 1 ? 600 : h.level === 2 ? 500 : 400,
+              }}
+              title={h.text}
+            >
+              <span className="opacity-40 font-mono flex-shrink-0" style={{ fontSize: 9 }}>H{h.level}</span>
+              <span className="truncate" style={{ fontSize: h.level === 1 ? '12px' : '11px' }}>{h.text}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -777,9 +835,35 @@ function NotesPage() {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<'before' | 'after' | 'into' | null>(null);
 
+  // Document outline
+  const [showOutline, setShowOutline] = useState(false);
+  const [docHeadings, setDocHeadings] = useState<{ level: 1 | 2 | 3; text: string; idx: number }[]>([]);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
+
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const titleAreaRef = useRef<HTMLInputElement>(null);
   const showToast = useCallback((msg: string) => setToast(msg), []);
+
+  const extractDocHeadings = useCallback((html: string) => {
+    if (!html || typeof document === 'undefined') { setDocHeadings([]); return; }
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    const items: { level: 1 | 2 | 3; text: string; idx: number }[] = [];
+    let i = 0;
+    div.querySelectorAll('h1, h2, h3').forEach(el => {
+      const level = parseInt(el.tagName[1]) as 1 | 2 | 3;
+      const text = el.textContent?.trim() || '';
+      if (text) items.push({ level, text, idx: i++ });
+    });
+    setDocHeadings(items);
+  }, []);
+
+  const scrollToHeading = useCallback((idx: number) => {
+    if (!editorScrollRef.current) return;
+    const headings = editorScrollRef.current.querySelectorAll('h1, h2, h3');
+    const el = headings[idx];
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'include' })
@@ -824,6 +908,11 @@ function NotesPage() {
       .then(s => setNoteShare(s)).catch(() => setNoteShare(null));
   }, [selectedId, showToast]);
 
+  // Extract headings when a note is loaded
+  useEffect(() => {
+    extractDocHeadings(currentNote?.content || '');
+  }, [currentNote?.id, extractDocHeadings]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const scheduleSave = useCallback((id: string, updates: Partial<Note>) => {
     const ex = saveTimers.current.get(id);
     if (ex) clearTimeout(ex);
@@ -842,7 +931,8 @@ function NotesPage() {
   const handleContentUpdate = useCallback((html: string) => {
     if (!currentNote) return;
     scheduleSave(currentNote.id, { content: html });
-  }, [currentNote, scheduleSave]);
+    extractDocHeadings(html);
+  }, [currentNote, scheduleSave, extractDocHeadings]);
 
   const handleTitleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.replace(/\n/g, '');
@@ -1415,6 +1505,15 @@ function NotesPage() {
                 <MessageCircle size={13} />
                 <span className="hidden sm:inline">{commentCount > 0 ? commentCount : 'Comment'}</span>
               </button>
+              <button
+                onClick={() => setShowOutline(v => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--sidebar-hover)]
+                  ${showOutline ? 'bg-[var(--sidebar-hover)]' : ''}`}
+                style={{ color: showOutline ? 'var(--primary)' : 'var(--text-tertiary)' }}
+                title="Document outline">
+                <AlignJustify size={13} />
+                <span className="hidden sm:inline">Outline</span>
+              </button>
               {!currentNote.cover_url && (
                 <button onClick={handleAddCover}
                   className="flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--sidebar-hover)]"
@@ -1474,15 +1573,24 @@ function NotesPage() {
                 </button>
               </div>
             )}
-            <div className="flex-1 overflow-y-auto">
-              <div className="min-h-full flex flex-col" style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
-                <RichTextEditor
-                  key={currentNote.id}
-                  content={currentNote.content}
-                  onUpdate={handleContentUpdate}
-                  grow
-                />
+            <div className="flex-1 flex overflow-hidden">
+              <div className="flex-1 overflow-y-auto" ref={editorScrollRef}>
+                <div className="min-h-full flex flex-col" style={{ padding: '24px 48px 80px', paddingRight: 'max(80px, env(safe-area-inset-right))' }}>
+                  <RichTextEditor
+                    key={currentNote.id}
+                    content={currentNote.content}
+                    onUpdate={handleContentUpdate}
+                    grow
+                  />
+                </div>
               </div>
+              {showOutline && (
+                <DocumentOutlinePanel
+                  headings={docHeadings}
+                  onNavigate={scrollToHeading}
+                  onClose={() => setShowOutline(false)}
+                />
+              )}
             </div>
             {showComments && (
               <CommentsPanel

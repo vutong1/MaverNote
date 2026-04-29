@@ -728,6 +728,28 @@ export const api = {
       }),
   },
 
+  assets: {
+    list: (params?: { category?: string; status?: string }) => {
+      const qp = new URLSearchParams();
+      if (params?.category) qp.set('category', params.category);
+      if (params?.status) qp.set('status', params.status);
+      const qs = qp.toString();
+      return fetchJSON<{ assets: AssetRecord[] }>(`/assets${qs ? `?${qs}` : ''}`);
+    },
+    get: (id: string) => fetchJSON<{ asset: AssetRecord; valuations: AssetValuation[] }>(`/assets/${id}`),
+    summary: () => fetchJSON<AssetSummary>('/assets/summary'),
+    create: (data: Partial<AssetRecord> & { name: string; category: string; current_value: number }) =>
+      fetchJSON<AssetRecord>('/assets', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<AssetRecord>) =>
+      fetchJSON<AssetRecord>(`/assets/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/assets/${id}`, { method: 'DELETE' }),
+    getValuations: (id: string) =>
+      fetchJSON<{ valuations: AssetValuation[] }>(`/assets/${id}/valuations`),
+    addValuation: (id: string, data: { value: number; note?: string; valuation_date?: string }) =>
+      fetchJSON<AssetValuation>(`/assets/${id}/valuations`, { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   connectors: {
     telegram: {
       list: () =>
@@ -769,4 +791,50 @@ export type TelegramConnector = {
   last_error: string;
   created_at: string;
   updated_at: string;
+};
+
+export type AssetCategory =
+  | 'real_estate' | 'vehicle' | 'investment' | 'cash' | 'crypto'
+  | 'business' | 'collectible' | 'equipment' | 'intellectual_property' | 'other';
+
+export type AssetStatus = 'active' | 'sold' | 'disposed' | 'transferred';
+
+export type AssetRecord = {
+  id: string;
+  user_id: string;
+  name: string;
+  category: AssetCategory;
+  status: AssetStatus;
+  current_value: number;
+  purchase_value: number | null;
+  purchase_date: string | null;
+  sold_value: number | null;
+  sold_date: string | null;
+  currency: string;
+  location: string | null;
+  serial_number: string | null;
+  insurance_info: string | null;
+  depreciation_rate: number | null;
+  tags: string[];
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssetValuation = {
+  id: string;
+  asset_id: string;
+  user_id: string;
+  value: number;
+  note: string | null;
+  valuation_date: string;
+  created_at: string;
+};
+
+export type AssetSummary = {
+  total_active_value: number;
+  total_all_value: number;
+  total_count: number;
+  active_count: number;
+  by_category: Record<string, { count: number; total_value: number }>;
 };

@@ -24,6 +24,7 @@ import {
   PanelTop,
   PanelLeft,
   PanelRight,
+  Landmark,
 } from 'lucide-react';
 
 type LucideIcon = React.ComponentType<{ size: number; strokeWidth: number }>;
@@ -46,6 +47,7 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Sparkles,        label: 'Manifest',       href: '/manifest',       color: '#ff2d55' },
   { Icon: Wallet,          label: 'Finance',        href: '/finance',        color: '#00c7be' },
   { Icon: Users,           label: 'Relationships',  href: '/relationships',  color: '#ff6b35' },
+  { Icon: Landmark,        label: 'Assets',         href: '/assets-management', color: '#5ac8fa' },
   { Icon: BookOpen,        label: 'Notes',          href: '/notes',          color: '#5856d6' },
   { Icon: Plug,            label: 'Connectors',     href: '/connector',      color: '#30b0c7' },
   { Icon: Bell,            label: 'Notifications',  href: '/notifications',  color: '#ff9500' },
