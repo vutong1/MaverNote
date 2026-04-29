@@ -209,9 +209,18 @@ function WorkspaceInner() {
         setColumnsRaw(NATIVE_TASK_FIELDS);
         return;
       }
-      const cols = currentScope === 'all'
-        ? buildAllTasksColumns()
-        : await getLayoutForScopeApi(workspaceId, currentScope);
+      let cols: ColumnConfig[];
+      if (currentScope === 'all') {
+        // For Master Hub: prefer a previously saved 'all' layout so user
+        // customisations persist; fall back to buildAllTasksColumns() which
+        // uses NATIVE_TASK_FIELDS order as canonical base.
+        const saved = await getLayoutForScopeApi(workspaceId, 'all');
+        const isFallback = saved.length === NATIVE_TASK_FIELDS.length &&
+          saved.every((c, i) => c.key === NATIVE_TASK_FIELDS[i].key);
+        cols = isFallback ? buildAllTasksColumns() : saved;
+      } else {
+        cols = await getLayoutForScopeApi(workspaceId, currentScope);
+      }
       if (!cancelled) setColumnsRaw(cols);
     };
     loadColumns();

@@ -151,27 +151,22 @@ export async function setLayoutForScopeApi(workspaceId: string, scope: string, c
 }
 
 /**
- * Build the "Master Hub" column list by unioning every saved scope layout.
- * Uses the layout with the most columns as the base order, then appends
- * any extra keys from other scopes. Custom column keys missing in a
- * particular task just render as empty cells.
+ * Build the "Master Hub" column list.
+ * NATIVE_TASK_FIELDS is always the base so the column order stays
+ * identical to the project view. Any custom columns found in saved
+ * project layouts are appended after the native fields.
  */
 export function buildAllTasksColumns(): ColumnConfig[] {
   const layouts = loadLayouts();
   const allScopes = Object.values(layouts);
 
-  if (allScopes.length === 0) return [...NATIVE_TASK_FIELDS];
+  // Native fields define the canonical order — never let a per-project
+  // layout override this (that was the source of ordering mismatches).
+  const seen = new Set(NATIVE_TASK_FIELDS.map((c) => c.key));
+  const merged = [...NATIVE_TASK_FIELDS];
 
-  const allLists = [NATIVE_TASK_FIELDS, ...allScopes.map(migrateColumns)];
-  let baseCols = NATIVE_TASK_FIELDS;
-  for (const list of allLists) {
-    if (list.length > baseCols.length) baseCols = list;
-  }
-
-  const seen = new Set(baseCols.map((c) => c.key));
-  const merged = [...baseCols];
-
-  for (const list of allLists) {
+  // Append custom (non-native) columns from every saved scope.
+  for (const list of allScopes.map(migrateColumns)) {
     for (const col of list) {
       if (!seen.has(col.key)) {
         seen.add(col.key);
