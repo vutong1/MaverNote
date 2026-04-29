@@ -184,6 +184,19 @@ function getHandleStyle(edge: DockEdge, _collapsed: boolean): React.CSSPropertie
   }
 }
 
+// Transparent wrapper extending into the icon-overflow zone so the cursor
+// staying over a magnified icon (above/beside the glass bar) doesn't trigger
+// onMouseLeave on the panel → prevents flickering.
+function getHitZoneStyle(edge: DockEdge, hitPad: number, collapsed: boolean): React.CSSProperties {
+  const base: React.CSSProperties = { pointerEvents: collapsed ? 'none' : 'auto', flexShrink: 0 };
+  switch (edge) {
+    case 'bottom': return { ...base, paddingTop: hitPad };
+    case 'top':    return { ...base, paddingBottom: hitPad };
+    case 'left':   return { ...base, paddingRight: hitPad };
+    case 'right':  return { ...base, paddingLeft: hitPad };
+  }
+}
+
 // ── Edge picker popup ────────────────────────────────────────────────────────
 const EDGE_OPTIONS: { edge: DockEdge; Icon: LucideIcon; label: string }[] = [
   { edge: 'top',    Icon: PanelTop,    label: 'Top' },
@@ -264,6 +277,9 @@ export default function RightDock() {
   const effectivePeak = isMobile ? effectiveBase : isSmall ? 64 : PEAK;
   const effectiveGap = isMobile ? 4 : ICON_GAP;
   const effectiveBandwidth = effectiveBase * 2.8;
+  // Extra padding around glass bar so cursor over overflow icons doesn't
+  // trigger onMouseLeave → eliminates flicker on magnification
+  const hitPad = effectivePeak - effectiveBase + 10;
 
   useEffect(() => {
     if (!mounted) return;
@@ -353,23 +369,26 @@ export default function RightDock() {
 
   return (
     <div style={getWrapperStyle(edge)}>
-      {/* Panel */}
+      {/* Hit zone: transparent padding that covers the icon-overflow area.
+          Mouse handlers live here so the cursor hovering over a magnified
+          icon (above the glass bar) never triggers onMouseLeave → no flicker. */}
+      <div
+        style={getHitZoneStyle(edge, hitPad, collapsed)}
+        onMouseMove={handlePanelMove}
+        onMouseLeave={handlePanelLeave}
+      >
+      {/* Panel (glass bar — visual only, no mouse handlers) */}
       <div
         ref={panelRef}
         className="dock-scroll"
         style={getPanelStyle(edge, collapsed, {
           gap: effectiveGap,
-          // Desktop: lock the glass-bar size; icons grow outside via overflow:visible
-          // base+22 = icon + dot(3) + dot-margin(3) + padding-top(8) + padding-bottom(8)
           fixedH: !isMobile && isHoriz ? effectiveBase + 22 : undefined,
           fixedW: !isMobile && !isHoriz ? effectiveBase + 22 : undefined,
-          // Mobile: constrain width/height and scroll
           maxW: isMobile && isHoriz ? 'calc(100vw - 24px)' : undefined,
           maxH: isMobile && !isHoriz ? 'calc(100vh - 80px)' : undefined,
         })}
         aria-hidden={collapsed}
-        onMouseMove={handlePanelMove}
-        onMouseLeave={handlePanelLeave}
       >
         {/* Home */}
         <DockItem
@@ -412,6 +431,7 @@ export default function RightDock() {
           );
         })}
       </div>
+      </div>{/* end hit zone */}
 
       {/* Toggle + position handle */}
       <div ref={pickerRef} style={{ position: 'relative', pointerEvents: 'auto', flexShrink: 0 }}>
