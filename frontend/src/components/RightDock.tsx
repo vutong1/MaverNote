@@ -64,14 +64,19 @@ const EDGE_FLOAT = 8;
 
 // Continuous cosine falloff — matches macOS dock magnification curve.
 // dist: pixel distance from cursor to icon's rest center (along dock axis).
-// Returns scale in [1, PEAK/BASE].
-function dockScaleByDistance(dist: number | null): number {
+// Returns scale in [1, peak/base].
+function dockScaleByDistance(
+  dist: number | null,
+  peak = PEAK,
+  base = BASE,
+  bandwidth = MAG_BANDWIDTH,
+): number {
   if (dist === null) return 1;
   const abs = Math.abs(dist);
-  if (abs >= MAG_BANDWIDTH) return 1;
-  const t = abs / MAG_BANDWIDTH; // 0..1
+  if (abs >= bandwidth) return 1;
+  const t = abs / bandwidth; // 0..1
   const factor = (Math.cos(t * Math.PI) + 1) / 2; // 1..0 smooth
-  return 1 + (PEAK / BASE - 1) * factor;
+  return 1 + (peak / base - 1) * factor;
 }
 
 // ── Position styles for each edge ───────────────────────────────────────────
@@ -85,7 +90,17 @@ function getWrapperStyle(edge: DockEdge): React.CSSProperties {
   }
 }
 
-function getPanelStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties {
+interface PanelOpts {
+  gap?: number;
+  // Desktop: fix the glass-bar dimension so icons can overflow outside it
+  fixedH?: number;
+  fixedW?: number;
+  // Mobile: constrain + scroll
+  maxW?: string;
+  maxH?: string;
+}
+
+function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): React.CSSProperties {
   const glass: React.CSSProperties = {
     pointerEvents: 'auto',
     background: 'color-mix(in srgb, var(--sidebar-bg) 62%, transparent)',
@@ -102,7 +117,6 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties 
     right:  `translateX(${collapsed ? `calc(100% + ${EDGE_FLOAT + 4}px)` : '0'})`,
   }[edge];
 
-  // Full pill radius — macOS dock is a uniform rounded rectangle, not edge-flush.
   const radius = '22px';
 
   const shadow = [
@@ -112,10 +126,27 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties 
     'inset 0 -1px 0 color-mix(in srgb, black 14%, transparent)',
   ].join(', ');
 
+  const gap = opts?.gap ?? ICON_GAP;
   const isHoriz = edge === 'bottom' || edge === 'top';
+
+  // Desktop magnification mode: fix the glass bar size so icons overflow outside it.
+  // fixedH/fixedW = base-icon + dot(3) + dot-margin(3) + padding(8+8) = base + 22
+  const fixedSize: React.CSSProperties = isHoriz && opts?.fixedH
+    ? { height: opts.fixedH, overflow: 'visible' }
+    : !isHoriz && opts?.fixedW
+    ? { width: opts.fixedW, overflow: 'visible' }
+    : {};
+
+  // Mobile scroll mode
+  const scroll: React.CSSProperties = isHoriz && opts?.maxW
+    ? { maxWidth: opts.maxW, overflowX: 'auto', overflowY: 'visible' }
+    : !isHoriz && opts?.maxH
+    ? { maxHeight: opts.maxH, overflowY: 'auto', overflowX: 'visible' }
+    : {};
+
   const layout: React.CSSProperties = isHoriz
-    ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: ICON_GAP, padding: '8px 10px' }
-    : { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: ICON_GAP, padding: '10px 8px' };
+    ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap, padding: '8px 10px', ...fixedSize, ...scroll }
+    : { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap, padding: '10px 8px', ...fixedSize, ...scroll };
 
   return {
     ...glass,
@@ -178,6 +209,9 @@ export default function RightDock() {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('right_dock_collapsed') === 'true';
   });
+  const [screenW, setScreenW] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200
+  );
   const [tooltipInfo, setTooltipInfo] = useState<{ label: string; x: number; y: number } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -211,9 +245,25 @@ export default function RightDock() {
   function handlePanelLeave() {
     setCursorAxis(null);
     setTooltipInfo(null);
+    // Clear so the next enter re-snapshots centers at rest size (accurate tracking)
+    restCentersRef.current = [];
   }
 
   useEffect(() => { setMounted(true); }, []);
+
+  useEffect(() => {
+    function onResize() { setScreenW(window.innerWidth); }
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const isMobile = screenW < 640;
+  const isSmall = screenW < 1024;
+  // Smaller icons on mobile/tablet; no magnification on touch screens
+  const effectiveBase = isMobile ? 36 : isSmall ? 40 : BASE;
+  const effectivePeak = isMobile ? effectiveBase : isSmall ? 64 : PEAK;
+  const effectiveGap = isMobile ? 4 : ICON_GAP;
+  const effectiveBandwidth = effectiveBase * 2.8;
 
   useEffect(() => {
     if (!mounted) return;
@@ -268,9 +318,9 @@ export default function RightDock() {
   for (let i = 0; i < totalItems; i++) {
     const center = restCentersRef.current[i];
     const dist = cursorAxis === null || center === undefined ? null : cursorAxis - center;
-    scales.push(dockScaleByDistance(dist));
+    scales.push(dockScaleByDistance(dist, effectivePeak, effectiveBase, effectiveBandwidth));
   }
-  const homeSize = BASE * scales[0];
+  const homeSize = effectiveBase * scales[0];
 
   function showTooltip(e: React.MouseEvent, label: string) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -306,7 +356,17 @@ export default function RightDock() {
       {/* Panel */}
       <div
         ref={panelRef}
-        style={getPanelStyle(edge, collapsed)}
+        className="dock-scroll"
+        style={getPanelStyle(edge, collapsed, {
+          gap: effectiveGap,
+          // Desktop: lock the glass-bar size; icons grow outside via overflow:visible
+          // base+22 = icon + dot(3) + dot-margin(3) + padding-top(8) + padding-bottom(8)
+          fixedH: !isMobile && isHoriz ? effectiveBase + 22 : undefined,
+          fixedW: !isMobile && !isHoriz ? effectiveBase + 22 : undefined,
+          // Mobile: constrain width/height and scroll
+          maxW: isMobile && isHoriz ? 'calc(100vw - 24px)' : undefined,
+          maxH: isMobile && !isHoriz ? 'calc(100vh - 80px)' : undefined,
+        })}
         aria-hidden={collapsed}
         onMouseMove={handlePanelMove}
         onMouseLeave={handlePanelLeave}
@@ -331,7 +391,7 @@ export default function RightDock() {
 
         {DOCK_ITEMS.map((item, i) => {
           const idx = i + 1;
-          const sz = BASE * scales[idx];
+          const sz = effectiveBase * scales[idx];
           const isActive = pathname === item.href;
           return (
             <DockItem
@@ -549,6 +609,7 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
         flexDirection: isHoriz ? 'column' : 'row',
         alignItems: 'center',
         alignSelf: 'flex-end',
+        flexShrink: 0,
       }}
     >
       <Link

@@ -797,6 +797,14 @@ body {
   border: 1px solid var(--border-color);
 }
 
+.dock-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.dock-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .ai-chat-scroll {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--text-tertiary) 50%, transparent) transparent;
