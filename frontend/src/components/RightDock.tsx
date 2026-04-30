@@ -56,8 +56,8 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Settings,        label: 'Settings',       href: '/settings',       color: '#86868b' },
 ];
 
-const BASE = 44;
-const PEAK = 80;
+const BASE = 36;
+const PEAK = 64;
 // Bandwidth: icons within this pixel distance from cursor get magnified.
 // ~2.8 icon widths gives the classic macOS dock spread.
 const MAG_BANDWIDTH = BASE * 2.8;
@@ -277,8 +277,8 @@ export default function RightDock() {
   const isMobile = screenW < 640;
   const isSmall = screenW < 1024;
   // Smaller icons on mobile/tablet; no magnification on touch screens
-  const effectiveBase = isMobile ? 36 : isSmall ? 40 : BASE;
-  const effectivePeak = isMobile ? effectiveBase : isSmall ? 64 : PEAK;
+  const effectiveBase = isMobile ? 28 : isSmall ? 32 : BASE;
+  const effectivePeak = isMobile ? effectiveBase : isSmall ? 48 : PEAK;
   const effectiveGap = isMobile ? 4 : ICON_GAP;
   const effectiveBandwidth = effectiveBase * 2.8;
   // Extra padding around glass bar so cursor over overflow icons doesn't

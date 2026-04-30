@@ -16,8 +16,12 @@ const {
   setAiConfig,
   getTools,
   getFinanceTools,
+  getRelationshipTools,
+  getAssetsTools,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
+  buildRelationshipSystemPrompt,
+  buildAssetsSystemPrompt,
   pickRuntimeConfig,
   runSuggestTaskSchedules,
 } = require('./ai-agent');
@@ -3948,8 +3952,12 @@ function buildAiConfigResponse(cfg) {
   const { openai_api_key, ...safeCfg } = cfg;
   const allTaskTools = getTools([]);
   const allFinanceTools = getFinanceTools([]);
+  const allRelationshipTools = getRelationshipTools([]);
+  const allAssetsTools = getAssetsTools([]);
   const previewTasks = buildSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_tasks: '' });
   const previewMoney = buildFinanceSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_money: '' });
+  const previewRelationship = buildRelationshipSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_relationship: '' });
+  const previewAssets = buildAssetsSystemPrompt({}, { ...cfg });
   return {
     ...safeCfg,
     openai_api_key_set: !!openai_api_key,
@@ -3962,9 +3970,19 @@ function buildAiConfigResponse(cfg) {
       name: t.function.name,
       description: t.function.description,
     })),
+    all_tools_relationship: allRelationshipTools.map((t) => ({
+      name: t.function.name,
+      description: t.function.description,
+    })),
+    all_tools_assets: allAssetsTools.map((t) => ({
+      name: t.function.name,
+      description: t.function.description,
+    })),
     base_prompt_preview: previewTasks,
     base_prompt_preview_tasks: previewTasks,
     base_prompt_preview_money: previewMoney,
+    base_prompt_preview_relationship: previewRelationship,
+    base_prompt_preview_assets: previewAssets,
   };
 }
 

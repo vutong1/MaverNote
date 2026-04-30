@@ -245,11 +245,17 @@ const AI_CONFIG_DEFAULTS = {
   system_prompt_extra: '',
   system_prompt_extra_tasks: '',
   system_prompt_extra_money: '',
+  system_prompt_extra_relationship: '',
+  system_prompt_extra_assets: '',
   tools_disabled: [],
   tools_disabled_tasks: [],
   tools_disabled_money: [],
+  tools_disabled_relationship: [],
+  tools_disabled_assets: [],
   model_tasks: '',
   model_money: '',
+  model_relationship: '',
+  model_assets: '',
   openai_api_key: '',
 };
 
@@ -267,12 +273,24 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_money')) {
     c.system_prompt_extra_money = legacyExtra;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_relationship')) {
+    c.system_prompt_extra_relationship = '';
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_assets')) {
+    c.system_prompt_extra_assets = '';
+  }
   const legacyTd = Array.isArray(c.tools_disabled) ? c.tools_disabled.filter((s) => typeof s === 'string') : [];
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_tasks')) {
-    c.tools_disabled_tasks = legacyTd.filter((n) => !n.startsWith('finance_'));
+    c.tools_disabled_tasks = legacyTd.filter((n) => !n.startsWith('finance_') && !n.startsWith('relationship_'));
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_money')) {
     c.tools_disabled_money = legacyTd.filter((n) => n.startsWith('finance_'));
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_relationship')) {
+    c.tools_disabled_relationship = legacyTd.filter((n) => n.startsWith('relationship_'));
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_assets')) {
+    c.tools_disabled_assets = [];
   }
   const m = c.model || AI_CONFIG_DEFAULTS.model;
   const t = c.temperature ?? AI_CONFIG_DEFAULTS.temperature;
@@ -284,11 +302,23 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'model_money') || !String(c.model_money || '').trim()) {
     c.model_money = m;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'model_relationship') || !String(c.model_relationship || '').trim()) {
+    c.model_relationship = m;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'model_assets') || !String(c.model_assets || '').trim()) {
+    c.model_assets = m;
+  }
   if (!Object.prototype.hasOwnProperty.call(r, 'temperature_tasks') || Number.isNaN(Number(c.temperature_tasks))) {
     c.temperature_tasks = t;
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'temperature_money') || Number.isNaN(Number(c.temperature_money))) {
     c.temperature_money = t;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'temperature_relationship') || Number.isNaN(Number(c.temperature_relationship))) {
+    c.temperature_relationship = t;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'temperature_assets') || Number.isNaN(Number(c.temperature_assets))) {
+    c.temperature_assets = t;
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_tasks') || Number.isNaN(Number(c.max_rounds_tasks))) {
     c.max_rounds_tasks = mr;
@@ -296,11 +326,23 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_money') || Number.isNaN(Number(c.max_rounds_money))) {
     c.max_rounds_money = mr;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_relationship') || Number.isNaN(Number(c.max_rounds_relationship))) {
+    c.max_rounds_relationship = mr;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_assets') || Number.isNaN(Number(c.max_rounds_assets))) {
+    c.max_rounds_assets = mr;
+  }
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_tasks') || Number.isNaN(Number(c.max_rounds_stream_tasks))) {
     c.max_rounds_stream_tasks = mrs;
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_money') || Number.isNaN(Number(c.max_rounds_stream_money))) {
     c.max_rounds_stream_money = mrs;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_relationship') || Number.isNaN(Number(c.max_rounds_stream_relationship))) {
+    c.max_rounds_stream_relationship = mrs;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_assets') || Number.isNaN(Number(c.max_rounds_stream_assets))) {
+    c.max_rounds_stream_assets = mrs;
   }
   return c;
 }
@@ -368,6 +410,12 @@ async function setAiConfig(patch) {
   if (patch.system_prompt_extra_money !== undefined) {
     next.system_prompt_extra_money = String(patch.system_prompt_extra_money);
   }
+  if (patch.system_prompt_extra_relationship !== undefined) {
+    next.system_prompt_extra_relationship = String(patch.system_prompt_extra_relationship);
+  }
+  if (patch.system_prompt_extra_assets !== undefined) {
+    next.system_prompt_extra_assets = String(patch.system_prompt_extra_assets);
+  }
   if (patch.tools_disabled !== undefined) {
     next.tools_disabled = Array.isArray(patch.tools_disabled)
       ? patch.tools_disabled.filter((s) => typeof s === 'string')
@@ -383,11 +431,27 @@ async function setAiConfig(patch) {
       ? patch.tools_disabled_money.filter((s) => typeof s === 'string')
       : [];
   }
+  if (patch.tools_disabled_relationship !== undefined) {
+    next.tools_disabled_relationship = Array.isArray(patch.tools_disabled_relationship)
+      ? patch.tools_disabled_relationship.filter((s) => typeof s === 'string')
+      : [];
+  }
+  if (patch.tools_disabled_assets !== undefined) {
+    next.tools_disabled_assets = Array.isArray(patch.tools_disabled_assets)
+      ? patch.tools_disabled_assets.filter((s) => typeof s === 'string')
+      : [];
+  }
   if (patch.model_tasks !== undefined) {
     next.model_tasks = String(patch.model_tasks).trim() || AI_CONFIG_DEFAULTS.model;
   }
   if (patch.model_money !== undefined) {
     next.model_money = String(patch.model_money).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.model_relationship !== undefined) {
+    next.model_relationship = String(patch.model_relationship).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.model_assets !== undefined) {
+    next.model_assets = String(patch.model_assets).trim() || AI_CONFIG_DEFAULTS.model;
   }
   if (patch.temperature_tasks !== undefined) {
     next.temperature_tasks = numOr(patch.temperature_tasks, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
@@ -395,11 +459,23 @@ async function setAiConfig(patch) {
   if (patch.temperature_money !== undefined) {
     next.temperature_money = numOr(patch.temperature_money, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
   }
+  if (patch.temperature_relationship !== undefined) {
+    next.temperature_relationship = numOr(patch.temperature_relationship, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
+  }
+  if (patch.temperature_assets !== undefined) {
+    next.temperature_assets = numOr(patch.temperature_assets, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
+  }
   if (patch.max_rounds_tasks !== undefined) {
     next.max_rounds_tasks = numOr(patch.max_rounds_tasks, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
   }
   if (patch.max_rounds_money !== undefined) {
     next.max_rounds_money = numOr(patch.max_rounds_money, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
+  }
+  if (patch.max_rounds_relationship !== undefined) {
+    next.max_rounds_relationship = numOr(patch.max_rounds_relationship, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
+  }
+  if (patch.max_rounds_assets !== undefined) {
+    next.max_rounds_assets = numOr(patch.max_rounds_assets, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
   }
   if (patch.max_rounds_stream_tasks !== undefined) {
     next.max_rounds_stream_tasks = numOr(
@@ -413,6 +489,24 @@ async function setAiConfig(patch) {
   if (patch.max_rounds_stream_money !== undefined) {
     next.max_rounds_stream_money = numOr(
       patch.max_rounds_stream_money,
+      AI_CONFIG_DEFAULTS.max_rounds_stream,
+      1,
+      20,
+      true
+    );
+  }
+  if (patch.max_rounds_stream_relationship !== undefined) {
+    next.max_rounds_stream_relationship = numOr(
+      patch.max_rounds_stream_relationship,
+      AI_CONFIG_DEFAULTS.max_rounds_stream,
+      1,
+      20,
+      true
+    );
+  }
+  if (patch.max_rounds_stream_assets !== undefined) {
+    next.max_rounds_stream_assets = numOr(
+      patch.max_rounds_stream_assets,
       AI_CONFIG_DEFAULTS.max_rounds_stream,
       1,
       20,
