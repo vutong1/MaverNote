@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Archive,
   Bot,
   Check,
+  CheckCircle2,
   ChevronRight,
   Circle,
   Clock,
@@ -16,6 +16,7 @@ import {
   Loader2,
   MoreHorizontal,
   Plus,
+  Search,
   Send,
   Trash2,
   X,
@@ -27,6 +28,7 @@ import AuthGuard from '@/components/AuthGuard';
 
 type Priority = 'high' | 'normal' | 'low';
 type AiMessage = { role: 'user' | 'assistant'; content: string };
+type FilterTab = 'all' | 'active' | 'completed';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -102,11 +104,12 @@ interface ModalProps {
   onClose: () => void;
   onSubmit: () => void;
   submitLabel?: string;
+  submitDanger?: boolean;
   loading?: boolean;
   children: React.ReactNode;
 }
 
-function Modal({ title, onClose, onSubmit, submitLabel = 'Save', loading, children }: ModalProps) {
+function Modal({ title, onClose, onSubmit, submitLabel = 'Save', submitDanger, loading, children }: ModalProps) {
   return (
     <div
       style={{
@@ -143,7 +146,7 @@ function Modal({ title, onClose, onSubmit, submitLabel = 'Save', loading, childr
           <button
             onClick={onSubmit}
             disabled={loading}
-            style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: 'var(--primary)', color: '#fff', cursor: loading ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, opacity: loading ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}
+            style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: submitDanger ? '#ff3b30' : 'var(--primary)', color: '#fff', cursor: loading ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, opacity: loading ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}
           >
             {loading && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
             {submitLabel}
@@ -196,7 +199,7 @@ function ChecklistsContent() {
   const [editProject, setEditProject] = useState<ChecklistProject | null>(null);
   const [editChecklist, setEditChecklist] = useState<Checklist | null>(null);
   const [editItem, setEditItem] = useState<ChecklistItem | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<{ type: 'project' | 'checklist' | 'item'; id: string; parentId?: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ type: 'project' | 'checklist' | 'item'; id: string; name?: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   // New project form
@@ -221,6 +224,21 @@ function ChecklistsContent() {
 
   // Inline add item
   const [inlineAdd, setInlineAdd] = useState<{ checklistId: string; value: string } | null>(null);
+
+  // Filter & search
+  const [filterTab, setFilterTab] = useState<FilterTab>('all');
+  const [searchQ, setSearchQ] = useState('');
+
+  // AI chat
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [aiMessages, setAiMessages] = useState<AiMessage[]>([]);
+  const [aiInput, setAiInput] = useState('');
+  const [aiStreaming, setAiStreaming] = useState(false);
+  const aiScrollRef = useRef<HTMLDivElement>(null);
+
+  // Sidebar project context menu
+  const [sidebarMenu, setSidebarMenu] = useState<string | null>(null);
+  const sidebarMenuRef = useRef<HTMLDivElement>(null);
 
   // ── Data loading ───────────────────────────────────────────────────────────
 
@@ -262,9 +280,41 @@ function ChecklistsContent() {
       setChecklists([]);
       setExpandedChecklists(new Set());
       setItemsByChecklist({});
+      setSearchQ('');
       loadChecklists(selectedProject.id);
     }
   }, [selectedProject?.id]);
+
+  // Keyboard shortcuts: N = new checklist, P = new project
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'n' && selectedProject) { e.preventDefault(); setShowNewChecklist(true); }
+      if (e.key === 'p') { e.preventDefault(); setShowNewProject(true); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedProject]);
+
+  // Close sidebar project menu on outside click
+  useEffect(() => {
+    if (!sidebarMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (sidebarMenuRef.current && !sidebarMenuRef.current.contains(e.target as Node)) {
+        setSidebarMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [sidebarMenu]);
+
+  // Scroll AI panel to bottom on new message
+  useEffect(() => {
+    if (aiScrollRef.current) {
+      aiScrollRef.current.scrollTop = aiScrollRef.current.scrollHeight;
+    }
+  }, [aiMessages, aiStreaming]);
 
   const toggleExpand = useCallback(async (cl: Checklist) => {
     setExpandedChecklists(prev => {
@@ -277,6 +327,42 @@ function ChecklistsContent() {
       await loadItems(cl.id);
     }
   }, [itemsByChecklist, loadItems]);
+
+  // Ensure a checklist is expanded (used when "Add Item" is clicked from context menu)
+  const ensureExpanded = useCallback(async (clId: string) => {
+    if (!expandedChecklists.has(clId)) {
+      setExpandedChecklists(prev => new Set([...prev, clId]));
+    }
+    if (!itemsByChecklist[clId]) {
+      await loadItems(clId);
+    }
+  }, [expandedChecklists, itemsByChecklist, loadItems]);
+
+  // ── AI Chat ──────────────────────────────────────────────────────────────────
+
+  async function sendAiChat() {
+    if (!aiInput.trim() || aiStreaming) return;
+    const text = aiInput.trim();
+    setAiInput('');
+    const newMsgs: AiMessage[] = [...aiMessages, { role: 'user', content: text }];
+    setAiMessages(newMsgs);
+    setAiStreaming(true);
+    try {
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ messages: newMsgs, context: { assistant_mode: 'checklists' } }),
+      });
+      if (!res.ok) throw new Error('AI request failed');
+      const data = await res.json() as { reply: string };
+      setAiMessages([...newMsgs, { role: 'assistant', content: data.reply }]);
+    } catch (e: unknown) {
+      setAiMessages([...newMsgs, { role: 'assistant', content: `Sorry, I could not process that. ${e instanceof Error ? e.message : ''}` }]);
+    } finally {
+      setAiStreaming(false);
+    }
+  }
 
   // ── Project CRUD ───────────────────────────────────────────────────────────
 
@@ -464,6 +550,20 @@ function ChecklistsContent() {
     return { total, checked, pct: total === 0 ? 0 : Math.round((checked / total) * 100) };
   }
 
+  // Filtered checklists based on tab + search
+  const filteredChecklists = checklists.filter(cl => {
+    if (filterTab === 'active' && cl.is_completed) return false;
+    if (filterTab === 'completed' && !cl.is_completed) return false;
+    if (searchQ) {
+      const q = searchQ.toLowerCase();
+      if (!cl.name.toLowerCase().includes(q) && !(cl.description || '').toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+
+  const activeCount    = checklists.filter(c => !c.is_completed).length;
+  const completedCount = checklists.filter(c =>  c.is_completed).length;
+
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
@@ -513,74 +613,183 @@ function ChecklistsContent() {
           <nav style={{ flex: 1, padding: '0 8px' }}>
             {projects.map(p => {
               const isActive = selectedProject?.id === p.id;
+              const completed = isActive ? checklists.filter(c => c.is_completed).length : 0;
+              const total     = isActive ? checklists.length : 0;
               return (
-                <div
-                  key={p.id}
-                  onClick={() => setSelectedProject(p)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 9, padding: '8px 10px',
-                    borderRadius: 10, cursor: 'pointer', marginBottom: 2,
-                    background: isActive ? `color-mix(in srgb, ${p.color} 14%, transparent)` : 'transparent',
-                    transition: 'background 0.15s',
-                  }}
-                  className="group"
-                >
-                  <span style={{
-                    width: 10, height: 10, borderRadius: '50%',
-                    background: p.color, flexShrink: 0,
-                    boxShadow: isActive ? `0 0 0 2px color-mix(in srgb, ${p.color} 30%, transparent)` : 'none',
-                  }} />
-                  <span style={{
-                    flex: 1, fontSize: 13, fontWeight: isActive ? 600 : 400,
-                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  }}>{p.icon ? `${p.icon} ` : ''}{p.name}</span>
-                  <button
-                    onClick={e => { e.stopPropagation(); setEditProject(p); }}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)', padding: 2, borderRadius: 6, opacity: 0, transition: 'opacity 0.12s' }}
-                    className="edit-btn"
+                <div key={p.id} style={{ position: 'relative', marginBottom: 2 }}>
+                  <div
+                    onClick={() => setSelectedProject(p)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 9, padding: '8px 10px',
+                      borderRadius: 10, cursor: 'pointer',
+                      background: isActive ? `color-mix(in srgb, ${p.color} 14%, transparent)` : 'transparent',
+                      transition: 'background 0.15s',
+                    }}
+                    className="proj-item"
                   >
-                    <Edit2 size={12} />
-                  </button>
+                    <span style={{
+                      width: 10, height: 10, borderRadius: '50%',
+                      background: p.color, flexShrink: 0,
+                      boxShadow: isActive ? `0 0 0 2px color-mix(in srgb, ${p.color} 30%, transparent)` : 'none',
+                    }} />
+                    <span style={{
+                      flex: 1, fontSize: 13, fontWeight: isActive ? 600 : 400,
+                      color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}>{p.icon ? `${p.icon} ` : ''}{p.name}</span>
+
+                    {/* Checklist count badge */}
+                    {isActive && total > 0 && (
+                      <span style={{
+                        fontSize: 11, fontWeight: 600, flexShrink: 0,
+                        color: completed === total ? '#30d158' : 'var(--text-tertiary)',
+                        background: 'var(--sidebar-hover)',
+                        padding: '1px 6px', borderRadius: 100,
+                      }}>
+                        {completed}/{total}
+                      </span>
+                    )}
+
+                    {/* Three-dot project menu */}
+                    <button
+                      onClick={e => { e.stopPropagation(); setSidebarMenu(sidebarMenu === p.id ? null : p.id); }}
+                      style={{
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        color: 'var(--text-tertiary)', padding: '2px 3px', borderRadius: 6,
+                        display: 'flex', alignItems: 'center',
+                        opacity: isActive ? 1 : 0, transition: 'opacity 0.12s',
+                      }}
+                      className="proj-menu-btn"
+                    >
+                      <MoreHorizontal size={13} />
+                    </button>
+                  </div>
+
+                  {/* Project context menu */}
+                  {sidebarMenu === p.id && (
+                    <div ref={sidebarMenuRef} style={{
+                      position: 'absolute', left: '100%', top: 0, zIndex: 200,
+                      background: 'var(--card-bg)', border: '1px solid var(--border-color)',
+                      borderRadius: 12, boxShadow: '0 8px 32px var(--shadow-color)',
+                      padding: '4px', minWidth: 150,
+                    }}>
+                      <button onClick={() => { setEditProject(p); setSidebarMenu(null); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, borderRadius: 8, color: 'var(--text-primary)', textAlign: 'left' }}>
+                        <Edit2 size={13} /> Edit Project
+                      </button>
+                      <button onClick={() => { setConfirmDelete({ type: 'project', id: p.id, name: p.name }); setSidebarMenu(null); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, borderRadius: 8, color: '#ff3b30', textAlign: 'left' }}>
+                        <Trash2 size={13} /> Delete Project
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </nav>
         )}
+
+        {/* Keyboard hint */}
+        <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}><kbd style={{ background: 'var(--sidebar-hover)', borderRadius: 4, padding: '1px 5px', fontSize: 11 }}>P</kbd> New project</span>
+          <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}><kbd style={{ background: 'var(--sidebar-hover)', borderRadius: 4, padding: '1px 5px', fontSize: 11 }}>N</kbd> New checklist</span>
+        </div>
       </aside>
 
       {/* ── Main content ── */}
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
 
         {/* Toolbar */}
         <div style={{
           height: 56, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '0 24px', borderBottom: '1px solid var(--border-color)',
-          background: 'var(--card-bg)', flexShrink: 0,
+          padding: '0 20px', borderBottom: '1px solid var(--border-color)',
+          background: 'var(--card-bg)', flexShrink: 0, gap: 12,
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* Left: project title + filter tabs */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
             {selectedProject && (
               <>
-                <span style={{ width: 10, height: 10, borderRadius: '50%', background: selectedProject.color, display: 'inline-block' }} />
-                <span style={{ fontSize: 16, fontWeight: 600 }}>{selectedProject.icon ? `${selectedProject.icon} ` : ''}{selectedProject.name}</span>
-                <span style={{ fontSize: 12, color: 'var(--text-tertiary)', background: 'var(--sidebar-hover)', padding: '2px 8px', borderRadius: 100 }}>
-                  {checklists.length} checklist{checklists.length !== 1 ? 's' : ''}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: selectedProject.color, display: 'inline-block' }} />
+                  <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>
+                    {selectedProject.icon ? `${selectedProject.icon} ` : ''}{selectedProject.name}
+                  </span>
+                </div>
+
+                {/* Filter tabs */}
+                <div style={{ display: 'flex', gap: 2, background: 'var(--sidebar-hover)', borderRadius: 10, padding: 3 }}>
+                  {([
+                    { key: 'all',       label: `All (${checklists.length})` },
+                    { key: 'active',    label: `Active (${activeCount})` },
+                    { key: 'completed', label: `Done (${completedCount})` },
+                  ] as { key: FilterTab; label: string }[]).map(tab => (
+                    <button
+                      key={tab.key}
+                      onClick={() => setFilterTab(tab.key)}
+                      style={{
+                        padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        fontSize: 12, fontWeight: filterTab === tab.key ? 600 : 400,
+                        background: filterTab === tab.key ? 'var(--card-bg)' : 'transparent',
+                        color: filterTab === tab.key ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        boxShadow: filterTab === tab.key ? '0 1px 4px rgba(0,0,0,0.1)' : 'none',
+                        transition: 'all 0.15s', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+
+          {/* Right: search + AI toggle + new checklist */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {selectedProject && (
               <>
+                {/* Search */}
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <Search size={14} style={{ position: 'absolute', left: 10, color: 'var(--text-tertiary)', pointerEvents: 'none' }} />
+                  <input
+                    value={searchQ}
+                    onChange={e => setSearchQ(e.target.value)}
+                    placeholder="Search checklists…"
+                    style={{
+                      paddingLeft: 30, paddingRight: searchQ ? 28 : 10, height: 34, borderRadius: 10,
+                      border: '1px solid var(--border-color)', background: 'var(--sidebar-hover)',
+                      color: 'var(--text-primary)', fontSize: 13, outline: 'none', width: 170,
+                    }}
+                  />
+                  {searchQ && (
+                    <button onClick={() => setSearchQ('')} style={{ position: 'absolute', right: 8, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)', padding: 0, display: 'flex' }}>
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {/* AI toggle */}
                 <button
-                  onClick={() => { setConfirmDelete({ type: 'project', id: selectedProject.id }); }}
-                  style={{ padding: '7px 10px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}
+                  onClick={() => setShowAiPanel(v => !v)}
+                  title="Checklist AI"
+                  style={{
+                    padding: '7px 10px', borderRadius: 10,
+                    border: `1px solid ${showAiPanel ? '#30d158' : 'var(--border-color)'}`,
+                    background: showAiPanel ? 'color-mix(in srgb, #30d158 15%, transparent)' : 'transparent',
+                    cursor: 'pointer', color: showAiPanel ? '#30d158' : 'var(--text-secondary)',
+                    display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 500,
+                  }}
                 >
-                  <Trash2 size={14} />
+                  <CheckCircle2 size={15} /> AI
                 </button>
+
+                {/* New checklist */}
                 <button
                   onClick={() => setShowNewChecklist(true)}
-                  style={{ padding: '7px 14px', borderRadius: 10, border: 'none', background: selectedProject.color, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}
+                  title="New Checklist (N)"
+                  style={{
+                    padding: '7px 14px', borderRadius: 10, border: 'none',
+                    background: selectedProject.color, color: '#fff',
+                    cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
+                    fontSize: 13, fontWeight: 600,
+                  }}
                 >
                   <Plus size={15} /> New Checklist
                 </button>
@@ -593,21 +802,17 @@ function ChecklistsContent() {
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
           {!selectedProject ? (
             <EmptyState onCreateProject={() => setShowNewProject(true)} />
-          ) : checklists.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--text-tertiary)' }}>
-              <FolderOpen size={48} style={{ margin: '0 auto 16px', opacity: 0.3 }} />
-              <p style={{ fontSize: 16, fontWeight: 500, margin: '0 0 8px' }}>No checklists yet</p>
-              <p style={{ fontSize: 14, margin: '0 0 20px' }}>Create your first checklist in this project</p>
-              <button
-                onClick={() => setShowNewChecklist(true)}
-                style={{ padding: '10px 20px', borderRadius: 12, border: 'none', background: selectedProject.color, color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 14 }}
-              >
-                + New Checklist
-              </button>
-            </div>
+          ) : filteredChecklists.length === 0 ? (
+            <EmptyChecklists
+              filterTab={filterTab}
+              searchQ={searchQ}
+              projectColor={selectedProject.color}
+              onCreateChecklist={() => setShowNewChecklist(true)}
+              onClearFilter={() => { setFilterTab('all'); setSearchQ(''); }}
+            />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 760 }}>
-              {checklists.map(cl => {
+              {filteredChecklists.map(cl => {
                 const expanded = expandedChecklists.has(cl.id);
                 const items = itemsByChecklist[cl.id] ?? [];
                 const { total, checked, pct } = getProgress(cl);
@@ -629,11 +834,15 @@ function ChecklistsContent() {
                     onToggleExpand={() => toggleExpand(cl)}
                     onToggleComplete={() => handleToggleChecklistComplete(cl)}
                     onEdit={() => setEditChecklist({ ...cl })}
-                    onDelete={() => setConfirmDelete({ type: 'checklist', id: cl.id })}
-                    onAddItem={() => { setShowNewItem(cl.id); setNiTitle(''); setNiNotes(''); setNiDueDate(''); setNiDueTime(''); setNiPriority('normal'); }}
+                    onDelete={() => setConfirmDelete({ type: 'checklist', id: cl.id, name: cl.name })}
+                    onAddItem={async () => {
+                      await ensureExpanded(cl.id);
+                      setShowNewItem(cl.id);
+                      setNiTitle(''); setNiNotes(''); setNiDueDate(''); setNiDueTime(''); setNiPriority('normal');
+                    }}
                     onToggleItem={handleToggleItem}
                     onEditItem={item => setEditItem({ ...item })}
-                    onDeleteItem={item => setConfirmDelete({ type: 'item', id: item.id, parentId: item.checklist_id })}
+                    onDeleteItem={item => setConfirmDelete({ type: 'item', id: item.id, name: item.title })}
                     onInlineAdd={(id, v) => setInlineAdd({ checklistId: id, value: v })}
                     onInlineSubmit={async (checklistId, title) => { await handleInlineAddItem(checklistId, title); setInlineAdd(null); }}
                     onInlineCancel={() => setInlineAdd(null)}
@@ -644,6 +853,19 @@ function ChecklistsContent() {
           )}
         </div>
       </main>
+
+      {/* ── AI Chat Panel ── */}
+      {showAiPanel && (
+        <AiChatPanel
+          messages={aiMessages}
+          input={aiInput}
+          streaming={aiStreaming}
+          scrollRef={aiScrollRef}
+          onInput={setAiInput}
+          onSend={sendAiChat}
+          onClose={() => setShowAiPanel(false)}
+        />
+      )}
 
       {/* ── Modals ── */}
 
@@ -803,19 +1025,24 @@ function ChecklistsContent() {
             }
           }}
           submitLabel="Delete"
+          submitDanger
           loading={saving}
         >
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, margin: 0 }}>
-            This action cannot be undone.{confirmDelete.type === 'project' ? ' All checklists and items in this project will be deleted.' : confirmDelete.type === 'checklist' ? ' All items in this checklist will be deleted.' : ''}
+            {confirmDelete.name && <><strong>&ldquo;{confirmDelete.name}&rdquo;</strong> will be permanently deleted. </>}
+            {confirmDelete.type === 'project' && 'All checklists and items in this project will also be deleted.'}
+            {confirmDelete.type === 'checklist' && 'All items in this checklist will also be deleted.'}
+            {confirmDelete.type === 'item' && !confirmDelete.name && 'This action cannot be undone.'}
           </p>
         </Modal>
       )}
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
-        .group:hover .edit-btn { opacity: 1 !important; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
         aside::-webkit-scrollbar { width: 4px; }
         aside::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
+        .proj-item:hover .proj-menu-btn { opacity: 1 !important; }
       `}</style>
     </div>
   );
@@ -859,25 +1086,21 @@ function ChecklistCard({
   const menuRef = useRef<HTMLDivElement>(null);
   const inlineRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (isInline) inlineRef.current?.focus();
-  }, [isInline]);
+  useEffect(() => { if (isInline) inlineRef.current?.focus(); }, [isInline]);
 
   useEffect(() => {
     if (!menuOpen) return;
-    function onDown(e: MouseEvent) {
+    const onDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    }
+    };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [menuOpen]);
 
-  const priorityColor = PRIORITY_COLOR[cl.priority];
-
   return (
     <div style={{
       background: 'var(--card-bg)', borderRadius: 16,
-      border: `1px solid ${cl.is_completed ? 'color-mix(in srgb, #30d158 40%, transparent)' : 'var(--border-color)'}`,
+      border: `1px solid ${cl.is_completed ? 'color-mix(in srgb, #30d158 40%, transparent)' : overdue ? 'color-mix(in srgb, #ff3b30 30%, transparent)' : 'var(--border-color)'}`,
       overflow: 'visible',
       transition: 'box-shadow 0.2s',
     }}>
@@ -960,7 +1183,7 @@ function ChecklistCard({
               {[
                 { icon: <Edit2 size={13} />, label: 'Edit', action: () => { onEdit(); setMenuOpen(false); } },
                 { icon: <Plus size={13} />, label: 'Add Item', action: () => { onAddItem(); setMenuOpen(false); } },
-                { icon: <Archive size={13} />, label: 'Archive', action: () => { setMenuOpen(false); } },
+                { icon: <CheckCircle2 size={13} />, label: cl.is_completed ? 'Mark Active' : 'Mark Done', action: () => { onToggleComplete(); setMenuOpen(false); } },
                 { icon: <Trash2 size={13} />, label: 'Delete', action: () => { onDelete(); setMenuOpen(false); }, danger: true },
               ].map(item => (
                 <button
@@ -970,7 +1193,7 @@ function ChecklistCard({
                     width: '100%', display: 'flex', alignItems: 'center', gap: 8,
                     padding: '8px 12px', border: 'none', background: 'transparent',
                     cursor: 'pointer', fontSize: 13, borderRadius: 8,
-                    color: (item as any).danger ? '#ff3b30' : 'var(--text-primary)',
+                    color: (item as { danger?: boolean }).danger ? '#ff3b30' : 'var(--text-primary)',
                     textAlign: 'left',
                   }}
                 >
@@ -1246,10 +1469,58 @@ function AiChatPanel({ messages, input, streaming, scrollRef, onInput, onSend, o
           {streaming ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={16} />}
         </button>
       </div>
+    </div>
+  );
+}
 
-      <style>{`
-        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
-      `}</style>
+// ── Empty Checklists ──────────────────────────────────────────────────────────
+
+function EmptyChecklists({ filterTab, searchQ, projectColor, onCreateChecklist, onClearFilter }: {
+  filterTab: FilterTab;
+  searchQ: string;
+  projectColor: string;
+  onCreateChecklist: () => void;
+  onClearFilter: () => void;
+}) {
+  if (searchQ) {
+    return (
+      <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--text-tertiary)' }}>
+        <Search size={40} style={{ margin: '0 auto 16px', opacity: 0.25 }} />
+        <p style={{ fontSize: 15, fontWeight: 500, margin: '0 0 8px', color: 'var(--text-secondary)' }}>No results for &ldquo;{searchQ}&rdquo;</p>
+        <button onClick={onClearFilter} style={{ padding: '8px 18px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}>
+          Clear search
+        </button>
+      </div>
+    );
+  }
+  if (filterTab === 'completed') {
+    return (
+      <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--text-tertiary)' }}>
+        <CheckCircle2 size={40} style={{ margin: '0 auto 16px', opacity: 0.25 }} />
+        <p style={{ fontSize: 15, fontWeight: 500, margin: '0 0 8px', color: 'var(--text-secondary)' }}>No completed checklists yet</p>
+        <p style={{ fontSize: 13, margin: 0 }}>Complete a checklist to see it here.</p>
+      </div>
+    );
+  }
+  if (filterTab === 'active') {
+    return (
+      <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--text-tertiary)' }}>
+        <ListChecks size={40} style={{ margin: '0 auto 16px', opacity: 0.25 }} />
+        <p style={{ fontSize: 15, fontWeight: 500, margin: '0 0 8px', color: 'var(--text-secondary)' }}>All checklists are completed! 🎉</p>
+        <button onClick={onCreateChecklist} style={{ padding: '8px 18px', borderRadius: 10, border: 'none', background: projectColor, color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+          + New Checklist
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--text-tertiary)' }}>
+      <FolderOpen size={48} style={{ margin: '0 auto 16px', opacity: 0.25 }} />
+      <p style={{ fontSize: 16, fontWeight: 500, margin: '0 0 8px', color: 'var(--text-secondary)' }}>No checklists yet</p>
+      <p style={{ fontSize: 14, margin: '0 0 20px' }}>Create your first checklist in this project</p>
+      <button onClick={onCreateChecklist} style={{ padding: '10px 20px', borderRadius: 12, border: 'none', background: projectColor, color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
+        + New Checklist
+      </button>
     </div>
   );
 }

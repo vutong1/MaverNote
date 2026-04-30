@@ -16,6 +16,7 @@ import {
   FileText,
   Heart,
   KeyRound,
+  Landmark,
   ListChecks,
   Play,
   RefreshCw,
@@ -49,34 +50,42 @@ interface AiConfig {
   system_prompt_extra_tasks?: string;
   system_prompt_extra_money?: string;
   system_prompt_extra_relationship?: string;
+  system_prompt_extra_assets?: string;
   tools_disabled: string[];
   tools_disabled_tasks?: string[];
   tools_disabled_money?: string[];
   tools_disabled_relationship?: string[];
+  tools_disabled_assets?: string[];
   model_tasks?: string;
   model_money?: string;
   model_relationship?: string;
+  model_assets?: string;
   temperature_tasks?: number;
   temperature_money?: number;
   temperature_relationship?: number;
+  temperature_assets?: number;
   max_rounds_tasks?: number;
   max_rounds_money?: number;
   max_rounds_relationship?: number;
+  max_rounds_assets?: number;
   max_rounds_stream_tasks?: number;
   max_rounds_stream_money?: number;
   max_rounds_stream_relationship?: number;
+  max_rounds_stream_assets?: number;
   openai_api_key_set?: boolean;
   openai_api_key_hint?: string;
   base_prompt_preview?: string;
   base_prompt_preview_tasks?: string;
   base_prompt_preview_money?: string;
   base_prompt_preview_relationship?: string;
+  base_prompt_preview_assets?: string;
   all_tools?: ToolDef[];
   all_tools_finance?: ToolDef[];
   all_tools_relationship?: ToolDef[];
+  all_tools_assets?: ToolDef[];
 }
 
-type AgentId = 'tasks' | 'money' | 'relationship';
+type AgentId = 'tasks' | 'money' | 'relationship' | 'assets';
 type Tab = 'overview' | 'prompt' | 'tools' | 'settings';
 
 const AI_RESULT_PREFIX = 'AI Result:';
@@ -152,6 +161,23 @@ const AGENTS_META: Record<AgentId, {
       'Remind me of upcoming important milestones for my contacts.',
     ],
   },
+  assets: {
+    name: 'Assets Assistant',
+    description: 'Manage personal and business assets — real estate, vehicles, investments, crypto and more. Track portfolio value, record valuations, and analyze net worth.',
+    scope: 'Assets (portfolio, valuations, net worth tracking)',
+    icon: <Landmark size={22} className="text-white" />,
+    gradient: '#ff9500',
+    color: '#ff9500',
+    badge: 'Assets',
+    toolPrefix: 'assets_',
+    examples: [
+      'Show my total net worth and asset breakdown.',
+      'Add my Toyota Camry 2021 worth $15,000.',
+      'Update the current value of my real estate portfolio.',
+      'Which assets have depreciated the most this year?',
+      'Record a new valuation for my investment portfolio.',
+    ],
+  },
 };
 
 const CORE_AGENTS: AgentData[] = [
@@ -195,6 +221,16 @@ const CORE_AGENTS: AgentData[] = [
     parentId: 'ceo',
     toolsCount: 0,
   },
+  {
+    id: 'assets',
+    name: 'Assets Agent',
+    role: 'Portfolio Manager',
+    description: 'Manages personal and business assets, valuations, and net worth.',
+    gradient: '#ff9500',
+    isCore: true,
+    parentId: 'ceo',
+    toolsCount: 0,
+  },
 ];
 
 export default function AiAgentsPage() {
@@ -222,22 +258,28 @@ function AiAgentsInner() {
   const [extraInstructionsTasks, setExtraInstructionsTasks] = useState('');
   const [extraInstructionsMoney, setExtraInstructionsMoney] = useState('');
   const [extraInstructionsRelationship, setExtraInstructionsRelationship] = useState('');
+  const [extraInstructionsAssets, setExtraInstructionsAssets] = useState('');
   const [showBasePrompt, setShowBasePrompt] = useState(false);
   const [disabledToolsTasks, setDisabledToolsTasks] = useState<Set<string>>(new Set());
   const [disabledToolsMoney, setDisabledToolsMoney] = useState<Set<string>>(new Set());
   const [disabledToolsRelationship, setDisabledToolsRelationship] = useState<Set<string>>(new Set());
+  const [disabledToolsAssets, setDisabledToolsAssets] = useState<Set<string>>(new Set());
   const [cfgModelTasks, setCfgModelTasks] = useState('gpt-4o-mini');
   const [cfgModelMoney, setCfgModelMoney] = useState('gpt-4o-mini');
   const [cfgModelRelationship, setCfgModelRelationship] = useState('gpt-4o-mini');
+  const [cfgModelAssets, setCfgModelAssets] = useState('gpt-4o-mini');
   const [cfgTempTasks, setCfgTempTasks] = useState(0.2);
   const [cfgTempMoney, setCfgTempMoney] = useState(0.2);
   const [cfgTempRelationship, setCfgTempRelationship] = useState(0.2);
+  const [cfgTempAssets, setCfgTempAssets] = useState(0.2);
   const [cfgMaxRoundsTasks, setCfgMaxRoundsTasks] = useState(14);
   const [cfgMaxRoundsMoney, setCfgMaxRoundsMoney] = useState(14);
   const [cfgMaxRoundsRelationship, setCfgMaxRoundsRelationship] = useState(14);
+  const [cfgMaxRoundsAssets, setCfgMaxRoundsAssets] = useState(14);
   const [cfgMaxRoundsStreamTasks, setCfgMaxRoundsStreamTasks] = useState(8);
   const [cfgMaxRoundsStreamMoney, setCfgMaxRoundsStreamMoney] = useState(8);
   const [cfgMaxRoundsStreamRelationship, setCfgMaxRoundsStreamRelationship] = useState(8);
+  const [cfgMaxRoundsStreamAssets, setCfgMaxRoundsStreamAssets] = useState(8);
   const [cfgApiKey, setCfgApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeySet, setApiKeySet] = useState(false);
@@ -258,28 +300,34 @@ function AiAgentsInner() {
     setExtraInstructionsTasks(cfg.system_prompt_extra_tasks ?? legacy);
     setExtraInstructionsMoney(cfg.system_prompt_extra_money ?? legacy);
     setExtraInstructionsRelationship(cfg.system_prompt_extra_relationship ?? '');
+    setExtraInstructionsAssets(cfg.system_prompt_extra_assets ?? '');
     const legacyTd = cfg.tools_disabled || [];
     setDisabledToolsTasks(
       new Set(cfg.tools_disabled_tasks ?? legacyTd.filter((n) => !n.startsWith('finance_') && !n.startsWith('relationship_')))
     );
     setDisabledToolsMoney(new Set(cfg.tools_disabled_money ?? legacyTd.filter((n) => n.startsWith('finance_'))));
     setDisabledToolsRelationship(new Set(cfg.tools_disabled_relationship ?? []));
+    setDisabledToolsAssets(new Set(cfg.tools_disabled_assets ?? []));
     const m = cfg.model || 'gpt-4o-mini';
     setCfgModelTasks(cfg.model_tasks ?? m);
     setCfgModelMoney(cfg.model_money ?? m);
     setCfgModelRelationship(cfg.model_relationship ?? m);
+    setCfgModelAssets(cfg.model_assets ?? m);
     const t = cfg.temperature ?? 0.2;
     setCfgTempTasks(cfg.temperature_tasks ?? t);
     setCfgTempMoney(cfg.temperature_money ?? t);
     setCfgTempRelationship(cfg.temperature_relationship ?? t);
+    setCfgTempAssets(cfg.temperature_assets ?? t);
     const mr = cfg.max_rounds ?? 14;
     setCfgMaxRoundsTasks(cfg.max_rounds_tasks ?? mr);
     setCfgMaxRoundsMoney(cfg.max_rounds_money ?? mr);
     setCfgMaxRoundsRelationship(cfg.max_rounds_relationship ?? mr);
+    setCfgMaxRoundsAssets(cfg.max_rounds_assets ?? mr);
     const mrs = cfg.max_rounds_stream ?? 8;
     setCfgMaxRoundsStreamTasks(cfg.max_rounds_stream_tasks ?? mrs);
     setCfgMaxRoundsStreamMoney(cfg.max_rounds_stream_money ?? mrs);
     setCfgMaxRoundsStreamRelationship(cfg.max_rounds_stream_relationship ?? mrs);
+    setCfgMaxRoundsStreamAssets(cfg.max_rounds_stream_assets ?? mrs);
     setApiKeySet(!!cfg.openai_api_key_set);
     setApiKeyHint(cfg.openai_api_key_hint || '');
     setCfgApiKey('');
@@ -293,12 +341,13 @@ function AiAgentsInner() {
       return;
     }
     try {
-      const [cfgData, allDocs, customAgentsRes] = await Promise.all([
+      const [cfgData, rawDocs, customAgentsRes] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
-        api.docs.list(workspaceId),
+        (api.docs.list(workspaceId) as unknown as Promise<{ docs: Doc[] }>).catch(() => ({ docs: [] as Doc[] })),
         api.ai.listAgents(workspaceId).catch(() => ({ agents: [] })),
       ]);
       applyConfig(cfgData);
+      const allDocs: Doc[] = Array.isArray(rawDocs) ? rawDocs : (rawDocs.docs ?? []);
       const results = allDocs
         .filter(d => d.title.startsWith(AI_RESULT_PREFIX))
         .sort((a, b) => {
@@ -327,6 +376,7 @@ function AiAgentsInner() {
         if (a.id === 'tasks') return { ...a, toolsCount: cfgData.all_tools?.length || 0 };
         if (a.id === 'money') return { ...a, toolsCount: cfgData.all_tools_finance?.length || 0 };
         if (a.id === 'relationship') return { ...a, toolsCount: cfgData.all_tools_relationship?.length || 0 };
+        if (a.id === 'assets') return { ...a, toolsCount: cfgData.all_tools_assets?.length || 0 };
         return a;
       });
       setAgents([...coreWithCounts, ...customAgents]);
@@ -361,6 +411,7 @@ function AiAgentsInner() {
   const taskTools = config?.all_tools ?? [];
   const financeTools = config?.all_tools_finance ?? [];
   const relationshipTools = config?.all_tools_relationship ?? [];
+  const assetsTools = config?.all_tools_assets ?? [];
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'overview', label: 'Overview', icon: <Bot size={15} /> },
@@ -454,7 +505,7 @@ function AiAgentsInner() {
                 loading={loading}
                 agents={agents}
                 onEdit={async (id) => {
-                  if (['tasks', 'money', 'relationship'].includes(id)) {
+                  if (['tasks', 'money', 'relationship', 'assets'].includes(id)) {
                     setAgentCfgTab(id as AgentId);
                     setTab('prompt');
                     return;
@@ -492,18 +543,22 @@ function AiAgentsInner() {
                 basePromptTasks={config?.base_prompt_preview_tasks ?? config?.base_prompt_preview ?? ''}
                 basePromptMoney={config?.base_prompt_preview_money ?? ''}
                 basePromptRelationship={config?.base_prompt_preview_relationship ?? ''}
+                basePromptAssets={config?.base_prompt_preview_assets ?? ''}
                 extraTasks={extraInstructionsTasks}
                 extraMoney={extraInstructionsMoney}
                 extraRelationship={extraInstructionsRelationship}
+                extraAssets={extraInstructionsAssets}
                 onExtraTasksChange={setExtraInstructionsTasks}
                 onExtraMoneyChange={setExtraInstructionsMoney}
                 onExtraRelationshipChange={setExtraInstructionsRelationship}
+                onExtraAssetsChange={setExtraInstructionsAssets}
                 onSave={() =>
                   save(
                     {
                       system_prompt_extra_tasks: extraInstructionsTasks,
                       system_prompt_extra_money: extraInstructionsMoney,
                       system_prompt_extra_relationship: extraInstructionsRelationship,
+                      system_prompt_extra_assets: extraInstructionsAssets,
                     },
                     'System prompt saved'
                   )
@@ -520,9 +575,11 @@ function AiAgentsInner() {
                 taskTools={taskTools}
                 financeTools={financeTools}
                 relationshipTools={relationshipTools}
+                assetsTools={assetsTools}
                 disabledTasks={disabledToolsTasks}
                 disabledMoney={disabledToolsMoney}
                 disabledRelationship={disabledToolsRelationship}
+                disabledAssets={disabledToolsAssets}
                 onToggleTask={(name: string) => {
                   setDisabledToolsTasks((prev) => {
                     const next = new Set(prev);
@@ -547,12 +604,21 @@ function AiAgentsInner() {
                     return next;
                   });
                 }}
+                onToggleAssets={(name: string) => {
+                  setDisabledToolsAssets((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(name)) next.delete(name);
+                    else next.add(name);
+                    return next;
+                  });
+                }}
                 onSave={() =>
                   save(
                     {
                       tools_disabled_tasks: Array.from(disabledToolsTasks),
                       tools_disabled_money: Array.from(disabledToolsMoney),
                       tools_disabled_relationship: Array.from(disabledToolsRelationship),
+                      tools_disabled_assets: Array.from(disabledToolsAssets),
                     },
                     'Tools saved'
                   )
@@ -567,27 +633,35 @@ function AiAgentsInner() {
                 modelTasks={cfgModelTasks}
                 modelMoney={cfgModelMoney}
                 modelRelationship={cfgModelRelationship}
+                modelAssets={cfgModelAssets}
                 onModelTasksChange={setCfgModelTasks}
                 onModelMoneyChange={setCfgModelMoney}
                 onModelRelationshipChange={setCfgModelRelationship}
+                onModelAssetsChange={setCfgModelAssets}
                 temperatureTasks={cfgTempTasks}
                 temperatureMoney={cfgTempMoney}
                 temperatureRelationship={cfgTempRelationship}
+                temperatureAssets={cfgTempAssets}
                 onTempTasksChange={setCfgTempTasks}
                 onTempMoneyChange={setCfgTempMoney}
                 onTempRelationshipChange={setCfgTempRelationship}
+                onTempAssetsChange={setCfgTempAssets}
                 maxRoundsTasks={cfgMaxRoundsTasks}
                 maxRoundsMoney={cfgMaxRoundsMoney}
                 maxRoundsRelationship={cfgMaxRoundsRelationship}
+                maxRoundsAssets={cfgMaxRoundsAssets}
                 onMaxRoundsTasksChange={setCfgMaxRoundsTasks}
                 onMaxRoundsMoneyChange={setCfgMaxRoundsMoney}
                 onMaxRoundsRelationshipChange={setCfgMaxRoundsRelationship}
+                onMaxRoundsAssetsChange={setCfgMaxRoundsAssets}
                 maxRoundsStreamTasks={cfgMaxRoundsStreamTasks}
                 maxRoundsStreamMoney={cfgMaxRoundsStreamMoney}
                 maxRoundsStreamRelationship={cfgMaxRoundsStreamRelationship}
+                maxRoundsStreamAssets={cfgMaxRoundsStreamAssets}
                 onMaxRoundsStreamTasksChange={setCfgMaxRoundsStreamTasks}
                 onMaxRoundsStreamMoneyChange={setCfgMaxRoundsStreamMoney}
                 onMaxRoundsStreamRelationshipChange={setCfgMaxRoundsStreamRelationship}
+                onMaxRoundsStreamAssetsChange={setCfgMaxRoundsStreamAssets}
                 apiKey={cfgApiKey}
                 onApiKeyChange={setCfgApiKey}
                 showApiKey={showApiKey}
@@ -599,15 +673,19 @@ function AiAgentsInner() {
                     model_tasks: cfgModelTasks,
                     model_money: cfgModelMoney,
                     model_relationship: cfgModelRelationship,
+                    model_assets: cfgModelAssets,
                     temperature_tasks: cfgTempTasks,
                     temperature_money: cfgTempMoney,
                     temperature_relationship: cfgTempRelationship,
+                    temperature_assets: cfgTempAssets,
                     max_rounds_tasks: cfgMaxRoundsTasks,
                     max_rounds_money: cfgMaxRoundsMoney,
-                    maxRounds_relationship: cfgMaxRoundsRelationship,
+                    max_rounds_relationship: cfgMaxRoundsRelationship,
+                    max_rounds_assets: cfgMaxRoundsAssets,
                     max_rounds_stream_tasks: cfgMaxRoundsStreamTasks,
                     max_rounds_stream_money: cfgMaxRoundsStreamMoney,
                     max_rounds_stream_relationship: cfgMaxRoundsStreamRelationship,
+                    max_rounds_stream_assets: cfgMaxRoundsStreamAssets,
                     ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
                   }, 'Settings saved')
                 }
@@ -860,12 +938,15 @@ function PromptTab({
   basePromptTasks,
   basePromptMoney,
   basePromptRelationship,
+  basePromptAssets,
   extraTasks,
   extraMoney,
   extraRelationship,
+  extraAssets,
   onExtraTasksChange,
   onExtraMoneyChange,
   onExtraRelationshipChange,
+  onExtraAssetsChange,
   onSave,
   saving,
   showBase,
@@ -876,21 +957,24 @@ function PromptTab({
   basePromptTasks: string;
   basePromptMoney: string;
   basePromptRelationship: string;
+  basePromptAssets: string;
   extraTasks: string;
   extraMoney: string;
   extraRelationship: string;
+  extraAssets: string;
   onExtraTasksChange: (v: string) => void;
   onExtraMoneyChange: (v: string) => void;
   onExtraRelationshipChange: (v: string) => void;
+  onExtraAssetsChange: (v: string) => void;
   onSave: () => void;
   saving: boolean;
   showBase: boolean;
   onToggleBase: () => void;
 }) {
   const meta = AGENTS_META[agentTab as AgentId];
-  const basePrompt = agentTab === 'tasks' ? basePromptTasks : agentTab === 'money' ? basePromptMoney : basePromptRelationship;
-  const extra = agentTab === 'tasks' ? extraTasks : agentTab === 'money' ? extraMoney : extraRelationship;
-  const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : agentTab === 'money' ? onExtraMoneyChange : onExtraRelationshipChange;
+  const basePrompt = agentTab === 'tasks' ? basePromptTasks : agentTab === 'money' ? basePromptMoney : agentTab === 'relationship' ? basePromptRelationship : basePromptAssets;
+  const extra = agentTab === 'tasks' ? extraTasks : agentTab === 'money' ? extraMoney : agentTab === 'relationship' ? extraRelationship : extraAssets;
+  const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : agentTab === 'money' ? onExtraMoneyChange : agentTab === 'relationship' ? onExtraRelationshipChange : onExtraAssetsChange;
 
   return (
     <div className="p-8">
@@ -976,12 +1060,15 @@ function ToolsTab({
   taskTools,
   financeTools,
   relationshipTools,
+  assetsTools,
   disabledTasks,
   disabledMoney,
   disabledRelationship,
+  disabledAssets,
   onToggleTask,
   onToggleMoney,
   onToggleRelationship,
+  onToggleAssets,
   onSave,
   saving,
 }: {
@@ -990,18 +1077,21 @@ function ToolsTab({
   taskTools: ToolDef[];
   financeTools: ToolDef[];
   relationshipTools: ToolDef[];
+  assetsTools: ToolDef[];
   disabledTasks: Set<string>;
   disabledMoney: Set<string>;
   disabledRelationship: Set<string>;
+  disabledAssets: Set<string>;
   onToggleTask: (name: string) => void;
   onToggleMoney: (name: string) => void;
   onToggleRelationship: (name: string) => void;
+  onToggleAssets: (name: string) => void;
   onSave: () => void;
   saving: boolean;
 }) {
-  const tools = agentTab === 'tasks' ? taskTools : agentTab === 'money' ? financeTools : relationshipTools;
-  const disabled = agentTab === 'tasks' ? disabledTasks : agentTab === 'money' ? disabledMoney : disabledRelationship;
-  const onToggle = agentTab === 'tasks' ? onToggleTask : agentTab === 'money' ? onToggleMoney : onToggleRelationship;
+  const tools = agentTab === 'tasks' ? taskTools : agentTab === 'money' ? financeTools : agentTab === 'relationship' ? relationshipTools : assetsTools;
+  const disabled = agentTab === 'tasks' ? disabledTasks : agentTab === 'money' ? disabledMoney : agentTab === 'relationship' ? disabledRelationship : disabledAssets;
+  const onToggle = agentTab === 'tasks' ? onToggleTask : agentTab === 'money' ? onToggleMoney : agentTab === 'relationship' ? onToggleRelationship : onToggleAssets;
   const meta = AGENTS_META[agentTab as AgentId];
   const enabledCount = tools.filter((t: any) => !disabled.has(t.name)).length;
 
@@ -1088,27 +1178,35 @@ function ConfigTab({
   modelTasks,
   modelMoney,
   modelRelationship,
+  modelAssets,
   onModelTasksChange,
   onModelMoneyChange,
   onModelRelationshipChange,
+  onModelAssetsChange,
   temperatureTasks,
   temperatureMoney,
   temperatureRelationship,
+  temperatureAssets,
   onTempTasksChange,
   onTempMoneyChange,
   onTempRelationshipChange,
+  onTempAssetsChange,
   maxRoundsTasks,
   maxRoundsMoney,
   maxRoundsRelationship,
+  maxRoundsAssets,
   onMaxRoundsTasksChange,
   onMaxRoundsMoneyChange,
   onMaxRoundsRelationshipChange,
+  onMaxRoundsAssetsChange,
   maxRoundsStreamTasks,
   maxRoundsStreamMoney,
   maxRoundsStreamRelationship,
+  maxRoundsStreamAssets,
   onMaxRoundsStreamTasksChange,
   onMaxRoundsStreamMoneyChange,
   onMaxRoundsStreamRelationshipChange,
+  onMaxRoundsStreamAssetsChange,
   apiKey,
   onApiKeyChange,
   showApiKey,
@@ -1125,27 +1223,35 @@ function ConfigTab({
   modelTasks: string;
   modelMoney: string;
   modelRelationship: string;
+  modelAssets: string;
   onModelTasksChange: (v: string) => void;
   onModelMoneyChange: (v: string) => void;
   onModelRelationshipChange: (v: string) => void;
+  onModelAssetsChange: (v: string) => void;
   temperatureTasks: number;
   temperatureMoney: number;
   temperatureRelationship: number;
+  temperatureAssets: number;
   onTempTasksChange: (v: number) => void;
   onTempMoneyChange: (v: number) => void;
   onTempRelationshipChange: (v: number) => void;
+  onTempAssetsChange: (v: number) => void;
   maxRoundsTasks: number;
   maxRoundsMoney: number;
   maxRoundsRelationship: number;
+  maxRoundsAssets: number;
   onMaxRoundsTasksChange: (v: number) => void;
   onMaxRoundsMoneyChange: (v: number) => void;
   onMaxRoundsRelationshipChange: (v: number) => void;
+  onMaxRoundsAssetsChange: (v: number) => void;
   maxRoundsStreamTasks: number;
   maxRoundsStreamMoney: number;
   maxRoundsStreamRelationship: number;
+  maxRoundsStreamAssets: number;
   onMaxRoundsStreamTasksChange: (v: number) => void;
   onMaxRoundsStreamMoneyChange: (v: number) => void;
   onMaxRoundsStreamRelationshipChange: (v: number) => void;
+  onMaxRoundsStreamAssetsChange: (v: number) => void;
   apiKey: string;
   onApiKeyChange: (v: string) => void;
   showApiKey: boolean;
@@ -1157,14 +1263,14 @@ function ConfigTab({
   saving: boolean;
   isAdmin: boolean;
 }) {
-  const model = agentTab === 'tasks' ? modelTasks : agentTab === 'money' ? modelMoney : modelRelationship;
-  const onModelChange = agentTab === 'tasks' ? onModelTasksChange : agentTab === 'money' ? onModelMoneyChange : onModelRelationshipChange;
-  const temperature = agentTab === 'tasks' ? temperatureTasks : agentTab === 'money' ? temperatureMoney : temperatureRelationship;
-  const onTempChange = agentTab === 'tasks' ? onTempTasksChange : agentTab === 'money' ? onTempMoneyChange : onTempRelationshipChange;
-  const maxRounds = agentTab === 'tasks' ? maxRoundsTasks : agentTab === 'money' ? maxRoundsMoney : maxRoundsRelationship;
-  const onMaxRoundsChange = agentTab === 'tasks' ? onMaxRoundsTasksChange : agentTab === 'money' ? onMaxRoundsMoneyChange : onMaxRoundsRelationshipChange;
-  const maxRoundsStream = agentTab === 'tasks' ? maxRoundsStreamTasks : agentTab === 'money' ? maxRoundsStreamMoney : maxRoundsStreamRelationship;
-  const onMaxRoundsStreamChange = agentTab === 'tasks' ? onMaxRoundsStreamTasksChange : agentTab === 'money' ? onMaxRoundsStreamMoneyChange : onMaxRoundsStreamRelationshipChange;
+  const model = agentTab === 'tasks' ? modelTasks : agentTab === 'money' ? modelMoney : agentTab === 'relationship' ? modelRelationship : modelAssets;
+  const onModelChange = agentTab === 'tasks' ? onModelTasksChange : agentTab === 'money' ? onModelMoneyChange : agentTab === 'relationship' ? onModelRelationshipChange : onModelAssetsChange;
+  const temperature = agentTab === 'tasks' ? temperatureTasks : agentTab === 'money' ? temperatureMoney : agentTab === 'relationship' ? temperatureRelationship : temperatureAssets;
+  const onTempChange = agentTab === 'tasks' ? onTempTasksChange : agentTab === 'money' ? onTempMoneyChange : agentTab === 'relationship' ? onTempRelationshipChange : onTempAssetsChange;
+  const maxRounds = agentTab === 'tasks' ? maxRoundsTasks : agentTab === 'money' ? maxRoundsMoney : agentTab === 'relationship' ? maxRoundsRelationship : maxRoundsAssets;
+  const onMaxRoundsChange = agentTab === 'tasks' ? onMaxRoundsTasksChange : agentTab === 'money' ? onMaxRoundsMoneyChange : agentTab === 'relationship' ? onMaxRoundsRelationshipChange : onMaxRoundsAssetsChange;
+  const maxRoundsStream = agentTab === 'tasks' ? maxRoundsStreamTasks : agentTab === 'money' ? maxRoundsStreamMoney : agentTab === 'relationship' ? maxRoundsStreamRelationship : maxRoundsStreamAssets;
+  const onMaxRoundsStreamChange = agentTab === 'tasks' ? onMaxRoundsStreamTasksChange : agentTab === 'money' ? onMaxRoundsStreamMoneyChange : agentTab === 'relationship' ? onMaxRoundsStreamRelationshipChange : onMaxRoundsStreamAssetsChange;
   const meta = AGENTS_META[agentTab as AgentId];
 
   return (
