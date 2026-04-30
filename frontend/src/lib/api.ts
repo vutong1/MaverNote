@@ -750,6 +750,45 @@ export const api = {
       fetchJSON<AssetValuation>(`/assets/${id}/valuations`, { method: 'POST', body: JSON.stringify(data) }),
   },
 
+  checklistProjects: {
+    list: (params?: { archived?: boolean }) => {
+      const qp = new URLSearchParams();
+      if (params?.archived) qp.set('archived', 'true');
+      const qs = qp.toString();
+      return fetchJSON<{ projects: ChecklistProject[] }>(`/checklist-projects${qs ? `?${qs}` : ''}`);
+    },
+    create: (data: { name: string; description?: string; color?: string; icon?: string }) =>
+      fetchJSON<ChecklistProject>('/checklist-projects', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<ChecklistProject>) =>
+      fetchJSON<ChecklistProject>(`/checklist-projects/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/checklist-projects/${id}`, { method: 'DELETE' }),
+  },
+
+  checklists: {
+    list: (projectId: string, params?: { archived?: boolean }) => {
+      const qp = new URLSearchParams({ project_id: projectId });
+      if (params?.archived) qp.set('archived', 'true');
+      return fetchJSON<{ checklists: Checklist[] }>(`/checklists?${qp.toString()}`);
+    },
+    create: (data: { project_id: string; name: string; description?: string; due_date?: string; due_time?: string; priority?: string }) =>
+      fetchJSON<Checklist>('/checklists', { method: 'POST', body: JSON.stringify(data) }),
+    get: (id: string) =>
+      fetchJSON<{ checklist: Checklist; items: ChecklistItem[] }>(`/checklists/${id}`),
+    update: (id: string, data: Partial<Checklist>) =>
+      fetchJSON<Checklist>(`/checklists/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/checklists/${id}`, { method: 'DELETE' }),
+    listItems: (id: string) =>
+      fetchJSON<{ items: ChecklistItem[] }>(`/checklists/${id}/items`),
+    addItem: (id: string, data: { title: string; notes?: string; due_date?: string; due_time?: string; priority?: string }) =>
+      fetchJSON<ChecklistItem>(`/checklists/${id}/items`, { method: 'POST', body: JSON.stringify(data) }),
+    updateItem: (checklistId: string, itemId: string, data: Partial<ChecklistItem>) =>
+      fetchJSON<ChecklistItem>(`/checklists/${checklistId}/items/${itemId}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteItem: (checklistId: string, itemId: string) =>
+      fetchJSON<{ success: boolean }>(`/checklists/${checklistId}/items/${itemId}`, { method: 'DELETE' }),
+  },
+
   connectors: {
     telegram: {
       list: () =>
@@ -837,4 +876,49 @@ export type AssetSummary = {
   total_count: number;
   active_count: number;
   by_category: Record<string, { count: number; total_value: number }>;
+};
+
+export type ChecklistProject = {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+  is_archived: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Checklist = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  due_date: string;
+  due_time: string;
+  priority: 'high' | 'normal' | 'low';
+  is_completed: number;
+  is_archived: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChecklistItem = {
+  id: string;
+  checklist_id: string;
+  user_id: string;
+  title: string;
+  notes: string;
+  is_checked: number;
+  due_date: string;
+  due_time: string;
+  priority: 'high' | 'normal' | 'low';
+  sort_order: number;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
 };

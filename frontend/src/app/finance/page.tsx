@@ -345,7 +345,7 @@ function DebtCard({ debt, onEdit, onDelete, onPayment }: { debt: Debt; onEdit: (
 
       <div style={{ marginBottom: 10 }}>
         <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 999, overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${pct}%`, background: debt.status === 'paid_off' ? '#34c759' : 'linear-gradient(90deg, #ff3b30, #ff9500)', borderRadius: 999, transition: 'width 0.4s' }} />
+          <div style={{ height: '100%', width: `${pct}%`, background: debt.status === 'paid_off' ? '#34c759' : '#ff3b30', borderRadius: 999, transition: 'width 0.4s' }} />
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
           <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{pct}% paid off</span>
@@ -443,7 +443,7 @@ function GoalCard({ goal, onEdit, onDelete, onAddFunds }: { goal: FinancialGoal;
           <span style={{ fontSize: 13, fontWeight: 800, color: goal.color }}>{pct.toFixed(0)}%</span>
         </div>
         <div style={{ height: 8, background: 'var(--border-color)', borderRadius: 999, overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${pct}%`, background: `linear-gradient(90deg, ${goal.color}, color-mix(in srgb, ${goal.color} 70%, #fff))`, borderRadius: 999, transition: 'width 0.5s ease' }} />
+          <div style={{ height: '100%', width: `${pct}%`, background: goal.color, borderRadius: 999, transition: 'width 0.5s ease' }} />
         </div>
         {goal.targetDate && <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 3 }}><Calendar size={11} /> Target: {new Date(goal.targetDate).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</div>}
       </div>
@@ -533,6 +533,15 @@ export default function FinancePage() {
   if (authLoading) return null;
   if (!user) { router.push('/login'); return null; }
 
+  if (loading) return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, background: 'var(--background)', color: 'var(--text-secondary)' }}>
+      <div style={{ width: 52, height: 52, borderRadius: 16, background: '#00c7be18', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Wallet size={24} style={{ color: '#00c7be', animation: 'pulse 1.5s ease-in-out infinite' }} />
+      </div>
+      <div style={{ fontSize: 14, fontWeight: 500 }}>Loading finance data…</div>
+    </div>
+  );
+
   const saveDisplayCurrency = async (code: string) => {
     const next = normalizeFinanceCurrencyCode(code);
     setDisplayCurrency(next);
@@ -592,7 +601,7 @@ export default function FinancePage() {
             <ChevronLeft size={16} /> Home
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #00c7be, #34c759)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 10, background: '#00c7be', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <Wallet size={16} color="#fff" />
             </div>
             <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Finance</h1>
@@ -773,7 +782,7 @@ export default function FinancePage() {
 
             {/* Debt snowball tip */}
             {totalDebt > 0 && (
-              <div style={{ background: 'linear-gradient(135deg, #ff3b3018, #ff950018)', border: '1px solid #ff9500 30', borderRadius: 18, padding: 20, gridColumn: '1 / -1' }}>
+              <div style={{ background: 'rgba(255,59,48,0.06)', border: '1px solid rgba(255,149,0,0.3)', borderRadius: 18, padding: 20, gridColumn: '1 / -1' }}>
                 <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 700, color: '#ff9500', display: 'flex', alignItems: 'center', gap: 6 }}><Zap size={16} /> Debt Snowball Strategy</h3>
                 <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                   You have <strong style={{ color: '#ff3b30' }}>{formatMoney(totalDebt)}</strong> in total debt. Focus on the smallest debt first (snowball method) to build momentum, then roll payments to the next debt.

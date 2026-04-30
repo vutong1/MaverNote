@@ -196,7 +196,7 @@ function GoalCard({ goal, onEdit, onDelete, onProgressChange }: { goal: Goal; on
             const pct = Math.round(((e.clientX - rect.left) / rect.width) * 100);
             onProgressChange(Math.max(0, Math.min(100, pct)));
           }}>
-          <div style={{ height: '100%', width: `${goal.progress}%`, background: `linear-gradient(90deg, ${cat?.color ?? 'var(--primary)'}cc, ${cat?.color ?? 'var(--primary)'})`, borderRadius: 999, transition: 'width 0.3s ease' }} />
+          <div style={{ height: '100%', width: `${goal.progress}%`, background: cat?.color ?? 'var(--primary)', borderRadius: 999, transition: 'width 0.3s ease' }} />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -554,7 +554,7 @@ export default function ManifestPage() {
           </button>
           <div style={{ width: 1, height: 22, background: 'var(--border-color)', flexShrink: 0 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 12, background: 'linear-gradient(135deg, #ff2d55, #af52de)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 10px rgba(255,45,85,0.28)', flexShrink: 0 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 12, background: '#ff2d55', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 10px rgba(255,45,85,0.28)', flexShrink: 0 }}>
               <Sparkles size={18} color="#fff" />
             </div>
             <div>
@@ -637,9 +637,11 @@ export default function ManifestPage() {
 
           {/* Content */}
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)' }}>
-              <div style={{ marginBottom: 12, opacity: 0.4, display: 'flex', justifyContent: 'center' }}><Loader2 size={32} /></div>
-              <div style={{ fontSize: 14 }}>Loading your manifest...</div>
+            <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+              <div style={{ width: 56, height: 56, borderRadius: 18, background: '#ff2d5518', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Loader2 size={26} className="animate-spin" style={{ color: '#ff2d55' }} />
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 500 }}>Loading your manifest...</div>
             </div>
           ) : (
             <>
@@ -736,7 +738,7 @@ export default function ManifestPage() {
                   ) : (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
                       {affirmations.map((aff, idx) => {
-                        const grads = ['linear-gradient(135deg, #ff2d55, #af52de)', 'linear-gradient(135deg, #007aff, #5ac8fa)', 'linear-gradient(135deg, #ff9500, #ff6b35)', 'linear-gradient(135deg, #34c759, #00c7be)', 'linear-gradient(135deg, #5856d6, #af52de)'];
+                        const grads = ['#ff2d55', '#007aff', '#ff9500', '#34c759', '#5856d6'];
                         return (
                           <div key={aff.id} style={{ background: grads[idx % grads.length], borderRadius: 18, padding: '20px', position: 'relative', minHeight: 110, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                             <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#fff', lineHeight: 1.65 }}>"{aff.text}"</p>
@@ -794,7 +796,7 @@ export default function ManifestPage() {
 
           {/* Featured Affirmation */}
           {featuredAffirmation && (
-            <div style={{ background: 'linear-gradient(135deg, #ff2d55, #af52de)', borderRadius: 20, padding: '18px 20px', marginBottom: 16 }}>
+            <div style={{ background: '#ff2d55', borderRadius: 20, padding: '18px 20px', marginBottom: 16 }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
                 <Sparkles size={11} /> Daily Affirmation
               </div>

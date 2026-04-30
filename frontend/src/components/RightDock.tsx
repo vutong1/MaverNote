@@ -25,6 +25,7 @@ import {
   PanelLeft,
   PanelRight,
   Landmark,
+  ListChecks,
 } from 'lucide-react';
 
 type LucideIcon = React.ComponentType<{ size: number; strokeWidth: number }>;
@@ -48,6 +49,7 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Wallet,          label: 'Finance',        href: '/finance',        color: '#00c7be' },
   { Icon: Users,           label: 'Relationships',  href: '/relationships',  color: '#ff6b35' },
   { Icon: Landmark,        label: 'Assets',         href: '/assets-management', color: '#5ac8fa' },
+  { Icon: ListChecks,      label: 'Checklists',     href: '/checklists',     color: '#30d158' },
   { Icon: BookOpen,        label: 'Notes',          href: '/notes',          color: '#5856d6' },
   { Icon: Plug,            label: 'Connectors',     href: '/connector',      color: '#30b0c7' },
   { Icon: Bell,            label: 'Notifications',  href: '/notifications',  color: '#ff9500' },
@@ -628,7 +630,7 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
 
   // macOS-style tinted app-icon tile: radial gradient from the icon's accent
   // color, with a subtle top highlight and bottom inner shadow for depth.
-  const tileBg = `radial-gradient(130% 130% at 50% 0%, color-mix(in srgb, ${resolvedColor} ${isActive ? 32 : 22}%, transparent) 0%, color-mix(in srgb, ${resolvedColor} ${isActive ? 18 : 11}%, transparent) 55%, color-mix(in srgb, ${resolvedColor} ${isActive ? 10 : 5}%, transparent) 100%)`;
+  const tileBg = `color-mix(in srgb, ${resolvedColor} ${isActive ? 25 : 15}%, transparent)`;
 
   const tileShadow = [
     'inset 0 1px 0 color-mix(in srgb, white 22%, transparent)',

@@ -4,14 +4,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import Image from 'next/image';
-import { 
-  ArrowLeft, 
-  Monitor, 
-  Bell, 
-  Plug, 
-  Globe, 
-  Palette, 
-  Smartphone, 
+import {
+  ArrowLeft,
+  Monitor,
+  Bell,
+  Plug,
+  Globe,
+  Palette,
+  Smartphone,
   Webhook,
   Activity,
   User,
@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Trash2,
+  Menu,
 } from 'lucide-react';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import type { ActivityEntry, UserProfileSettings, TotpSetupResponse } from '@/types';
@@ -85,10 +86,22 @@ function SettingsInner() {
   const [cpLoading, setCpLoading] = useState(false);
   const [cpMsg, setCpMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
+  // General settings (localStorage)
+  const [startOfWeek, setStartOfWeek] = useState<'mon' | 'sun'>('mon');
+  const [dateFormat, setDateFormat] = useState<string>('dd/mm/yyyy');
+  const [generalMsg, setGeneralMsg] = useState<{ text: string; isError: boolean } | null>(null);
+
+  // Mobile sidebar
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setBrowserNotify(localStorage.getItem('mavernote_browser_notify') !== '0');
     if (typeof Notification !== 'undefined') setBrowserPerm(Notification.permission);
+    const sow = localStorage.getItem('mavernote_start_of_week') as 'mon' | 'sun' | null;
+    if (sow) setStartOfWeek(sow);
+    const df = localStorage.getItem('mavernote_date_format');
+    if (df) setDateFormat(df);
   }, []);
 
   useEffect(() => {
@@ -132,6 +145,17 @@ function SettingsInner() {
     setActivityLoading(true);
     api.activity.list(workspaceId, { limit: 50 }).then(data => setActivityLog(Array.isArray(data) ? data : (data.rows ?? []))).catch(() => {}).finally(() => setActivityLoading(false));
   }, [activeTab, workspaceId]);
+
+  const saveGeneralSettings = useCallback(() => {
+    try {
+      localStorage.setItem('mavernote_start_of_week', startOfWeek);
+      localStorage.setItem('mavernote_date_format', dateFormat);
+      setGeneralMsg({ text: 'General settings saved.', isError: false });
+      setTimeout(() => setGeneralMsg(null), 3000);
+    } catch {
+      setGeneralMsg({ text: 'Failed to save settings.', isError: true });
+    }
+  }, [startOfWeek, dateFormat]);
 
   const saveProfile = useCallback(async () => {
     setProfileMsg(null);
@@ -287,93 +311,118 @@ function SettingsInner() {
 
   const totpEnabled = user?.totp_enabled === 1;
 
+  const TAB_LABELS: Record<TabId, string> = {
+    general: 'General',
+    notifications: 'Notifications',
+    integrations: 'Integrations',
+    advanced: 'Advanced & Domain',
+    profile: 'Profile & Email',
+    data: 'Data & Activity',
+  };
+
+  const SidebarContent = () => (
+    <>
+      <div className="p-4 border-b border-[var(--border-color)] space-y-2">
+        <Link
+          href={getWorkspaceUrl(currentWorkspace)}
+          className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] transition-colors text-sm font-medium"
+          onClick={() => setMobileSidebarOpen(false)}
+        >
+          <ArrowLeft size={16} />
+          Back to workspace
+        </Link>
+        <Link
+          href="/dashboard"
+          className="block text-xs font-medium text-mav-tertiary hover:text-[var(--primary)] transition-colors pl-6"
+          onClick={() => setMobileSidebarOpen(false)}
+        >
+          Dashboard
+        </Link>
+      </div>
+      <div className="p-4 text-xs font-semibold uppercase tracking-wider text-mav-tertiary mb-2 mt-2">
+        Settings
+      </div>
+      <nav className="flex-1 px-2 space-y-1">
+        {(['general', 'notifications', 'profile', 'data'] as TabId[]).map(id => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setActiveTab(id); setMobileSidebarOpen(false); }}
+            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+              activeTab === id ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+            }`}
+          >
+            {id === 'general' && <Monitor size={16} />}
+            {id === 'notifications' && <Bell size={16} />}
+            {id === 'profile' && <User size={16} />}
+            {id === 'data' && <Database size={16} />}
+            {TAB_LABELS[id]}
+          </button>
+        ))}
+        {user?.role === 'admin' && (
+          <>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('integrations'); setMobileSidebarOpen(false); }}
+              className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                activeTab === 'integrations' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+              }`}
+            >
+              <Plug size={16} />
+              Integrations
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('advanced'); setMobileSidebarOpen(false); }}
+              className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                activeTab === 'advanced' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
+              }`}
+            >
+              <Globe size={16} />
+              Advanced & Domain
+            </button>
+          </>
+        )}
+      </nav>
+    </>
+  );
+
   return (
-    <div className="flex h-screen bg-[var(--background)]">
-      {/* Settings Sidebar */}
-      <div className="w-64 border-r border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col">
-        <div className="p-4 border-b border-[var(--border-color)] space-y-2">
-          <Link href={getWorkspaceUrl(currentWorkspace)} className="flex items-center gap-2 text-mav-secondary hover:text-[var(--primary)] transition-colors text-sm font-medium">
-            <ArrowLeft size={16} />
-            Back to tasks
-          </Link>
-          <Link href="/dashboard" className="block text-xs font-medium text-mav-tertiary hover:text-[var(--primary)] transition-colors pl-6">
-            Dashboard
-          </Link>
-        </div>
-        <div className="p-4 text-xs font-semibold uppercase tracking-wider text-mav-tertiary mb-2 mt-2">
-          Settings
-        </div>
-        <nav className="flex-1 px-2 space-y-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('general')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'general' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <Monitor size={16} />
-            General
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('notifications')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'notifications' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <Bell size={16} />
-            Notifications
-          </button>
-          {user?.role === 'admin' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('integrations')}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                  activeTab === 'integrations' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-                }`}
-              >
-                <Plug size={16} />
-                Integrations
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('advanced')}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-                  activeTab === 'advanced' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-                }`}
-              >
-                <Globe size={16} />
-                Advanced & Domain
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'profile' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <User size={16} />
-            Profile & Email
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('data')}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
-              activeTab === 'data' ? 'bg-[var(--primary-light)] text-[var(--primary)]' : 'text-mav-primary hover:bg-[var(--sidebar-hover)]'
-            }`}
-          >
-            <Database size={16} />
-            Data & Activity
-          </button>
-        </nav>
+    <div className="flex h-screen bg-[var(--background)] overflow-hidden">
+      {/* Mobile overlay */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+
+      {/* Settings Sidebar — desktop: always visible, mobile: slide-over */}
+      <div className={`
+        fixed md:static inset-y-0 left-0 z-50 md:z-auto
+        w-64 border-r border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col
+        transition-transform duration-200 ease-out
+        ${mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+      `}>
+        <SidebarContent />
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-auto bg-[var(--background)]">
-        <div className="max-w-3xl mx-auto py-10 px-8">
+      <div className="flex-1 overflow-auto bg-[var(--background)] min-w-0">
+        {/* Mobile top bar */}
+        <div className="sticky top-0 z-30 flex items-center gap-3 px-4 py-3 border-b border-[var(--border-color)] bg-[var(--background)] md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="p-2 rounded-lg hover:bg-[var(--sidebar-hover)] text-mav-secondary transition-colors"
+            aria-label="Open settings menu"
+          >
+            <Menu size={18} />
+          </button>
+          <span className="text-sm font-semibold text-mav-primary">{TAB_LABELS[activeTab]}</span>
+        </div>
+
+        <div className="max-w-3xl mx-auto py-8 md:py-10 px-4 md:px-8">
           {activeTab === 'general' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
@@ -419,7 +468,7 @@ function SettingsInner() {
                         theme === 'system' ? 'border-[var(--primary)] ring-1 ring-[var(--primary)] bg-[var(--primary-light)]' : 'border-[var(--border-color)] hover:bg-[var(--sidebar-hover)]'
                       }`}
                     >
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-white to-[#1c1c1e] shadow-inner border border-gray-300 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-full bg-gray-400 shadow-inner border border-gray-300 flex items-center justify-center">
                         <Monitor size={18} className="text-gray-500 mix-blend-difference" />
                       </div>
                       <span className="text-sm font-medium text-mav-primary">System Match</span>
@@ -428,27 +477,53 @@ function SettingsInner() {
                 </div>
 
                 <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
+                  {generalMsg && (
+                    <div className={`mb-4 rounded-lg px-3 py-2.5 text-[13px] flex items-center gap-2 ${
+                      generalMsg.isError
+                        ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
+                        : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
+                    }`}>
+                      {generalMsg.isError ? '⚠️' : '✓'} {generalMsg.text}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex flex-col">
                       <span className="text-[14px] font-semibold text-mav-primary">Start of week</span>
                       <span className="text-[12px] text-mav-tertiary">Determines which day calendar starts on.</span>
                     </div>
-                    <select className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]">
+                    <select
+                      value={startOfWeek}
+                      onChange={e => setStartOfWeek(e.target.value as 'mon' | 'sun')}
+                      className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    >
                       <option value="mon">Monday</option>
                       <option value="sun">Sunday</option>
                     </select>
                   </div>
                   <div className="w-full h-px bg-[var(--border-color)] my-4" />
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between mb-5">
                     <div className="flex flex-col">
                       <span className="text-[14px] font-semibold text-mav-primary">Date format</span>
                       <span className="text-[12px] text-mav-tertiary">Select how dates are rendered.</span>
                     </div>
-                    <select className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]">
+                    <select
+                      value={dateFormat}
+                      onChange={e => setDateFormat(e.target.value)}
+                      className="px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    >
                       <option value="dd/mm/yyyy">DD/MM/YYYY</option>
                       <option value="mm/dd/yyyy">MM/DD/YYYY</option>
                       <option value="yyyy-mm-dd">YYYY-MM-DD</option>
                     </select>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={saveGeneralSettings}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] hover:opacity-90 rounded-lg transition-opacity"
+                    >
+                      Save preferences
+                    </button>
                   </div>
                 </div>
               </div>
@@ -461,7 +536,13 @@ function SettingsInner() {
                 <h2 className="text-2xl font-bold text-mav-primary mb-1">Notifications & Reminders</h2>
                 <p className="text-[13px] text-mav-tertiary">Configure how and when the system alerts you.</p>
                 {notifMsg && (
-                  <p className="text-[12px] mt-2 text-mav-secondary">{notifMsg}</p>
+                  <div className={`mt-3 rounded-lg px-3 py-2.5 text-[13px] flex items-center gap-2 ${
+                    notifMsg.toLowerCase().includes('fail') || notifMsg.toLowerCase().includes('error')
+                      ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
+                      : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
+                  }`}>
+                    {notifMsg.toLowerCase().includes('fail') || notifMsg.toLowerCase().includes('error') ? '⚠️' : '✓'} {notifMsg}
+                  </div>
                 )}
               </div>
 
@@ -650,7 +731,15 @@ function SettingsInner() {
               <div>
                 <h2 className="text-2xl font-bold text-mav-primary mb-1">Profile &amp; Email</h2>
                 <p className="text-[13px] text-mav-tertiary">Timezone, email notification preferences and SMTP test.</p>
-                {profileMsg && <p className="text-[12px] mt-2 text-mav-secondary">{profileMsg}</p>}
+                {profileMsg && (
+                  <div className={`mt-3 rounded-lg px-3 py-2.5 text-[13px] flex items-center gap-2 ${
+                    profileMsg.toLowerCase().includes('fail') || profileMsg.toLowerCase().includes('error')
+                      ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
+                      : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
+                  }`}>
+                    {profileMsg.toLowerCase().includes('fail') || profileMsg.toLowerCase().includes('error') ? '⚠️' : '✓'} {profileMsg}
+                  </div>
+                )}
               </div>
 
               <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-5">

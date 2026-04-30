@@ -160,7 +160,7 @@ export default function FloatingCeoChat() {
           aria-label="Open CEO Chat"
           className="fixed z-[9999] w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white hover:scale-105 active:scale-95"
           style={{
-            background: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+            background: 'var(--primary)',
             bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
             right: 'calc(var(--dock-clearance-r, 0px) + 24px)',
             transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1), transform 0.15s',
@@ -184,7 +184,7 @@ export default function FloatingCeoChat() {
         >
           <header
             className="px-4 py-3 flex items-center gap-3 text-white shrink-0"
-            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            style={{ background: 'var(--primary)' }}
           >
             <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
               <Bot size={18} />
@@ -229,7 +229,7 @@ export default function FloatingCeoChat() {
               <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-3 text-[var(--text-tertiary)]">
                 <div
                   className="w-12 h-12 rounded-2xl flex items-center justify-center text-white"
-                  style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+                  style={{ background: 'var(--primary)' }}
                 >
                   <Sparkles size={22} />
                 </div>
@@ -321,7 +321,7 @@ export default function FloatingCeoChat() {
                   onClick={() => void send(input)}
                   disabled={!input.trim() || sending}
                   className="shrink-0 w-[42px] h-[42px] rounded-xl text-white flex items-center justify-center transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+                  style={{ background: 'var(--primary)' }}
                   aria-label="Send"
                 >
                   {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

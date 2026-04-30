@@ -9,6 +9,7 @@ const { normalizeShareScope } = require('./share-scope');
 const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
 const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('./assets-ai-tools');
+const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tools');
 
 // Storage quota helpers (mirrors server.js logic, uses same DB)
 async function aiCheckStorageQuota(userId, estimatedBytes) {
@@ -1163,7 +1164,7 @@ async function executeTool(name, rawArgs, context) {
     const { agent, instructions } = args;
     try {
       if (agent === 'orchestrator') return { error: 'Cannot delegate to orchestrator' };
-      const CORE = ['tasks', 'money', 'relationship', 'assets'];
+      const CORE = ['tasks', 'money', 'relationship', 'assets', 'checklist'];
       let subContext;
       if (CORE.includes(agent)) {
         subContext = { ...context, assistant_mode: agent };
@@ -1212,6 +1213,11 @@ async function executeTool(name, rawArgs, context) {
     const uid = context.user_id;
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Assets Assistant' };
     return executeAssetsTool(name, args, uid);
+  }
+  if (context?.assistant_mode === 'checklist') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Checklist Assistant' };
+    return executeChecklistTool(name, args, uid);
   }
   const workspaceId = context?.workspace_id || '';
   try {
@@ -2163,6 +2169,32 @@ Karma score guide:
 ${extraRelationship ? `\nExtra instructions:\n${extraRelationship}\n` : ''}`;
 }
 
+function buildChecklistSystemPrompt(context, cfg) {
+  const extra = String(cfg?.system_prompt_extra ?? '').trim();
+  const now = `${vnDateStr()} ${vnTimeStr()}`;
+  return `You are **Checklist Assistant**, a focused productivity coach embedded in MaverNote. You help the user create, manage, and complete checklists and to-do lists efficiently.
+
+Current date/time (Vietnam timezone): ${now}
+
+You have access to the user's checklist data. You can:
+- Create and manage **Projects** — top-level containers that group related checklists together
+- Create **Checklists** inside projects — each with a name, due date/time, priority, and description
+- Add, edit, check off, and delete **Items** within each checklist
+- Get an overall summary of progress across all projects
+
+Core rules:
+- ALWAYS reply in the exact language the user used (Vietnamese or English).
+- A user MUST have a project before they can create a checklist. If they try to create a checklist without a project, ask them to create one first (or offer to create it for them).
+- Dates should be ISO format (YYYY-MM-DD). Times should be HH:MM (24h).
+- Priority levels: **high** (urgent), **normal** (default), **low** (nice to have).
+- When checking off items, always confirm with the user how many items are remaining.
+- After any mutation, briefly confirm what changed and show progress (e.g., "3/5 items completed").
+- Keep responses concise and action-oriented — the user wants to get things done, not read essays.
+- Use Markdown (bold, checkboxes, lists) to present checklist data clearly.
+- The user_id is fixed server-side; you only act on this user's data.
+${extra ? `\nExtra instructions:\n${extra}\n` : ''}`;
+}
+
 function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'orchestrator') {
     const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
@@ -2201,6 +2233,9 @@ function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'assets') {
     return getAssetsTools();
   }
+  if (context?.assistant_mode === 'checklist') {
+    return getChecklistTools();
+  }
   let disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
     const all = getTools([]);
@@ -2220,13 +2255,15 @@ function resolveSystemPrompt(context, cfg) {
 - 'tasks': Project Manager (tasks, documents, categories)
 - 'money': CFO (finances, jars, transactions)
 - 'relationship': CRM Director (contacts, karma)
-- 'assets': Assets Manager (personal/business asset portfolio, net worth tracking)${customList ? `\n${customList}` : ''}
+- 'assets': Assets Manager (personal/business asset portfolio, net worth tracking)
+- 'checklist': Checklist Assistant (projects, checklists, to-do items, task tracking)${customList ? `\n${customList}` : ''}
 You do not perform the actions yourself. You must use the delegate_to_agent tool to tell the agents what to do. Provide them with ALL necessary context from the user's prompt. You can call multiple agents if needed. Once they finish, summarize the results for the user clearly.`;
   }
   let base;
   if (context?.assistant_mode === 'finance') base = buildFinanceSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'relationship') base = buildRelationshipSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'assets') base = buildAssetsSystemPrompt(context, cfg);
+  else if (context?.assistant_mode === 'checklist') base = buildChecklistSystemPrompt(context, cfg);
   else base = buildSystemPrompt(context, cfg);
   const override = context?.custom_agent_override;
   if (override && (override.system_prompt || override.name)) {
