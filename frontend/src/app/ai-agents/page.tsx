@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import ConfirmModal from '@/components/ConfirmModal';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
@@ -105,7 +106,7 @@ const AGENTS_META: Record<AgentId, {
     description: 'Manage tasks, categories, documents, sprints, and shares across your workspace. Create, edit, delete tasks, execute assignments, and write comprehensive reports.',
     scope: 'Workspace (tasks, categories, docs, shares, sprints)',
     icon: <ListChecks size={22} className="text-white" />,
-    gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
+    gradient: '#007aff',
     color: '#007aff',
     badge: 'Workspace',
     toolPrefix: '',
@@ -122,7 +123,7 @@ const AGENTS_META: Record<AgentId, {
     description: 'Manage personal finances — 7 jars, transactions, debts, assets, and savings goals. Completely independent, no access to workspace tasks/docs.',
     scope: 'Finance (jars, transactions, debts, assets, goals)',
     icon: <Banknote size={22} className="text-white" />,
-    gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
+    gradient: '#00c7be',
     color: '#00c7be',
     badge: 'Finance',
     toolPrefix: 'finance_',
@@ -139,7 +140,7 @@ const AGENTS_META: Record<AgentId, {
     description: 'Manage personal relationships — contacts, karma score, interaction history. Analyze trends, advise, and remind to reconnect with important people.',
     scope: 'Relationships (contacts, interactions, karma, analytics)',
     icon: <Heart size={22} className="text-white" />,
-    gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
+    gradient: '#ff6b35',
     color: '#ff6b35',
     badge: 'CRM',
     toolPrefix: 'relationship_',
@@ -159,7 +160,7 @@ const CORE_AGENTS: AgentData[] = [
     name: 'Orchestrator Agent',
     role: 'CEO / Router',
     description: 'Understands your requests in /notes and delegates work to specialized agents.',
-    gradient: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+    gradient: '#8b5cf6',
     isCore: true,
     parentId: null,
     toolsCount: 0,
@@ -169,7 +170,7 @@ const CORE_AGENTS: AgentData[] = [
     name: 'Tasks Agent',
     role: 'Project Manager',
     description: 'Manages tasks, categories, documents, sprints, and shares.',
-    gradient: 'linear-gradient(135deg, #007aff, #5856d6)',
+    gradient: '#007aff',
     isCore: true,
     parentId: 'ceo',
     toolsCount: 0,
@@ -179,7 +180,7 @@ const CORE_AGENTS: AgentData[] = [
     name: 'Finance Agent',
     role: 'CFO',
     description: 'Manages personal finances, jars, transactions, and assets.',
-    gradient: 'linear-gradient(135deg, #00c7be, #34c759)',
+    gradient: '#00c7be',
     isCore: true,
     parentId: 'ceo',
     toolsCount: 0,
@@ -189,7 +190,7 @@ const CORE_AGENTS: AgentData[] = [
     name: 'Relationship Agent',
     role: 'CRM Director',
     description: 'Manages personal relationships, contacts, and karma scores.',
-    gradient: 'linear-gradient(135deg, #ff6b35, #ff9500)',
+    gradient: '#ff6b35',
     isCore: true,
     parentId: 'ceo',
     toolsCount: 0,
@@ -241,6 +242,13 @@ function AiAgentsInner() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeySet, setApiKeySet] = useState(false);
   const [apiKeyHint, setApiKeyHint] = useState('');
+
+  // Agent edit modal state
+  const [agentEditModal, setAgentEditModal] = useState<{
+    id: string; name: string; role: string; description: string; system_prompt: string;
+  } | null>(null);
+  const [agentEditSaving, setAgentEditSaving] = useState(false);
+  const [confirmDeleteAgentId, setConfirmDeleteAgentId] = useState<string | null>(null);
 
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -308,7 +316,7 @@ function AiAgentsInner() {
           name: String(a.name || 'Agent'),
           role: String(a.role || 'Specialist'),
           description: String(a.description || ''),
-          gradient: String(a.gradient || 'linear-gradient(135deg, #8b5cf6, #d946ef)'),
+          gradient: String(a.gradient || '#8b5cf6'),
           isCore: false,
           parentId: String(a.parent_id || 'ceo'),
           toolsCount: tools.length,
@@ -374,7 +382,7 @@ function AiAgentsInner() {
             <ArrowLeft size={18} />
           </Link>
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[var(--primary)] to-purple-500 flex items-center justify-center shadow-sm">
+            <div className="w-8 h-8 rounded-xl bg-[var(--primary)] flex items-center justify-center shadow-sm">
               <Bot size={16} className="text-white" />
             </div>
             <div>
@@ -454,56 +462,26 @@ function AiAgentsInner() {
                   if (id === 'ceo') return;
                   const current = agents.find(a => a.id === id);
                   if (!current) return;
-                  const choice = window.prompt(
-                    `Edit agent "${current.name}".\n\nType:\n  1 = Rename\n  2 = Edit description / system prompt\n  3 = Delete agent\n\nEnter 1, 2, or 3:`,
-                    '1'
-                  );
-                  if (!choice) return;
-                  try {
-                    if (choice === '1') {
-                      const name = window.prompt('New name:', current.name);
-                      if (name == null) return;
-                      const role = window.prompt('Role / title:', current.role) ?? current.role;
-                      await api.ai.updateAgent(id, { name, role });
-                      await loadAll();
-                    } else if (choice === '2') {
-                      const description = window.prompt('Short description:', current.description) ?? current.description;
-                      const systemPrompt = window.prompt('System prompt (directives for this agent):', '') ?? '';
-                      await api.ai.updateAgent(id, {
-                        description,
-                        ...(systemPrompt ? { system_prompt: systemPrompt } : {}),
-                      });
-                      await loadAll();
-                    } else if (choice === '3') {
-                      if (!window.confirm(`Delete "${current.name}"? Its children will be re-parented.`)) return;
-                      await api.ai.deleteAgent(id);
-                      await loadAll();
-                    }
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : 'Failed to update agent');
-                  }
+                  setAgentEditModal({
+                    id: current.id,
+                    name: current.name,
+                    role: current.role || '',
+                    description: current.description || '',
+                    system_prompt: '',
+                  });
                 }}
                 onAddSubordinate={async (parentId) => {
                   if (!workspaceId) {
                     setErr('Open a workspace first');
                     return;
                   }
-                  const name = window.prompt('New agent name:', 'New Agent');
-                  if (!name) return;
-                  const role = window.prompt('Role / title:', 'Specialist') || 'Specialist';
-                  const description = window.prompt('Short description:', '') || '';
-                  try {
-                    await api.ai.createAgent({
-                      workspace_id: workspaceId,
-                      parent_id: parentId,
-                      name,
-                      role,
-                      description,
-                    });
-                    await loadAll();
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : 'Failed to create agent');
-                  }
+                  setAgentEditModal({
+                    id: `__new__${parentId}`,
+                    name: '',
+                    role: 'Specialist',
+                    description: '',
+                    system_prompt: '',
+                  });
                 }}
               />
             )}
@@ -641,6 +619,141 @@ function AiAgentsInner() {
           </div>
         </main>
       </div>
+
+      {/* Agent Edit / Create Modal */}
+      {agentEditModal && (
+        <div
+          className="fixed inset-0 z-[300] flex items-center justify-center px-4"
+          style={{ background: 'var(--modal-overlay)' }}
+          onClick={() => setAgentEditModal(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden bg-[var(--card-bg-solid)]"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-[var(--border-color)]">
+              <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                {agentEditModal.id.startsWith('__new__') ? 'New Agent' : `Edit Agent: ${agentEditModal.name}`}
+              </h3>
+              <button type="button" onClick={() => setAgentEditModal(null)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="text-[12px] font-semibold text-[var(--text-secondary)] block mb-1.5 uppercase tracking-wide">Name *</label>
+                <input
+                  type="text"
+                  value={agentEditModal.name}
+                  onChange={e => setAgentEditModal(m => m ? { ...m, name: e.target.value } : m)}
+                  placeholder="e.g. Marketing Strategist"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[var(--text-secondary)] block mb-1.5 uppercase tracking-wide">Role / Title</label>
+                <input
+                  type="text"
+                  value={agentEditModal.role}
+                  onChange={e => setAgentEditModal(m => m ? { ...m, role: e.target.value } : m)}
+                  placeholder="e.g. Specialist"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[var(--text-secondary)] block mb-1.5 uppercase tracking-wide">Description</label>
+                <textarea
+                  value={agentEditModal.description}
+                  onChange={e => setAgentEditModal(m => m ? { ...m, description: e.target.value } : m)}
+                  placeholder="What does this agent specialize in?"
+                  rows={2}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--primary)] resize-none"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[var(--text-secondary)] block mb-1.5 uppercase tracking-wide">System Prompt Override</label>
+                <textarea
+                  value={agentEditModal.system_prompt}
+                  onChange={e => setAgentEditModal(m => m ? { ...m, system_prompt: e.target.value } : m)}
+                  placeholder="Optional directives for this agent..."
+                  rows={3}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--primary)] resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between px-5 py-3 border-t border-[var(--border-color)] bg-[var(--sidebar-hover)]">
+              {!agentEditModal.id.startsWith('__new__') ? (
+                <button
+                  type="button"
+                  onClick={() => { setConfirmDeleteAgentId(agentEditModal.id); setAgentEditModal(null); }}
+                  className="text-[12px] font-medium text-red-600 hover:underline flex items-center gap-1.5"
+                >
+                  Delete agent
+                </button>
+              ) : <span />}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setAgentEditModal(null)} className="px-4 py-2 text-xs text-[var(--text-secondary)] bg-[var(--background)] border border-[var(--border-color)] rounded-lg hover:opacity-90">Cancel</button>
+                <button
+                  type="button"
+                  disabled={agentEditSaving || !agentEditModal.name.trim()}
+                  onClick={async () => {
+                    if (!agentEditModal.name.trim()) return;
+                    setAgentEditSaving(true);
+                    try {
+                      if (agentEditModal.id.startsWith('__new__')) {
+                        const parentId = agentEditModal.id.replace('__new__', '');
+                        await api.ai.createAgent({
+                          workspace_id: workspaceId,
+                          parent_id: parentId,
+                          name: agentEditModal.name,
+                          role: agentEditModal.role,
+                          description: agentEditModal.description,
+                        });
+                      } else {
+                        await api.ai.updateAgent(agentEditModal.id, {
+                          name: agentEditModal.name,
+                          role: agentEditModal.role,
+                          description: agentEditModal.description,
+                          ...(agentEditModal.system_prompt ? { system_prompt: agentEditModal.system_prompt } : {}),
+                        });
+                      }
+                      await loadAll();
+                      setAgentEditModal(null);
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : 'Failed to save agent');
+                    } finally {
+                      setAgentEditSaving(false);
+                    }
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[var(--primary)] rounded-lg disabled:opacity-50 hover:opacity-90 flex items-center gap-1.5"
+                >
+                  {agentEditSaving ? <RefreshCw size={12} className="animate-spin" /> : null}
+                  {agentEditModal.id.startsWith('__new__') ? 'Create agent' : 'Save changes'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={confirmDeleteAgentId !== null}
+        title="Delete agent?"
+        message="This agent will be permanently deleted. Its sub-agents will be re-parented to its manager."
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={async () => {
+          if (!confirmDeleteAgentId) return;
+          try {
+            await api.ai.deleteAgent(confirmDeleteAgentId);
+            await loadAll();
+          } catch (e) {
+            setErr(e instanceof Error ? e.message : 'Failed to delete agent');
+          }
+          setConfirmDeleteAgentId(null);
+        }}
+        onCancel={() => setConfirmDeleteAgentId(null)}
+      />
     </div>
   );
 }
@@ -652,7 +765,7 @@ function CompanyStructureTab({ execDocs, loading, agents, onEdit, onAddSubordina
     <div className="p-8 space-y-10">
       <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-3xl p-8 flex flex-col md:flex-row items-center md:items-start gap-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-[var(--primary)]/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--primary)] to-indigo-600 flex items-center justify-center shadow-lg shrink-0 z-10">
+        <div className="w-14 h-14 rounded-2xl bg-[var(--primary)] flex items-center justify-center shadow-lg shrink-0 z-10">
           <Brain size={28} className="text-white" />
         </div>
         <div className="text-center md:text-left z-10 flex-1">

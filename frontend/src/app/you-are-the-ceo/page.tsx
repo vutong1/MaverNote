@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
 import ChatMarkdown from '@/components/ChatMarkdown';
+import ConfirmModal from '@/components/ConfirmModal';
 import MentionHints from '@/components/MentionHints';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
@@ -93,25 +94,25 @@ const SUGGESTIONS: Array<{
 }> = [
   {
     icon: <Briefcase size={18} />,
-    tint: 'from-blue-500/20 to-indigo-500/10 text-blue-500',
+    tint: 'bg-blue-500/20 text-blue-500',
     title: 'Plan my week',
     prompt: 'Break my biggest priorities this week into concrete tasks across the right categories, then schedule the most important ones.',
   },
   {
     icon: <Banknote size={18} />,
-    tint: 'from-emerald-500/20 to-teal-500/10 text-emerald-500',
+    tint: 'bg-emerald-500/20 text-emerald-500',
     title: 'Audit my finances',
     prompt: 'Summarize my net worth, cash flow by jar, and any debt I should prioritize paying down this month.',
   },
   {
     icon: <Heart size={18} />,
-    tint: 'from-orange-500/20 to-rose-500/10 text-orange-500',
+    tint: 'bg-orange-500/20 text-orange-500',
     title: 'Rebuild my relationships',
     prompt: 'List the people I have not reached out to in over 30 days, and suggest a thoughtful one-line message for the top 5.',
   },
   {
     icon: <Sparkles size={18} />,
-    tint: 'from-violet-500/20 to-fuchsia-500/10 text-violet-500',
+    tint: 'bg-violet-500/20 text-violet-500',
     title: 'Run a weekly review',
     prompt: 'Do a full weekly executive review across tasks, money, and relationships. End with the 3 highest-leverage actions for next week.',
   },
@@ -138,6 +139,7 @@ function CeoInner() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [hintsOpen, setHintsOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
 
@@ -199,13 +201,18 @@ function CeoInner() {
   }, [workspaceId]);
 
   const deleteConvo = useCallback((id: string) => {
-    if (!window.confirm('Delete this conversation?')) return;
+    setConfirmDeleteId(id);
+  }, []);
+
+  const confirmDeleteConvo = useCallback(() => {
+    if (!confirmDeleteId) return;
     setConversations(prev => {
-      const next = prev.filter(c => c.id !== id);
-      if (id === activeId) setActiveId(next[0]?.id ?? null);
+      const next = prev.filter(c => c.id !== confirmDeleteId);
+      if (confirmDeleteId === activeId) setActiveId(next[0]?.id ?? null);
       return next;
     });
-  }, [activeId]);
+    setConfirmDeleteId(null);
+  }, [confirmDeleteId, activeId]);
 
   const updateActive = useCallback((patch: (c: Conversation) => Conversation) => {
     setConversations(prev => prev.map(c => c.id === activeId ? patch(c) : c));
@@ -311,7 +318,7 @@ function CeoInner() {
             type="button"
             onClick={startNew}
             className="flex-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-semibold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98]"
-            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            style={{ background: 'var(--primary)' }}
           >
             <span className="flex items-center gap-2">
               <MessageSquarePlus size={15} />
@@ -372,7 +379,7 @@ function CeoInner() {
         <div className="p-3 border-t border-[var(--border-color)] flex items-center gap-3">
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center text-white text-[12px] font-bold shrink-0"
-            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            style={{ background: 'var(--primary)' }}
           >
             {(user?.name || user?.email || 'U').slice(0, 1).toUpperCase()}
           </div>
@@ -406,7 +413,7 @@ function CeoInner() {
           <div className="flex items-center gap-2.5">
             <div
               className="w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-sm"
-              style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+              style={{ background: 'var(--primary)' }}
             >
               <Sparkles size={15} />
             </div>
@@ -445,7 +452,7 @@ function CeoInner() {
         </div>
 
         {/* Input */}
-        <div className="shrink-0 border-t border-[var(--border-color)] bg-gradient-to-b from-[var(--background)] to-[var(--background)]">
+        <div className="shrink-0 border-t border-[var(--border-color)] bg-[var(--background)]">
           {error && (
             <div className="max-w-3xl mx-auto w-full px-5 pt-3">
               <div className="text-[12px] text-red-500 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-lg">
@@ -481,7 +488,7 @@ function CeoInner() {
                 onClick={() => void send(input)}
                 disabled={!input.trim() || !workspaceId || sending}
                 className="m-2 shrink-0 w-9 h-9 rounded-xl text-white flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shadow-md"
-                style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+                style={{ background: 'var(--primary)' }}
                 aria-label="Send"
                 title="Send (Enter)"
               >
@@ -494,6 +501,16 @@ function CeoInner() {
           </div>
         </div>
       </main>
+
+      <ConfirmModal
+        open={confirmDeleteId !== null}
+        title="Delete conversation?"
+        message="This conversation will be permanently deleted. This action cannot be undone."
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={confirmDeleteConvo}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }
@@ -505,7 +522,7 @@ function EmptyState({ userName, onPick }: { userName: string; onPick: (p: string
         <div className="text-center mb-10">
           <div
             className="inline-flex w-14 h-14 rounded-2xl items-center justify-center mb-5 shadow-lg"
-            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            style={{ background: 'var(--primary)' }}
           >
             <Sparkles size={26} className="text-white" />
           </div>
@@ -513,8 +530,7 @@ function EmptyState({ userName, onPick }: { userName: string; onPick: (p: string
             Good to see you, {userName.split(' ')[0]}.
           </h1>
           <p
-            className="text-[15px] sm:text-[17px] mt-3 font-medium bg-clip-text text-transparent"
-            style={{ backgroundImage: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            className="text-[15px] sm:text-[17px] mt-3 font-medium text-[var(--primary)]"
           >
             You are the CEO of your life — let&apos;s make great things happen.
           </p>
@@ -529,7 +545,7 @@ function EmptyState({ userName, onPick }: { userName: string; onPick: (p: string
               className="group text-left p-4 rounded-2xl border border-[var(--border-color)] bg-[var(--background)] hover:border-[var(--primary)]/40 hover:shadow-md transition-all"
             >
               <div className="flex items-start gap-3">
-                <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${s.tint} flex items-center justify-center shrink-0`}>
+                <div className={`w-9 h-9 rounded-xl ${s.tint} flex items-center justify-center shrink-0`}>
                   {s.icon}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -559,7 +575,7 @@ function MessageRow({ msg, userName, thinking }: { msg: Msg; userName: string; t
         ) : (
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm"
-            style={{ background: 'linear-gradient(135deg, #8b5cf6, #d946ef)' }}
+            style={{ background: 'var(--primary)' }}
           >
             <Sparkles size={14} />
           </div>

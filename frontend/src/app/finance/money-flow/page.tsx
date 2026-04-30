@@ -404,7 +404,7 @@ function CashFlowBar({ events, jarBalance }: { events: MoneyFlowEvent[]; jarBala
           <span>Income</span><span>{fmt(totalIn)}</span>
         </div>
         <div style={{ height: 8, background: 'var(--sidebar-hover)', borderRadius: 4, overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${inW}%`, background: 'linear-gradient(90deg,#34c759,#00c7be)', borderRadius: 4, transition: 'width 0.8s ease' }} />
+          <div style={{ height: '100%', width: `${inW}%`, background: '#34c759', borderRadius: 4, transition: 'width 0.8s ease' }} />
         </div>
       </div>
       {/* Expense bar */}
@@ -413,7 +413,7 @@ function CashFlowBar({ events, jarBalance }: { events: MoneyFlowEvent[]; jarBala
           <span>Expenses</span><span>{fmt(totalOut)}</span>
         </div>
         <div style={{ height: 8, background: 'var(--sidebar-hover)', borderRadius: 4, overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${outW}%`, background: 'linear-gradient(90deg,#ff3b30,#ff6b35)', borderRadius: 4, transition: 'width 0.8s ease' }} />
+          <div style={{ height: '100%', width: `${outW}%`, background: '#ff3b30', borderRadius: 4, transition: 'width 0.8s ease' }} />
         </div>
       </div>
 
@@ -1047,7 +1047,7 @@ export default function MoneyFlowPage() {
             </button>
             <div className="h-5 w-[1px] bg-[var(--border-color)]" />
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#007aff] to-[#5856d6] flex items-center justify-center shadow-sm">
+              <div className="w-8 h-8 rounded-xl bg-[#007aff] flex items-center justify-center shadow-sm">
                 <TrendingUp size={16} color="#fff" />
               </div>
               <div className="flex flex-col">
@@ -1322,9 +1322,9 @@ export default function MoneyFlowPage() {
 
             {/* Ad for dashboard */}
             <a href="/finance" className="block outline-none hover:opacity-90 transition-opacity mt-4 mb-16">
-              <div className="bg-gradient-to-br from-[#00c7be]/10 to-[#34c759]/10 border border-[#34c759]/30 rounded-2xl p-5 shadow-sm">
+              <div className="bg-[#00c7be]/10 border border-[#34c759]/30 rounded-2xl p-5 shadow-sm">
                 <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00c7be] to-[#34c759] flex items-center justify-center shadow-md">
+                  <div className="w-10 h-10 rounded-full bg-[#00c7be] flex items-center justify-center shadow-md">
                     <Wallet size={20} color="#fff" />
                   </div>
                   <div className="flex-1">

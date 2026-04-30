@@ -76,7 +76,7 @@ function BentoCard({ icon, title, desc, accent, span = 1 }: {
       style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}
     >
       <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-        style={{ background: `radial-gradient(600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), color-mix(in srgb, ${accent} 6%, transparent), transparent 60%)` }}
+        style={{ background: `color-mix(in srgb, ${accent} 6%, transparent)` }}
       />
       <div className="relative z-[1]">
         <div
@@ -234,7 +234,7 @@ export default function LandingPage() {
       {/* ═══════════ APP PREVIEW ═══════════ */}
       <section className="max-w-[1200px] mx-auto px-6 pt-12 pb-28">
         <Reveal delay={300}>
-          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380, background: 'white', borderRadius: 24, padding: 20, boxShadow: '0 8px 40px rgba(0,0,0,0.10), 0 2px 12px rgba(0,0,0,0.06)' }}>
+          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380, background: 'var(--card-bg-solid)', borderRadius: 24, padding: 20, boxShadow: '0 8px 40px rgba(0,0,0,0.10), 0 2px 12px rgba(0,0,0,0.06)', border: '1px solid var(--border-color)' }}>
             {/* ── Main: Table View ── */}
             <div
               className="lg:col-span-3 rounded-2xl border overflow-hidden flex flex-col"
@@ -693,38 +693,47 @@ export default function LandingPage() {
 
       {/* ═══════════ FOOTER ═══════════ */}
       <footer className="border-t py-10" style={{ borderColor: 'var(--border-color)' }}>
-        <div className="max-w-[1200px] mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-[var(--primary)]">
-              <CheckSquare className="w-3 h-3 text-white" />
+        <div className="max-w-[1200px] mx-auto px-6">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+            {/* Brand */}
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-[var(--primary)]">
+                <CheckSquare className="w-3 h-3 text-white" />
+              </div>
+              <span className="text-[13px] font-semibold">MaverNote</span>
+            </Link>
+
+            {/* Privacy badge */}
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: '#22c55e' }} />
+              <p className="text-[12px] text-center" style={{ color: 'var(--text-tertiary)' }}>
+                GDPR Compliant · Zero data collected · AES-256 encrypted
+              </p>
             </div>
-            <span className="text-[13px] font-semibold">MaverNote</span>
-          </Link>
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3 h-3" style={{ color: '#22c55e' }} />
-            <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-              GDPR Compliant · Zero data collected · AES-256 encrypted
-            </p>
+
+            {/* Right: nav + copyright */}
+            <div className="flex flex-col items-center md:items-end gap-2">
+              <nav className="flex gap-5">
+                {[
+                  { label: 'Sign in', href: '/login' },
+                  { label: 'Register', href: '/register' },
+                  { label: 'Privacy', href: '/privacy' },
+                ].map((item) => (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className="text-[12px] transition-colors hover:text-[var(--primary)]"
+                    style={{ color: 'var(--text-tertiary)' }}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+              <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                &copy; {new Date().getFullYear()} MaverNote. All rights reserved.
+              </p>
+            </div>
           </div>
-          <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-            &copy; {new Date().getFullYear()} MaverNote. All rights reserved.
-          </p>
-          <nav className="flex gap-4">
-            {[
-              { label: 'Login', href: '/login' },
-              { label: 'Register', href: '/register' },
-              { label: 'Privacy', href: '/privacy' },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="text-[12px] transition-colors hover:text-[var(--primary)]"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
         </div>
       </footer>
     </div>

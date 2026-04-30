@@ -1088,12 +1088,69 @@ async function initSchema() {
     console.error('[db] slug backfill (non-fatal):', err.message);
   }
 
+  // ── Checklists tables ─────────────────────────────────────────────────────
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS checklist_projects (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        color       TEXT NOT NULL DEFAULT '#007aff',
+        icon        TEXT NOT NULL DEFAULT '',
+        sort_order  INTEGER NOT NULL DEFAULT 0,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        created_at  TIMESTAMPTZ DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_checklist_projects_user ON checklist_projects(user_id, is_archived, sort_order);
+
+      CREATE TABLE IF NOT EXISTS checklists (
+        id          TEXT PRIMARY KEY,
+        project_id  TEXT NOT NULL REFERENCES checklist_projects(id) ON DELETE CASCADE,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        due_date    TEXT NOT NULL DEFAULT '',
+        due_time    TEXT NOT NULL DEFAULT '',
+        priority    TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('high','normal','low')),
+        is_completed INTEGER NOT NULL DEFAULT 0,
+        is_archived  INTEGER NOT NULL DEFAULT 0,
+        sort_order   INTEGER NOT NULL DEFAULT 0,
+        created_at  TIMESTAMPTZ DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_checklists_project ON checklists(project_id, is_archived, sort_order);
+      CREATE INDEX IF NOT EXISTS idx_checklists_user    ON checklists(user_id, is_archived);
+
+      CREATE TABLE IF NOT EXISTS checklist_items (
+        id           TEXT PRIMARY KEY,
+        checklist_id TEXT NOT NULL REFERENCES checklists(id) ON DELETE CASCADE,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title        TEXT NOT NULL,
+        notes        TEXT NOT NULL DEFAULT '',
+        is_checked   INTEGER NOT NULL DEFAULT 0,
+        due_date     TEXT NOT NULL DEFAULT '',
+        due_time     TEXT NOT NULL DEFAULT '',
+        priority     TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('high','normal','low')),
+        sort_order   INTEGER NOT NULL DEFAULT 0,
+        completed_at TIMESTAMPTZ,
+        created_at   TIMESTAMPTZ DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_checklist_items_checklist ON checklist_items(checklist_id, sort_order);
+      CREATE INDEX IF NOT EXISTS idx_checklist_items_user      ON checklist_items(user_id);
+    `);
+  } catch (err) {
+    console.error('[db] checklists tables migration (non-fatal):', err.message);
+  }
+
   // ── Assets management tables ──────────────────────────────────────────────
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS user_assets (
         id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         name            TEXT NOT NULL,
         category        TEXT NOT NULL DEFAULT 'other'
                           CHECK (category IN (
@@ -1124,7 +1181,7 @@ async function initSchema() {
       CREATE TABLE IF NOT EXISTS user_asset_valuations (
         id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         asset_id       UUID NOT NULL REFERENCES user_assets(id) ON DELETE CASCADE,
-        user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         value          NUMERIC(20,2) NOT NULL,
         note           TEXT,
         valuation_date DATE NOT NULL DEFAULT CURRENT_DATE,

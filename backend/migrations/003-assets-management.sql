@@ -7,7 +7,7 @@
 
 CREATE TABLE IF NOT EXISTS user_assets (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name            TEXT NOT NULL,
   category        TEXT NOT NULL DEFAULT 'other'
                     CHECK (category IN (
@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_user_assets_status    ON user_assets(status);
 CREATE TABLE IF NOT EXISTS user_asset_valuations (
   id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   asset_id       UUID NOT NULL REFERENCES user_assets(id) ON DELETE CASCADE,
-  user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   value          NUMERIC(20,2) NOT NULL,
   note           TEXT,
   valuation_date DATE NOT NULL DEFAULT CURRENT_DATE,

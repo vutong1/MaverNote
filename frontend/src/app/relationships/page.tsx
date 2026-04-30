@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import ConfirmModal from '@/components/ConfirmModal';
 import {
   Users, Plus, Search, X, ChevronLeft, Home, Edit3, Trash2,
   Phone, Mail, MapPin, Briefcase, Building2, Calendar, Clock,
@@ -428,7 +429,7 @@ function ContactForm({ initial, onSave, onCancel, saving }: {
         </button>
         <button onClick={() => onSave(form)} disabled={!form.name.trim() || saving}
           style={{ flex: 2, padding: '9px 16px', borderRadius: 10, border: 'none', background: !form.name.trim() || saving ? 'var(--border-color)' : 'var(--primary)', color: '#fff', cursor: !form.name.trim() || saving ? 'default' : 'pointer', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : null}
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null}
           Save Contact
         </button>
       </div>
@@ -505,7 +506,7 @@ function LogInteractionForm({ onSave, onCancel, saving }: {
         <button onClick={() => onSave({ interaction_type: itype, title, description, karma_delta: karmaDelta, interaction_date: date })}
           disabled={!title.trim() || saving}
           style={{ flex: 2, padding: '9px 16px', borderRadius: 10, border: 'none', background: !title.trim() || saving ? 'var(--border-color)' : cfg.color, color: '#fff', cursor: !title.trim() || saving ? 'default' : 'pointer', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : null}
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null}
           Log Interaction
         </button>
       </div>
@@ -598,7 +599,7 @@ function ContactCard({ contact, onClick, onEdit, onDelete, viewMode }: {
   return (
     <div onClick={onClick} style={{ borderRadius: 14, background: 'var(--card-bg)', border: '1px solid var(--border-color)', cursor: 'pointer', overflow: 'hidden', transition: 'all 0.15s' }} className="contact-card-hover">
       {/* Color bar top */}
-      <div style={{ height: 3, background: `linear-gradient(90deg, ${typeConfig.color}, ${karmaColor})` }} />
+      <div style={{ height: 3, background: typeConfig.color }} />
       <div style={{ padding: 16 }}>
         {/* Top row */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
@@ -833,7 +834,7 @@ function Section({ title, icon, color, children }: { title: string; icon: React.
 // ── Analytics Panel ───────────────────────────────────────────────────────────
 
 function AnalyticsPanel({ analytics }: { analytics: Analytics | null }) {
-  if (!analytics) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-tertiary)' }}><Loader2 size={24} style={{ animation: 'spin 1s linear infinite', color: 'var(--primary)' }} /></div>;
+  if (!analytics) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-tertiary)' }}><Loader2 size={24} className="animate-spin" style={{ color: 'var(--primary)' }} /></div>;
 
   const karmaColor = getKarmaColor(analytics.karma.avg);
 
@@ -994,6 +995,7 @@ function RelationshipsInner() {
   const [selectedContact, setSelectedContact] = useState<Relationship | null>(null);
   const [selectedInteractions, setSelectedInteractions] = useState<Interaction[]>([]);
   const [editingContact, setEditingContact] = useState<Relationship | null>(null);
+  const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<string | null>(null);
 
   const loadContacts = useCallback(async () => {
     try {
@@ -1057,14 +1059,19 @@ function RelationshipsInner() {
     } catch (e) { console.error(e); } finally { setSaving(false); }
   };
 
-  const deleteContact = async (id: string) => {
-    if (!window.confirm('Delete this contact? This cannot be undone.')) return;
+  const deleteContact = (id: string) => {
+    setConfirmDeleteContactId(id);
+  };
+
+  const confirmDeleteContact = async () => {
+    if (!confirmDeleteContactId) return;
     try {
-      await api.relationships.delete(id);
+      await api.relationships.delete(confirmDeleteContactId);
       await loadContacts();
       setPanelMode('list');
       setSelectedContact(null);
     } catch (e) { console.error(e); }
+    setConfirmDeleteContactId(null);
   };
 
   const logInteraction = async (data: { interaction_type: InteractionType; title: string; description: string; karma_delta: number; interaction_date: string }) => {
@@ -1205,7 +1212,7 @@ function RelationshipsInner() {
 
                 <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
                   {loading
-                    ? <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200 }}><Loader2 size={28} style={{ animation: 'spin 1s linear infinite', color: 'var(--primary)' }} /></div>
+                    ? <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200 }}><Loader2 size={28} className="animate-spin" style={{ color: 'var(--primary)' }} /></div>
                     : filteredContacts.length === 0
                       ? (
                         <div style={{ textAlign: 'center', padding: '60px 20px' }}>
@@ -1326,6 +1333,16 @@ function RelationshipsInner() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={confirmDeleteContactId !== null}
+        title="Delete contact?"
+        message="This contact and all their interaction history will be permanently deleted. This cannot be undone."
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => { void confirmDeleteContact(); }}
+        onCancel={() => setConfirmDeleteContactId(null)}
+      />
     </>
   );
 }

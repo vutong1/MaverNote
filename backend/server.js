@@ -6462,6 +6462,224 @@ app.post('/api/assets/:id/valuations', requireAuth, writeLimiter, async (req, re
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// ── Checklist Projects ───────────────────────────────────────────────────────
+
+app.get('/api/checklist-projects', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const archived = req.query.archived === 'true' ? undefined : 0;
+    const rows = archived === undefined
+      ? await db.queryAll('SELECT * FROM checklist_projects WHERE user_id = $1 ORDER BY sort_order, created_at', [uid])
+      : await db.queryAll('SELECT * FROM checklist_projects WHERE user_id = $1 AND is_archived = 0 ORDER BY sort_order, created_at', [uid]);
+    res.json({ projects: rows });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/checklist-projects', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { name, description = '', color = '#007aff', icon = '' } = req.body || {};
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+    const maxRow = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM checklist_projects WHERE user_id = $1', [uid]);
+    const sortOrder = (Number(maxRow?.m) || 0) + 1;
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO checklist_projects (id, user_id, name, description, color, icon, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, uid, String(name).trim(), String(description), String(color), String(icon), sortOrder]
+    );
+    const row = await db.queryOne('SELECT * FROM checklist_projects WHERE id = $1', [id]);
+    res.status(201).json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/checklist-projects/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const proj = await db.queryOne('SELECT * FROM checklist_projects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!proj) return res.status(404).json({ error: 'Not found' });
+    const { name, description, color, icon, is_archived, sort_order } = req.body || {};
+    const fields = [];
+    const vals = [];
+    let i = 1;
+    if (name !== undefined) { fields.push(`name = $${i++}`); vals.push(String(name).trim()); }
+    if (description !== undefined) { fields.push(`description = $${i++}`); vals.push(String(description)); }
+    if (color !== undefined) { fields.push(`color = $${i++}`); vals.push(String(color)); }
+    if (icon !== undefined) { fields.push(`icon = $${i++}`); vals.push(String(icon)); }
+    if (is_archived !== undefined) { fields.push(`is_archived = $${i++}`); vals.push(is_archived ? 1 : 0); }
+    if (sort_order !== undefined) { fields.push(`sort_order = $${i++}`); vals.push(Number(sort_order)); }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    vals.push(req.params.id);
+    await db.execute(`UPDATE checklist_projects SET ${fields.join(', ')} WHERE id = $${i}`, vals);
+    const row = await db.queryOne('SELECT * FROM checklist_projects WHERE id = $1', [req.params.id]);
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/checklist-projects/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const proj = await db.queryOne('SELECT id FROM checklist_projects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!proj) return res.status(404).json({ error: 'Not found' });
+    await db.execute('DELETE FROM checklist_projects WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Checklists ────────────────────────────────────────────────────────────────
+
+app.get('/api/checklists', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { project_id, archived } = req.query;
+    if (!project_id) return res.status(400).json({ error: 'project_id is required' });
+    const proj = await db.queryOne('SELECT id FROM checklist_projects WHERE id = $1 AND user_id = $2', [project_id, uid]);
+    if (!proj) return res.status(404).json({ error: 'Project not found' });
+    const q = archived === 'true'
+      ? 'SELECT * FROM checklists WHERE project_id = $1 AND user_id = $2 ORDER BY sort_order, created_at'
+      : 'SELECT * FROM checklists WHERE project_id = $1 AND user_id = $2 AND is_archived = 0 ORDER BY sort_order, created_at';
+    const rows = await db.queryAll(q, [project_id, uid]);
+    res.json({ checklists: rows });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/checklists', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { project_id, name, description = '', due_date = '', due_time = '', priority = 'normal' } = req.body || {};
+    if (!project_id) return res.status(400).json({ error: 'project_id is required' });
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+    const proj = await db.queryOne('SELECT id FROM checklist_projects WHERE id = $1 AND user_id = $2', [project_id, uid]);
+    if (!proj) return res.status(404).json({ error: 'Project not found' });
+    const validPriority = ['high', 'normal', 'low'].includes(priority) ? priority : 'normal';
+    const maxRow = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM checklists WHERE project_id = $1', [project_id]);
+    const sortOrder = (Number(maxRow?.m) || 0) + 1;
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO checklists (id, project_id, user_id, name, description, due_date, due_time, priority, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, project_id, uid, String(name).trim(), String(description), String(due_date), String(due_time), validPriority, sortOrder]
+    );
+    const row = await db.queryOne('SELECT * FROM checklists WHERE id = $1', [id]);
+    res.status(201).json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.get('/api/checklists/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const cl = await db.queryOne('SELECT * FROM checklists WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!cl) return res.status(404).json({ error: 'Not found' });
+    const items = await db.queryAll('SELECT * FROM checklist_items WHERE checklist_id = $1 ORDER BY sort_order, created_at', [req.params.id]);
+    res.json({ checklist: cl, items });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/checklists/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const cl = await db.queryOne('SELECT * FROM checklists WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!cl) return res.status(404).json({ error: 'Not found' });
+    const { name, description, due_date, due_time, priority, is_completed, is_archived, sort_order } = req.body || {};
+    const fields = [];
+    const vals = [];
+    let i = 1;
+    if (name !== undefined) { fields.push(`name = $${i++}`); vals.push(String(name).trim()); }
+    if (description !== undefined) { fields.push(`description = $${i++}`); vals.push(String(description)); }
+    if (due_date !== undefined) { fields.push(`due_date = $${i++}`); vals.push(String(due_date)); }
+    if (due_time !== undefined) { fields.push(`due_time = $${i++}`); vals.push(String(due_time)); }
+    if (priority !== undefined && ['high','normal','low'].includes(priority)) { fields.push(`priority = $${i++}`); vals.push(priority); }
+    if (is_completed !== undefined) { fields.push(`is_completed = $${i++}`); vals.push(is_completed ? 1 : 0); }
+    if (is_archived !== undefined) { fields.push(`is_archived = $${i++}`); vals.push(is_archived ? 1 : 0); }
+    if (sort_order !== undefined) { fields.push(`sort_order = $${i++}`); vals.push(Number(sort_order)); }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    vals.push(req.params.id);
+    await db.execute(`UPDATE checklists SET ${fields.join(', ')} WHERE id = $${i}`, vals);
+    const row = await db.queryOne('SELECT * FROM checklists WHERE id = $1', [req.params.id]);
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/checklists/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const cl = await db.queryOne('SELECT id FROM checklists WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!cl) return res.status(404).json({ error: 'Not found' });
+    await db.execute('DELETE FROM checklists WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Checklist Items ───────────────────────────────────────────────────────────
+
+app.get('/api/checklists/:id/items', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const cl = await db.queryOne('SELECT id FROM checklists WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!cl) return res.status(404).json({ error: 'Checklist not found' });
+    const items = await db.queryAll('SELECT * FROM checklist_items WHERE checklist_id = $1 ORDER BY sort_order, created_at', [req.params.id]);
+    res.json({ items });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.post('/api/checklists/:id/items', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const cl = await db.queryOne('SELECT id FROM checklists WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!cl) return res.status(404).json({ error: 'Checklist not found' });
+    const { title, notes = '', due_date = '', due_time = '', priority = 'normal' } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    const validPriority = ['high', 'normal', 'low'].includes(priority) ? priority : 'normal';
+    const maxRow = await db.queryOne('SELECT COALESCE(MAX(sort_order),0) AS m FROM checklist_items WHERE checklist_id = $1', [req.params.id]);
+    const sortOrder = (Number(maxRow?.m) || 0) + 1;
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO checklist_items (id, checklist_id, user_id, title, notes, due_date, due_time, priority, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, req.params.id, uid, String(title).trim(), String(notes), String(due_date), String(due_time), validPriority, sortOrder]
+    );
+    const row = await db.queryOne('SELECT * FROM checklist_items WHERE id = $1', [id]);
+    res.status(201).json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.put('/api/checklists/:id/items/:itemId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const item = await db.queryOne('SELECT * FROM checklist_items WHERE id = $1 AND checklist_id = $2 AND user_id = $3', [req.params.itemId, req.params.id, uid]);
+    if (!item) return res.status(404).json({ error: 'Item not found' });
+    const { title, notes, due_date, due_time, priority, is_checked, sort_order } = req.body || {};
+    const fields = [];
+    const vals = [];
+    let i = 1;
+    if (title !== undefined) { fields.push(`title = $${i++}`); vals.push(String(title).trim()); }
+    if (notes !== undefined) { fields.push(`notes = $${i++}`); vals.push(String(notes)); }
+    if (due_date !== undefined) { fields.push(`due_date = $${i++}`); vals.push(String(due_date)); }
+    if (due_time !== undefined) { fields.push(`due_time = $${i++}`); vals.push(String(due_time)); }
+    if (priority !== undefined && ['high','normal','low'].includes(priority)) { fields.push(`priority = $${i++}`); vals.push(priority); }
+    if (is_checked !== undefined) {
+      fields.push(`is_checked = $${i++}`); vals.push(is_checked ? 1 : 0);
+      fields.push(`completed_at = $${i++}`); vals.push(is_checked ? new Date().toISOString() : null);
+    }
+    if (sort_order !== undefined) { fields.push(`sort_order = $${i++}`); vals.push(Number(sort_order)); }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    vals.push(req.params.itemId);
+    await db.execute(`UPDATE checklist_items SET ${fields.join(', ')} WHERE id = $${i}`, vals);
+    const row = await db.queryOne('SELECT * FROM checklist_items WHERE id = $1', [req.params.itemId]);
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+app.delete('/api/checklists/:id/items/:itemId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const item = await db.queryOne('SELECT id FROM checklist_items WHERE id = $1 AND checklist_id = $2 AND user_id = $3', [req.params.itemId, req.params.id, uid]);
+    if (!item) return res.status(404).json({ error: 'Item not found' });
+    await db.execute('DELETE FROM checklist_items WHERE id = $1', [req.params.itemId]);
+    res.json({ success: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
