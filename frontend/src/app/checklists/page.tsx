@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Archive,
+  Bot,
   Check,
   ChevronRight,
   Circle,
