@@ -24,6 +24,7 @@ import AuthGuard from '@/components/AuthGuard';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 type Priority = 'high' | 'normal' | 'low';
+type AiMessage = { role: 'user' | 'assistant'; content: string };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
