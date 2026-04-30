@@ -16,6 +16,7 @@ import {
   Loader2,
   MoreHorizontal,
   Plus,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
