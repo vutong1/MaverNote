@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Bot, ChevronDown, Loader2, MessageSquarePlus, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, ChevronDown, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -105,6 +105,7 @@ export default function FloatingCeoChat() {
   const [sending, setSending] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
+  const [panelMode, setPanelMode] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Ref to always-current send function — prevents stale closure in event handler
@@ -131,6 +132,22 @@ export default function FloatingCeoChat() {
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
+
+  // ── Panel mode: push page content left ──────────────────────────────────
+  useEffect(() => {
+    const PANEL_W = 'clamp(320px, 33.333vw, 480px)';
+    if (panelMode) {
+      document.documentElement.style.setProperty('--ceo-panel-width', PANEL_W);
+      document.body.classList.add('ceo-panel-open');
+    } else {
+      document.documentElement.style.removeProperty('--ceo-panel-width');
+      document.body.classList.remove('ceo-panel-open');
+    }
+    return () => {
+      document.documentElement.style.removeProperty('--ceo-panel-width');
+      document.body.classList.remove('ceo-panel-open');
+    };
+  }, [panelMode]);
 
   const send = useCallback(async (text: string) => {
     const trimmed = text.trim();
@@ -201,7 +218,8 @@ export default function FloatingCeoChat() {
 
   return (
     <>
-      {!open && (
+      {/* Floating trigger button — hidden when open or in panel mode */}
+      {!open && !panelMode && (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -219,15 +237,30 @@ export default function FloatingCeoChat() {
         </button>
       )}
 
-      {open && (
+      {(open || panelMode) && (
         <div
-          className="fixed z-[9999] w-[380px] max-w-[calc(100vw-2rem)] h-[560px] rounded-3xl shadow-2xl border border-[var(--border-color)] bg-[var(--background)] flex flex-col overflow-hidden"
-          style={{
+          className="fixed z-[9999] bg-[var(--background)] flex flex-col overflow-hidden"
+          style={panelMode ? {
+            /* Panel mode: full-height sidebar on the right */
+            right: 0,
+            top: 0,
+            width: 'clamp(320px, 33.333vw, 480px)',
+            height: '100dvh',
+            borderRadius: 0,
+            borderLeft: '1px solid var(--border-color)',
+            boxShadow: '-4px 0 32px -4px rgba(0,0,0,0.18)',
+          } : {
+            /* Floating mode */
             bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
             right: 'calc(var(--dock-clearance-r, 0px) + 24px)',
+            width: '380px',
+            maxWidth: 'calc(100vw - 2rem)',
+            height: '560px',
             maxHeight: 'calc(100vh - var(--dock-clearance-b, 0px) - var(--dock-clearance-t, 0px) - 48px)',
-            transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1)',
+            borderRadius: '24px',
+            border: '1px solid var(--border-color)',
             boxShadow: '0 24px 60px -12px rgba(0,0,0,0.25)',
+            transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1)',
           }}
         >
           <header
@@ -243,6 +276,30 @@ export default function FloatingCeoChat() {
                 {workspaceId ? `Orchestrating · ${currentWorkspace?.name ?? 'Workspace'}` : 'Select a workspace to chat'}
               </div>
             </div>
+
+            {/* Expand ↔ Minimize panel toggle */}
+            {!panelMode ? (
+              <button
+                type="button"
+                onClick={() => { setPanelMode(true); setOpen(true); }}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+                aria-label="Expand to side panel"
+                title="Open as side panel"
+              >
+                <Maximize2 size={15} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setPanelMode(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+                aria-label="Back to floating"
+                title="Minimize to floating"
+              >
+                <Minimize2 size={15} />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={newSession}
@@ -264,11 +321,11 @@ export default function FloatingCeoChat() {
             </button>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => { setOpen(false); setPanelMode(false); }}
               className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
               aria-label="Close"
             >
-              <ChevronDown size={16} />
+              {panelMode ? <X size={16} /> : <ChevronDown size={16} />}
             </button>
           </header>
 
