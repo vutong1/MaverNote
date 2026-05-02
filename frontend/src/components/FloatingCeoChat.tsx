@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Bot, ChevronDown, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, ChevronDown, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -197,12 +197,6 @@ export default function FloatingCeoChat() {
     return () => window.removeEventListener('ceo-chat-request', handle);
   }, []); // registered once — sendRef handles freshness
 
-  const clearHistory = () => {
-    if (!window.confirm('Clear CEO chat history for this workspace?')) return;
-    setMessages([]);
-    if (workspaceId) localStorage.removeItem(STORAGE_KEY_PREFIX + workspaceId);
-  };
-
   const newSession = () => {
     if (sending) return;
     if (messages.length === 0) return; // already fresh — no-op
@@ -309,15 +303,6 @@ export default function FloatingCeoChat() {
               title="New chat"
             >
               <MessageSquarePlus size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={clearHistory}
-              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
-              aria-label="Clear history"
-              title="Clear history"
-            >
-              <Trash2 size={15} />
             </button>
             <button
               type="button"
