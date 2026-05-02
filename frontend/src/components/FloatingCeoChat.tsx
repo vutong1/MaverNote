@@ -65,7 +65,7 @@ function buildHighlightedHtml(text: string): string {
       ? 'color-mix(in srgb, var(--primary) 13%, transparent)'
       : 'color-mix(in srgb, var(--success) 13%, transparent)';
     parts.push(
-      `<span style="font-weight:700;color:${color};background:${bg};border-radius:3px;padding:0 2px">${escapeHtml(m[0])}</span>`
+      `<span style="font-weight:700;color:${color};background:${bg};border-radius:3px;box-shadow:0 0 0 2px ${bg}">${escapeHtml(m[0])}</span>`
     );
     last = m.index + m[0].length;
   }
