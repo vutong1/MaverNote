@@ -144,7 +144,7 @@ export default function LandingPage() {
 
       {/* ═══════════ NAV ═══════════ */}
       <header
-        className="fixed top-0 inset-x-0 z-50 border-b"
+        className="fixed-header-full fixed top-0 inset-x-0 z-50 border-b"
         style={{
           background: 'color-mix(in srgb, var(--background) 80%, transparent)',
           backdropFilter: 'blur(16px) saturate(180%)',

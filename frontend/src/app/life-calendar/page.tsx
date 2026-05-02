@@ -339,7 +339,7 @@ export default function LifeCalendarPage() {
     >
       {/* Header */}
       <div
-        className="fixed top-0 left-0 right-0 z-40 flex items-center gap-2 sm:gap-3 px-2 sm:px-6 shrink-0 border-b border-[var(--border-color)]"
+        className="fixed-header-full fixed top-0 left-0 right-0 z-40 flex items-center gap-2 sm:gap-3 px-2 sm:px-6 shrink-0 border-b border-[var(--border-color)]"
         style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)', height: isMobile ? 48 : 56 }}
       >
         <button
