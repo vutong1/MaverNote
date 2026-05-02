@@ -46,6 +46,53 @@ function saveHistory(workspaceId: string, msgs: Msg[]) {
   } catch { /* localStorage quota */ }
 }
 
+// ── Tag highlight helpers ────────────────────────────────────────────────────
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function buildHighlightedHtml(text: string): string {
+  if (!text) return '';
+  const TAG_RE = /@Project:"[^"]*"|@Task:#\d+ "[^"]*"/g;
+  const parts: string[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TAG_RE.exec(text)) !== null) {
+    if (m.index > last) parts.push(escapeHtml(text.slice(last, m.index)));
+    const isProject = m[0].startsWith('@Project:');
+    const color = isProject ? 'var(--primary)' : 'var(--success)';
+    const bg = isProject
+      ? 'color-mix(in srgb, var(--primary) 13%, transparent)'
+      : 'color-mix(in srgb, var(--success) 13%, transparent)';
+    parts.push(
+      `<span style="font-weight:700;color:${color};background:${bg};border-radius:3px;padding:0 2px">${escapeHtml(m[0])}</span>`
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(escapeHtml(text.slice(last)));
+  return parts.join('');
+}
+
+function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
+  const patterns = kind === 'project'
+    ? [/\bprojects?\b/gi, /dự\s*án/gi]
+    : [/\btasks?\b/gi, /công\s*việc/gi, /nhiệm\s*vụ/gi];
+  let lastMatch: { index: number; length: number } | null = null;
+  for (const re of patterns) {
+    const r = new RegExp(re.source, 'gi');
+    let m: RegExpExecArray | null;
+    while ((m = r.exec(input)) !== null) {
+      if (!lastMatch || m.index >= lastMatch.index) {
+        lastMatch = { index: m.index, length: m[0].length };
+      }
+    }
+  }
+  if (!lastMatch) return input.trimEnd() + ' ' + tag.trim() + ' ';
+  const before = input.slice(0, lastMatch.index).trimEnd();
+  const after = input.slice(lastMatch.index + lastMatch.length).trimStart();
+  return (before ? before + ' ' : '') + tag.trim() + ' ' + after;
+}
+
 export default function FloatingCeoChat() {
   const pathname = usePathname() || '';
   const { user } = useAuth();
@@ -57,6 +104,7 @@ export default function FloatingCeoChat() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Ref to always-current send function — prevents stale closure in event handler
@@ -294,28 +342,65 @@ export default function FloatingCeoChat() {
                   value={input}
                   workspaceId={workspaceId}
                   open={hintsOpen}
-                  onPick={(text) => setInput(prev => prev + text)}
+                  onPick={(text, kind) => setInput(prev => replaceTriggerWithTag(prev, text, kind))}
                   onDismiss={() => setHintsOpen(false)}
                 />
-                <textarea
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setInput(v);
-                    if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                {/* Textarea wrapper with syntax-highlight mirror */}
+                <div
+                  className="flex-1 rounded-xl border bg-[var(--bg-secondary)] transition-all"
+                  style={{
+                    display: 'grid',
+                    maxHeight: '160px',
+                    overflowY: 'auto',
+                    borderColor: inputFocused ? 'var(--primary)' : 'var(--border-color)',
+                    boxShadow: inputFocused
+                      ? '0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent)'
+                      : undefined,
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void send(input);
-                    }
-                  }}
-                  placeholder="Giao việc cho CEO..."
-                  rows={1}
-                  className="flex-1 resize-none rounded-xl px-3.5 py-2.5 text-[13px] border border-[var(--border-color)] bg-[var(--bg-secondary)] focus:outline-none focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 transition-all max-h-32"
-                  style={{ minHeight: '42px' }}
-                />
+                >
+                  {/* Mirror layer — renders @-tag highlights behind the textarea */}
+                  <div
+                    aria-hidden="true"
+                    className="px-3.5 py-2.5 text-[13px] leading-relaxed pointer-events-none select-none"
+                    style={{
+                      gridArea: '1 / 1',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      overflowWrap: 'break-word',
+                      minHeight: '42px',
+                      color: 'var(--text-primary)',
+                    }}
+                    dangerouslySetInnerHTML={{ __html: buildHighlightedHtml(input) }}
+                  />
+                  {/* Actual textarea: transparent text so the mirror shows through */}
+                  <textarea
+                    ref={inputRef}
+                    value={input}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setInput(v);
+                      if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void send(input);
+                      }
+                    }}
+                    onFocus={() => setInputFocused(true)}
+                    onBlur={() => setInputFocused(false)}
+                    placeholder="Giao việc cho CEO..."
+                    rows={1}
+                    className="resize-none px-3.5 py-2.5 text-[13px] leading-relaxed focus:outline-none bg-transparent"
+                    style={{
+                      gridArea: '1 / 1',
+                      minHeight: '42px',
+                      color: input ? 'transparent' : undefined,
+                      caretColor: 'var(--text-primary)',
+                      overflow: 'hidden',
+                    }}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => void send(input)}
