@@ -325,6 +325,17 @@ function WorkspaceInner() {
     if (viewMode === 'today' && groupBy) setGroupBy(null);
   }, [viewMode, groupBy]);
 
+  // SmartReminder task-click: focus + open detail panel
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const taskId = (e as CustomEvent<string>).detail;
+      setFocusTaskId(taskId);
+      setTaskDetailId(taskId);
+    };
+    window.addEventListener('smart-reminder:focus-task', handler);
+    return () => window.removeEventListener('smart-reminder:focus-task', handler);
+  }, []);
+
   const loadDataRef = useRef(loadData);
   useEffect(() => {
     loadDataRef.current = loadData;
