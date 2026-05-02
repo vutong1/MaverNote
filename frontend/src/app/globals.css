@@ -109,6 +109,12 @@ body.ceo-panel-open {
   overflow-x: hidden;
 }
 
+/* Shift fixed full-width headers to not overlap the CEO side panel */
+body.ceo-panel-open .fixed-header-full {
+  right: var(--ceo-panel-width, 0px) !important;
+  transition: right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1);
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--text-tertiary) transparent;

@@ -298,7 +298,8 @@ export default function SmartReminder() {
           onClick={() => setShowPanel(p => !p)}
           className="fixed top-[66px] z-[55] flex items-center gap-2 rounded-xl px-3 py-2 shadow-xl transition-all duration-200 hover:scale-105 active:scale-95"
           style={{
-            right: 'calc(var(--dock-clearance-r, 0px) + 16px)',
+            right: 'calc(var(--dock-clearance-r, 0px) + var(--ceo-panel-width, 0px) + 16px)',
+            transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)',
             background: 'var(--bg-secondary)',
             border: `1.5px solid ${badgeColor}`,
             boxShadow: `0 0 0 3px color-mix(in srgb, ${badgeColor} 15%, transparent), 0 4px 16px rgba(0,0,0,0.15)`,
@@ -335,7 +336,7 @@ export default function SmartReminder() {
 
       {/* ── Layer 4: Toast stack ── */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-32 right-4 z-[56] flex flex-col gap-2 pointer-events-none">
+        <div className="fixed bottom-32 z-[56] flex flex-col gap-2 pointer-events-none" style={{ right: 'calc(1rem + var(--ceo-panel-width, 0px))', transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)' }}>
           {toasts.map(alert => (
             <ReminderToast
               key={alert.key}
@@ -442,8 +443,8 @@ function ReminderPanel({
     <>
       <div className="fixed inset-0 z-[60] bg-black/30" onClick={onClose} />
       <div
-        className="fixed right-0 top-0 bottom-0 z-[61] w-full max-w-sm flex flex-col shadow-2xl animate-in slide-in-from-right-4 duration-300"
-        style={{ background: 'var(--bg-primary)', borderLeft: '1px solid var(--border-color)' }}
+        className="fixed top-0 bottom-0 z-[61] w-full max-w-sm flex flex-col shadow-2xl animate-in slide-in-from-right-4 duration-300"
+        style={{ right: 'var(--ceo-panel-width, 0px)', background: 'var(--bg-primary)', borderLeft: '1px solid var(--border-color)', transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)' }}
       >
         <div className="flex items-center gap-3 px-5 py-4 border-b border-[var(--border-color)] shrink-0" style={{ background: 'var(--bg-secondary)' }}>
           <AlarmClock size={16} style={{ color: 'var(--primary)' }} />

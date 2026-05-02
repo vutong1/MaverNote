@@ -88,11 +88,12 @@ function dockScaleByDistance(
 // ── Position styles for each edge ───────────────────────────────────────────
 function getWrapperStyle(edge: DockEdge): React.CSSProperties {
   const base: React.CSSProperties = { position: 'fixed', display: 'flex', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
+  const rightTransition = 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)';
   switch (edge) {
     case 'bottom': return { ...base, bottom: EDGE_FLOAT, left: '50%', transform: 'translateX(-50%)', flexDirection: 'column' };
     case 'top':    return { ...base, top: EDGE_FLOAT,    left: '50%', transform: 'translateX(-50%)', flexDirection: 'column-reverse' };
     case 'left':   return { ...base, left: EDGE_FLOAT,   top: '50%',  transform: 'translateY(-50%)', flexDirection: 'row-reverse' };
-    case 'right':  return { ...base, right: EDGE_FLOAT,  top: '50%',  transform: 'translateY(-50%)', flexDirection: 'row' };
+    case 'right':  return { ...base, right: `calc(${EDGE_FLOAT}px + var(--ceo-panel-width, 0px))`, top: '50%', transform: 'translateY(-50%)', flexDirection: 'row', transition: rightTransition };
   }
 }
 
