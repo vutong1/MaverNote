@@ -26,6 +26,7 @@ import {
   PanelRight,
   Landmark,
   ListChecks,
+  GraduationCap,
 } from 'lucide-react';
 
 type LucideIcon = React.ComponentType<{ size: number; strokeWidth: number }>;
@@ -50,6 +51,7 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Users,           label: 'Relationships',  href: '/relationships',  color: '#ff6b35' },
   { Icon: Landmark,        label: 'Assets',         href: '/assets-management', color: '#5ac8fa' },
   { Icon: ListChecks,      label: 'Checklists',     href: '/checklists',     color: '#30d158' },
+  { Icon: GraduationCap,  label: 'Study',          href: '/study',          color: '#5856d6' },
   { Icon: BookOpen,        label: 'Notes',          href: '/notes',          color: '#5856d6' },
   { Icon: Plug,            label: 'Connectors',     href: '/connector',      color: '#30b0c7' },
   { Icon: Bell,            label: 'Notifications',  href: '/notifications',  color: '#ff9500' },

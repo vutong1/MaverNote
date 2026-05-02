@@ -33,6 +33,17 @@ const {
 } = require('./telegram-connector');
 const { normalizeShareScope } = require('./share-scope');
 const { startAutoBackup, runBackup, BACKUP_DIR } = require('./backup-scheduler');
+const {
+  generateQuizWithAI,
+  generateFlashcardsWithAI,
+  sm2Update: studySm2Update,
+  cardRow: studyCardRow,
+  deckRow: studyDeckRow,
+  quizSetRow: studyQuizSetRow,
+  questionRow: studyQuestionRow,
+  subjectRow: studySubjectRow,
+  nodeRow: studyNodeRow,
+} = require('./study-ai-tools');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
 
 function restrictApiTokenToAdminRoutes(req, res, next) {
@@ -3858,7 +3869,7 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     const mergedContext = context && typeof context === 'object' ? { ...context } : {};
     mergedContext.user_id = req.user.id;
     mergedContext.broadcastEntityChange = broadcastEntityChange;
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
@@ -3898,7 +3909,7 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   mergedContext.user_id = req.user.id;
   mergedContext.broadcastEntityChange = broadcastEntityChange;
   try {
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
@@ -6696,6 +6707,850 @@ app.delete('/api/checklists/:id/items/:itemId', requireAuth, writeLimiter, async
     await db.execute('DELETE FROM checklist_items WHERE id = $1', [req.params.itemId]);
     res.json({ success: true });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+// ── Study Feature Routes ─────────────────────────────────────────────────────
+
+// ── Study Subjects ──
+app.get('/api/study/subjects', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const rows = await db.queryAll(
+      'SELECT * FROM study_subjects WHERE user_id = $1 ORDER BY sort_order, created_at',
+      [uid]
+    );
+    // Compute actual total study minutes from sessions
+    const minutesMap = {};
+    if (rows.length > 0) {
+      const ids = rows.map(r => r.id);
+      const mins = await db.queryAll(
+        'SELECT subject_id, SUM(duration_minutes)::int AS total FROM study_sessions WHERE user_id = $1 AND subject_id = ANY($2::uuid[]) GROUP BY subject_id',
+        [uid, ids]
+      );
+      for (const m of mins) minutesMap[m.subject_id] = m.total;
+    }
+    res.json({ subjects: rows.map(r => ({ ...studySubjectRow(r), totalStudyMinutes: minutesMap[r.id] || Number(r.total_study_minutes) })) });
+  } catch (err) {
+    console.error('GET /api/study/subjects error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/subjects', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { name, description, icon, color, target_date, notes } = req.body || {};
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+    if (String(name).trim().length > 200) return res.status(400).json({ error: 'name too long (max 200)' });
+    const id = uuidv4();
+    const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM study_subjects WHERE user_id = $1', [uid]);
+    await db.execute(
+      'INSERT INTO study_subjects (id, user_id, name, description, icon, color, target_date, notes, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, uid, String(name).trim(), description || null, icon || '📚', color || '#5856d6', target_date || null, notes || null, maxOrder.next]
+    );
+    const sub = await db.queryOne('SELECT * FROM study_subjects WHERE id = $1', [id]);
+    res.json(studySubjectRow(sub));
+  } catch (err) {
+    console.error('POST /api/study/subjects error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/study/subjects/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const sub = await db.queryOne('SELECT * FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    const nodes = await db.queryAll('SELECT * FROM study_roadmap_nodes WHERE subject_id = $1 ORDER BY sort_order, created_at', [req.params.id]);
+    const minRow = await db.queryOne('SELECT COALESCE(SUM(duration_minutes),0)::int AS total FROM study_sessions WHERE user_id = $1 AND subject_id = $2', [uid, req.params.id]);
+    res.json({ ...studySubjectRow(sub), totalStudyMinutes: minRow?.total || 0, nodes: nodes.map(studyNodeRow) });
+  } catch (err) {
+    console.error('GET /api/study/subjects/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/study/subjects/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const sub = await db.queryOne('SELECT id FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    const allowed = ['name', 'description', 'icon', 'color', 'status', 'target_date', 'notes', 'sort_order'];
+    const fields = [];
+    const params = [];
+    let idx = 1;
+    for (const k of allowed) {
+      if (req.body[k] !== undefined) {
+        fields.push(`${k} = $${idx++}`);
+        params.push(req.body[k]);
+      }
+    }
+    if (req.body.progress_percent !== undefined) {
+      const pct = Math.max(0, Math.min(100, parseInt(req.body.progress_percent, 10) || 0));
+      fields.push(`progress_percent = $${idx++}`);
+      params.push(pct);
+    }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    params.push(req.params.id);
+    await db.execute(`UPDATE study_subjects SET ${fields.join(', ')} WHERE id = $${idx}`, params);
+    const updated = await db.queryOne('SELECT * FROM study_subjects WHERE id = $1', [req.params.id]);
+    res.json(studySubjectRow(updated));
+  } catch (err) {
+    console.error('PUT /api/study/subjects/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/subjects/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const sub = await db.queryOne('SELECT id FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    await db.execute('DELETE FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/subjects/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Roadmap Nodes ──
+app.get('/api/study/subjects/:id/nodes', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const sub = await db.queryOne('SELECT id FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    const nodes = await db.queryAll('SELECT * FROM study_roadmap_nodes WHERE subject_id = $1 ORDER BY sort_order, created_at', [req.params.id]);
+    res.json({ nodes: nodes.map(studyNodeRow) });
+  } catch (err) {
+    console.error('GET /api/study/subjects/:id/nodes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/subjects/:id/nodes', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const sub = await db.queryOne('SELECT id FROM study_subjects WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    const { title, description, estimated_hours, resources } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM study_roadmap_nodes WHERE subject_id = $1', [req.params.id]);
+    const id = uuidv4();
+    const res_json = Array.isArray(resources) ? JSON.stringify(resources) : '[]';
+    await db.execute(
+      'INSERT INTO study_roadmap_nodes (id, subject_id, user_id, title, description, estimated_hours, resources, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, req.params.id, uid, String(title).trim(), description || null, estimated_hours || null, res_json, maxOrder.next]
+    );
+    const node = await db.queryOne('SELECT * FROM study_roadmap_nodes WHERE id = $1', [id]);
+    res.json(studyNodeRow(node));
+  } catch (err) {
+    console.error('POST /api/study/subjects/:id/nodes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/study/nodes/:nodeId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const node = await db.queryOne('SELECT id, subject_id FROM study_roadmap_nodes WHERE id = $1 AND user_id = $2', [req.params.nodeId, uid]);
+    if (!node) return res.status(404).json({ error: 'Node not found' });
+    const fields = [];
+    const params = [];
+    let idx = 1;
+    const allowed = ['title', 'description', 'status', 'sort_order'];
+    for (const k of allowed) {
+      if (req.body[k] !== undefined) {
+        fields.push(`${k} = $${idx++}`);
+        params.push(req.body[k]);
+      }
+    }
+    if (req.body.estimated_hours !== undefined) {
+      fields.push(`estimated_hours = $${idx++}`);
+      params.push(req.body.estimated_hours === '' ? null : req.body.estimated_hours);
+    }
+    if (req.body.resources !== undefined) {
+      fields.push(`resources = $${idx++}`);
+      params.push(JSON.stringify(req.body.resources));
+    }
+    if (req.body.status === 'completed') {
+      fields.push(`completed_at = $${idx++}`);
+      params.push(new Date().toISOString());
+    } else if (req.body.status && req.body.status !== 'completed') {
+      fields.push(`completed_at = $${idx++}`);
+      params.push(null);
+    }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    params.push(req.params.nodeId);
+    await db.execute(`UPDATE study_roadmap_nodes SET ${fields.join(', ')} WHERE id = $${idx}`, params);
+
+    // Auto-recalculate subject progress
+    const allNodes = await db.queryAll('SELECT status FROM study_roadmap_nodes WHERE subject_id = $1', [node.subject_id]);
+    if (allNodes.length > 0) {
+      const completed = allNodes.filter(n => n.status === 'completed').length;
+      const pct = Math.round((completed / allNodes.length) * 100);
+      await db.execute('UPDATE study_subjects SET progress_percent = $1, updated_at = NOW() WHERE id = $2', [pct, node.subject_id]);
+    }
+
+    const updated = await db.queryOne('SELECT * FROM study_roadmap_nodes WHERE id = $1', [req.params.nodeId]);
+    res.json(studyNodeRow(updated));
+  } catch (err) {
+    console.error('PUT /api/study/nodes/:nodeId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/nodes/:nodeId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const node = await db.queryOne('SELECT id FROM study_roadmap_nodes WHERE id = $1 AND user_id = $2', [req.params.nodeId, uid]);
+    if (!node) return res.status(404).json({ error: 'Node not found' });
+    await db.execute('DELETE FROM study_roadmap_nodes WHERE id = $1', [req.params.nodeId]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/nodes/:nodeId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Study Sessions ──
+app.get('/api/study/sessions', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { subject_id, limit = 50, offset = 0 } = req.query;
+    let sql = 'SELECT ss.*, su.name AS subject_name FROM study_sessions ss LEFT JOIN study_subjects su ON ss.subject_id = su.id WHERE ss.user_id = $1';
+    const params = [uid];
+    let idx = 2;
+    if (subject_id) { sql += ` AND ss.subject_id = $${idx++}`; params.push(subject_id); }
+    sql += ` ORDER BY ss.session_date DESC, ss.created_at DESC LIMIT $${idx++} OFFSET $${idx}`;
+    params.push(Math.min(200, parseInt(limit, 10) || 50), parseInt(offset, 10) || 0);
+    const rows = await db.queryAll(sql, params);
+    res.json({ sessions: rows.map(r => ({
+      id: r.id, subjectId: r.subject_id, subjectName: r.subject_name,
+      durationMinutes: Number(r.duration_minutes), notes: r.notes,
+      sessionDate: r.session_date, startedAt: r.started_at, endedAt: r.ended_at,
+      createdAt: r.created_at,
+    })) });
+  } catch (err) {
+    console.error('GET /api/study/sessions error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/sessions', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { subject_id, duration_minutes, notes, session_date, started_at, ended_at } = req.body || {};
+    if (!subject_id) return res.status(400).json({ error: 'subject_id is required' });
+    const sub = await db.queryOne('SELECT id FROM study_subjects WHERE id = $1 AND user_id = $2', [subject_id, uid]);
+    if (!sub) return res.status(404).json({ error: 'Subject not found' });
+    const dur = Math.max(1, parseInt(duration_minutes, 10) || 0);
+    const date = session_date || new Date().toISOString().split('T')[0];
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO study_sessions (id, user_id, subject_id, duration_minutes, notes, session_date, started_at, ended_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, uid, subject_id, dur, notes || null, date, started_at || null, ended_at || null]
+    );
+    await db.execute(
+      'UPDATE study_subjects SET total_study_minutes = total_study_minutes + $1, updated_at = NOW() WHERE id = $2',
+      [dur, subject_id]
+    );
+    const session = await db.queryOne('SELECT * FROM study_sessions WHERE id = $1', [id]);
+    res.json({ id: session.id, subjectId: session.subject_id, durationMinutes: dur, sessionDate: session.session_date, createdAt: session.created_at });
+  } catch (err) {
+    console.error('POST /api/study/sessions error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/sessions/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const session = await db.queryOne('SELECT * FROM study_sessions WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+    await db.execute('DELETE FROM study_sessions WHERE id = $1', [req.params.id]);
+    // Deduct from subject total
+    if (session.subject_id && session.duration_minutes) {
+      await db.execute(
+        'UPDATE study_subjects SET total_study_minutes = GREATEST(0, total_study_minutes - $1), updated_at = NOW() WHERE id = $2',
+        [session.duration_minutes, session.subject_id]
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/sessions/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Quiz Sets ──
+app.get('/api/study/quizzes', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { subject_id } = req.query;
+    let sql = 'SELECT * FROM quiz_sets WHERE user_id = $1';
+    const params = [uid];
+    if (subject_id) { sql += ' AND subject_id = $2'; params.push(subject_id); }
+    sql += ' ORDER BY created_at DESC';
+    const rows = await db.queryAll(sql, params);
+    res.json({ quizzes: rows.map(studyQuizSetRow) });
+  } catch (err) {
+    console.error('GET /api/study/quizzes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/quizzes', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { title, description, subject_id, source_type = 'manual' } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO quiz_sets (id, user_id, subject_id, title, description, source_type) VALUES ($1,$2,$3,$4,$5,$6)',
+      [id, uid, subject_id || null, String(title).trim(), description || null, source_type]
+    );
+    const quiz = await db.queryOne('SELECT * FROM quiz_sets WHERE id = $1', [id]);
+    res.json(studyQuizSetRow(quiz));
+  } catch (err) {
+    console.error('POST /api/study/quizzes error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/quizzes/generate', requireAuth, aiLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { title, source_text, subject_id, num_questions = 10, difficulty = 'mixed' } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    if (!source_text || !String(source_text).trim()) return res.status(400).json({ error: 'source_text is required' });
+    const cfg = await getAiConfig();
+    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
+    const rt = pickRuntimeConfig(cfg, {});
+    const result = await generateQuizWithAI({
+      title: String(title).trim(),
+      sourceText: String(source_text),
+      numQuestions: Math.min(20, Math.max(5, parseInt(num_questions, 10) || 10)),
+      difficulty,
+      subjectId: subject_id || null,
+      userId: uid,
+      apiKey,
+      model: rt.model,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('POST /api/study/quizzes/generate error:', err);
+    res.status(500).json({ error: err.message || 'Failed to generate quiz' });
+  }
+});
+
+app.get('/api/study/quizzes/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const quiz = await db.queryOne('SELECT * FROM quiz_sets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    const questions = await db.queryAll('SELECT * FROM quiz_questions WHERE quiz_set_id = $1 ORDER BY sort_order', [req.params.id]);
+    const attempts = await db.queryAll('SELECT id, score, total, time_seconds, completed_at FROM quiz_attempts WHERE quiz_set_id = $1 ORDER BY completed_at DESC LIMIT 10', [req.params.id]);
+    res.json({ ...studyQuizSetRow(quiz), questions: questions.map(studyQuestionRow), attempts });
+  } catch (err) {
+    console.error('GET /api/study/quizzes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/quizzes/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const quiz = await db.queryOne('SELECT id FROM quiz_sets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    await db.execute('DELETE FROM quiz_sets WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/quizzes/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Quiz questions CRUD
+app.post('/api/study/quizzes/:id/questions', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const quiz = await db.queryOne('SELECT id FROM quiz_sets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    const { question, options, explanation, difficulty = 'medium' } = req.body || {};
+    if (!question || !String(question).trim()) return res.status(400).json({ error: 'question is required' });
+    if (!Array.isArray(options) || options.length < 2) return res.status(400).json({ error: 'At least 2 options required' });
+    const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM quiz_questions WHERE quiz_set_id = $1', [req.params.id]);
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO quiz_questions (id, quiz_set_id, user_id, question, options, explanation, difficulty, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, req.params.id, uid, String(question).trim(), JSON.stringify(options), explanation || null, difficulty, maxOrder.next]
+    );
+    // Update question_count
+    await db.execute('UPDATE quiz_sets SET question_count = (SELECT COUNT(*) FROM quiz_questions WHERE quiz_set_id = $1), updated_at = NOW() WHERE id = $1', [req.params.id]);
+    const q = await db.queryOne('SELECT * FROM quiz_questions WHERE id = $1', [id]);
+    res.json(studyQuestionRow(q));
+  } catch (err) {
+    console.error('POST /api/study/quizzes/:id/questions error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/study/questions/:qid', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const q = await db.queryOne('SELECT id FROM quiz_questions WHERE id = $1 AND user_id = $2', [req.params.qid, uid]);
+    if (!q) return res.status(404).json({ error: 'Question not found' });
+    const fields = [];
+    const params = [];
+    let idx = 1;
+    if (req.body.question !== undefined) { fields.push(`question = $${idx++}`); params.push(String(req.body.question).trim()); }
+    if (req.body.options !== undefined) { fields.push(`options = $${idx++}`); params.push(JSON.stringify(req.body.options)); }
+    if (req.body.explanation !== undefined) { fields.push(`explanation = $${idx++}`); params.push(req.body.explanation); }
+    if (req.body.difficulty !== undefined) { fields.push(`difficulty = $${idx++}`); params.push(req.body.difficulty); }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    params.push(req.params.qid);
+    await db.execute(`UPDATE quiz_questions SET ${fields.join(', ')} WHERE id = $${idx}`, params);
+    const updated = await db.queryOne('SELECT * FROM quiz_questions WHERE id = $1', [req.params.qid]);
+    res.json(studyQuestionRow(updated));
+  } catch (err) {
+    console.error('PUT /api/study/questions/:qid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/questions/:qid', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const q = await db.queryOne('SELECT id, quiz_set_id FROM quiz_questions WHERE id = $1 AND user_id = $2', [req.params.qid, uid]);
+    if (!q) return res.status(404).json({ error: 'Question not found' });
+    await db.execute('DELETE FROM quiz_questions WHERE id = $1', [req.params.qid]);
+    await db.execute('UPDATE quiz_sets SET question_count = (SELECT COUNT(*) FROM quiz_questions WHERE quiz_set_id = $1), updated_at = NOW() WHERE id = $1', [q.quiz_set_id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/questions/:qid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Quiz attempts
+app.post('/api/study/quizzes/:id/attempts', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const quiz = await db.queryOne('SELECT id FROM quiz_sets WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    const { score, total, time_seconds, answers } = req.body || {};
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO quiz_attempts (id, quiz_set_id, user_id, score, total, time_seconds, answers) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, req.params.id, uid, parseInt(score, 10) || 0, parseInt(total, 10) || 0, parseInt(time_seconds, 10) || 0, JSON.stringify(answers || [])]
+    );
+    // Update best score
+    const scorePct = total > 0 ? Math.round((score / total) * 100 * 100) / 100 : 0;
+    await db.execute(
+      'UPDATE quiz_sets SET last_attempt_at = NOW(), best_score_pct = GREATEST(COALESCE(best_score_pct, 0), $1), updated_at = NOW() WHERE id = $2',
+      [scorePct, req.params.id]
+    );
+    res.json({ id, score, total, scorePct });
+  } catch (err) {
+    console.error('POST /api/study/quizzes/:id/attempts error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Flashcard Decks ──
+app.get('/api/study/flashcards', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { subject_id } = req.query;
+    let sql = 'SELECT fd.*, (SELECT COUNT(*)::int FROM flashcards f WHERE f.deck_id = fd.id) AS card_count, (SELECT COUNT(*)::int FROM flashcards f WHERE f.deck_id = fd.id AND f.next_review_at <= NOW()) AS due_count FROM flashcard_decks fd WHERE fd.user_id = $1';
+    const params = [uid];
+    if (subject_id) { sql += ' AND fd.subject_id = $2'; params.push(subject_id); }
+    sql += ' ORDER BY fd.created_at DESC';
+    const rows = await db.queryAll(sql, params);
+    res.json({ decks: rows.map(r => ({ ...studyDeckRow(r), cardCount: Number(r.card_count), dueCount: Number(r.due_count) })) });
+  } catch (err) {
+    console.error('GET /api/study/flashcards error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/flashcards/decks', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { title, description, subject_id, source_type = 'manual' } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO flashcard_decks (id, user_id, subject_id, title, description, source_type) VALUES ($1,$2,$3,$4,$5,$6)',
+      [id, uid, subject_id || null, String(title).trim(), description || null, source_type]
+    );
+    const deck = await db.queryOne('SELECT * FROM flashcard_decks WHERE id = $1', [id]);
+    res.json(studyDeckRow(deck));
+  } catch (err) {
+    console.error('POST /api/study/flashcards/decks error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/flashcards/generate', requireAuth, aiLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { title, source_text, subject_id, num_cards = 15 } = req.body || {};
+    if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
+    if (!source_text || !String(source_text).trim()) return res.status(400).json({ error: 'source_text is required' });
+    const cfg = await getAiConfig();
+    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
+    const rt = pickRuntimeConfig(cfg, {});
+    const result = await generateFlashcardsWithAI({
+      title: String(title).trim(),
+      sourceText: String(source_text),
+      numCards: Math.min(30, Math.max(5, parseInt(num_cards, 10) || 15)),
+      subjectId: subject_id || null,
+      userId: uid,
+      apiKey,
+      model: rt.model,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('POST /api/study/flashcards/generate error:', err);
+    res.status(500).json({ error: err.message || 'Failed to generate flashcards' });
+  }
+});
+
+app.get('/api/study/flashcards/decks/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const deck = await db.queryOne('SELECT * FROM flashcard_decks WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!deck) return res.status(404).json({ error: 'Deck not found' });
+    const cards = await db.queryAll('SELECT * FROM flashcards WHERE deck_id = $1 ORDER BY sort_order, created_at', [req.params.id]);
+    res.json({ ...studyDeckRow(deck), cards: cards.map(studyCardRow) });
+  } catch (err) {
+    console.error('GET /api/study/flashcards/decks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/study/flashcards/decks/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const deck = await db.queryOne('SELECT id FROM flashcard_decks WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!deck) return res.status(404).json({ error: 'Deck not found' });
+    const fields = [];
+    const params = [];
+    let idx = 1;
+    const allowed = ['title', 'description', 'subject_id'];
+    for (const k of allowed) {
+      if (req.body[k] !== undefined) { fields.push(`${k} = $${idx++}`); params.push(req.body[k]); }
+    }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    params.push(req.params.id);
+    await db.execute(`UPDATE flashcard_decks SET ${fields.join(', ')} WHERE id = $${idx}`, params);
+    const updated = await db.queryOne('SELECT * FROM flashcard_decks WHERE id = $1', [req.params.id]);
+    res.json(studyDeckRow(updated));
+  } catch (err) {
+    console.error('PUT /api/study/flashcards/decks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/flashcards/decks/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const deck = await db.queryOne('SELECT id FROM flashcard_decks WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!deck) return res.status(404).json({ error: 'Deck not found' });
+    await db.execute('DELETE FROM flashcard_decks WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/flashcards/decks/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Individual cards
+app.post('/api/study/flashcards/decks/:id/cards', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const deck = await db.queryOne('SELECT id FROM flashcard_decks WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!deck) return res.status(404).json({ error: 'Deck not found' });
+    const { front, back, hint, difficulty = 'medium', tags } = req.body || {};
+    if (!front || !String(front).trim()) return res.status(400).json({ error: 'front is required' });
+    if (!back || !String(back).trim()) return res.status(400).json({ error: 'back is required' });
+    const maxOrder = await db.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM flashcards WHERE deck_id = $1', [req.params.id]);
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO flashcards (id, deck_id, user_id, front, back, hint, difficulty, tags, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id, req.params.id, uid, String(front).trim(), String(back).trim(), hint || null, difficulty, Array.isArray(tags) ? tags : [], maxOrder.next]
+    );
+    await db.execute('UPDATE flashcard_decks SET card_count = (SELECT COUNT(*) FROM flashcards WHERE deck_id = $1), updated_at = NOW() WHERE id = $1', [req.params.id]);
+    const card = await db.queryOne('SELECT * FROM flashcards WHERE id = $1', [id]);
+    res.json(studyCardRow(card));
+  } catch (err) {
+    console.error('POST /api/study/flashcards/decks/:id/cards error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.put('/api/study/flashcards/cards/:cid', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const card = await db.queryOne('SELECT id FROM flashcards WHERE id = $1 AND user_id = $2', [req.params.cid, uid]);
+    if (!card) return res.status(404).json({ error: 'Card not found' });
+    const fields = [];
+    const params = [];
+    let idx = 1;
+    const allowed = ['front', 'back', 'hint', 'difficulty'];
+    for (const k of allowed) {
+      if (req.body[k] !== undefined) { fields.push(`${k} = $${idx++}`); params.push(req.body[k]); }
+    }
+    if (req.body.tags !== undefined) { fields.push(`tags = $${idx++}`); params.push(Array.isArray(req.body.tags) ? req.body.tags : []); }
+    if (fields.length === 0) return res.status(400).json({ error: 'No fields to update' });
+    fields.push(`updated_at = NOW()`);
+    params.push(req.params.cid);
+    await db.execute(`UPDATE flashcards SET ${fields.join(', ')} WHERE id = $${idx}`, params);
+    const updated = await db.queryOne('SELECT * FROM flashcards WHERE id = $1', [req.params.cid]);
+    res.json(studyCardRow(updated));
+  } catch (err) {
+    console.error('PUT /api/study/flashcards/cards/:cid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/flashcards/cards/:cid', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const card = await db.queryOne('SELECT id, deck_id FROM flashcards WHERE id = $1 AND user_id = $2', [req.params.cid, uid]);
+    if (!card) return res.status(404).json({ error: 'Card not found' });
+    await db.execute('DELETE FROM flashcards WHERE id = $1', [req.params.cid]);
+    await db.execute('UPDATE flashcard_decks SET card_count = (SELECT COUNT(*) FROM flashcards WHERE deck_id = $1), updated_at = NOW() WHERE id = $1', [card.deck_id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/flashcards/cards/:cid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// SM-2 review endpoint
+app.post('/api/study/flashcards/cards/:cid/review', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const card = await db.queryOne('SELECT * FROM flashcards WHERE id = $1 AND user_id = $2', [req.params.cid, uid]);
+    if (!card) return res.status(404).json({ error: 'Card not found' });
+    const rating = parseInt(req.body.rating, 10); // 0=Again, 1=Hard, 2=Good, 3=Easy
+    if (isNaN(rating) || rating < 0 || rating > 3) return res.status(400).json({ error: 'rating must be 0-3' });
+    const updates = studySm2Update(card, rating);
+    await db.execute(
+      'UPDATE flashcards SET interval_days=$1, easiness_factor=$2, repetitions=$3, next_review_at=$4, last_reviewed_at=$5, updated_at=NOW() WHERE id=$6',
+      [updates.interval_days, updates.easiness_factor, updates.repetitions, updates.next_review_at, updates.last_reviewed_at, req.params.cid]
+    );
+    const updated = await db.queryOne('SELECT * FROM flashcards WHERE id = $1', [req.params.cid]);
+    res.json(studyCardRow(updated));
+  } catch (err) {
+    console.error('POST /api/study/flashcards/cards/:cid/review error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Due cards for review
+app.get('/api/study/flashcards/due', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { deck_id, limit = 20 } = req.query;
+    let sql = 'SELECT * FROM flashcards WHERE user_id = $1 AND next_review_at <= NOW()';
+    const params = [uid];
+    let idx = 2;
+    if (deck_id) { sql += ` AND deck_id = $${idx++}`; params.push(deck_id); }
+    sql += ` ORDER BY next_review_at LIMIT $${idx}`;
+    params.push(Math.min(100, parseInt(limit, 10) || 20));
+    const rows = await db.queryAll(sql, params);
+    res.json({ cards: rows.map(studyCardRow), count: rows.length });
+  } catch (err) {
+    console.error('GET /api/study/flashcards/due error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Research Sessions ──
+app.get('/api/study/research', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const rows = await db.queryAll(
+      'SELECT id, subject_id, title, created_at, updated_at FROM study_research_sessions WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 50',
+      [uid]
+    );
+    res.json({ sessions: rows.map(r => ({ id: r.id, subjectId: r.subject_id, title: r.title, messages: [], createdAt: r.created_at, updatedAt: r.updated_at })) });
+  } catch (err) {
+    console.error('GET /api/study/research error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/research', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const { title = 'Research Session', subject_id } = req.body || {};
+    const id = uuidv4();
+    await db.execute(
+      'INSERT INTO study_research_sessions (id, user_id, subject_id, title) VALUES ($1,$2,$3,$4)',
+      [id, uid, subject_id || null, String(title).slice(0, 200)]
+    );
+    const session = await db.queryOne('SELECT * FROM study_research_sessions WHERE id = $1', [id]);
+    res.json({ id: session.id, title: session.title, subjectId: session.subject_id, messages: [], createdAt: session.created_at, updatedAt: session.updated_at });
+  } catch (err) {
+    console.error('POST /api/study/research error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/study/research/:id', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const session = await db.queryOne('SELECT * FROM study_research_sessions WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!session) return res.status(404).json({ error: 'Research session not found' });
+    const messages = Array.isArray(session.messages) ? session.messages : (typeof session.messages === 'string' ? JSON.parse(session.messages || '[]') : []);
+    res.json({ id: session.id, title: session.title, subjectId: session.subject_id, messages, createdAt: session.created_at, updatedAt: session.updated_at });
+  } catch (err) {
+    console.error('GET /api/study/research/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/study/research/:id/chat', requireAuth, aiLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const session = await db.queryOne('SELECT * FROM study_research_sessions WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!session) return res.status(404).json({ error: 'Research session not found' });
+    const { message } = req.body || {};
+    if (!message || !String(message).trim()) return res.status(400).json({ error: 'message is required' });
+
+    const cfg = await getAiConfig();
+    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
+    const rt = pickRuntimeConfig(cfg, {});
+
+    const existingMessages = Array.isArray(session.messages) ? session.messages : (typeof session.messages === 'string' ? JSON.parse(session.messages || '[]') : []);
+    const newUserMsg = { role: 'user', content: String(message).trim(), created_at: new Date().toISOString() };
+    const history = [...existingMessages, newUserMsg];
+
+    // Build messages for OpenAI (last 20 for context)
+    const recentHistory = history.slice(-20);
+    const openaiMessages = [
+      {
+        role: 'system',
+        content: `You are an expert Research and Study Agent. Your job is to help users deeply understand topics through:
+1. Clear, structured explanations with examples
+2. Breaking down complex concepts into digestible parts
+3. Suggesting learning paths and resources
+4. Answering questions at the appropriate depth level
+5. Creating summaries, mind-map structures, and key takeaways
+6. Connecting concepts to real-world applications
+7. Identifying knowledge gaps and suggesting next steps
+
+Always provide well-structured, educational responses using markdown formatting.
+Use headers, bullet points, code blocks (when relevant), and emphasis to improve readability.
+If asked to research a topic, provide: overview, key concepts, practical applications, learning resources, and common misconceptions.
+ALWAYS reply in the same language the user uses (Vietnamese or English).`,
+      },
+      ...recentHistory.map(m => ({ role: m.role, content: m.content })),
+    ];
+
+    const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: rt.model || 'gpt-4o-mini',
+        messages: openaiMessages,
+        temperature: 0.4,
+        max_tokens: 4000,
+      }),
+      signal: AbortSignal.timeout(60000),
+    });
+
+    if (!aiRes.ok) {
+      const errText = await aiRes.text().catch(() => '');
+      return res.status(502).json({ error: `AI request failed: ${aiRes.status} ${errText.slice(0, 200)}` });
+    }
+
+    const aiData = await aiRes.json();
+    const aiContent = aiData.choices?.[0]?.message?.content || '';
+    const assistantMsg = { role: 'assistant', content: aiContent, created_at: new Date().toISOString() };
+    const updatedHistory = [...history, assistantMsg];
+
+    // Persist messages
+    await db.execute(
+      'UPDATE study_research_sessions SET messages = $1, updated_at = NOW() WHERE id = $2',
+      [JSON.stringify(updatedHistory), req.params.id]
+    );
+
+    res.json({ message: assistantMsg, model: rt.model });
+  } catch (err) {
+    console.error('POST /api/study/research/:id/chat error:', err);
+    res.status(500).json({ error: err.message || 'Internal server error' });
+  }
+});
+
+app.delete('/api/study/research/:id', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const session = await db.queryOne('SELECT id FROM study_research_sessions WHERE id = $1 AND user_id = $2', [req.params.id, uid]);
+    if (!session) return res.status(404).json({ error: 'Research session not found' });
+    await db.execute('DELETE FROM study_research_sessions WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('DELETE /api/study/research/:id error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Study Stats ──
+app.get('/api/study/stats', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.id;
+    const subjectCount = await db.queryOne('SELECT COUNT(*)::int AS n FROM study_subjects WHERE user_id = $1', [uid]);
+    const sessionStats = await db.queryOne(
+      'SELECT COUNT(*)::int AS sessions, COALESCE(SUM(duration_minutes),0)::int AS total_minutes FROM study_sessions WHERE user_id = $1',
+      [uid]
+    );
+    const quizCount = await db.queryOne('SELECT COUNT(*)::int AS n FROM quiz_sets WHERE user_id = $1', [uid]);
+    const cardCount = await db.queryOne('SELECT COUNT(*)::int AS n FROM flashcards WHERE user_id = $1', [uid]);
+    const dueCards = await db.queryOne('SELECT COUNT(*)::int AS n FROM flashcards WHERE user_id = $1 AND next_review_at <= NOW()', [uid]);
+    const recentSessions = await db.queryAll(
+      'SELECT session_date::text, SUM(duration_minutes)::int AS minutes FROM study_sessions WHERE user_id = $1 AND session_date >= CURRENT_DATE - INTERVAL \'30 days\' GROUP BY session_date ORDER BY session_date',
+      [uid]
+    );
+    const streakData = await db.queryAll(
+      'SELECT DISTINCT session_date::text FROM study_sessions WHERE user_id = $1 AND session_date >= CURRENT_DATE - INTERVAL \'60 days\' ORDER BY session_date DESC',
+      [uid]
+    );
+    // Calculate streak
+    let streak = 0;
+    const today = new Date();
+    for (let i = 0; i < streakData.length; i++) {
+      const d = new Date(streakData[i].session_date);
+      const expected = new Date(today);
+      expected.setDate(expected.getDate() - i);
+      if (d.toISOString().split('T')[0] === expected.toISOString().split('T')[0]) streak++;
+      else break;
+    }
+    res.json({
+      subjects: subjectCount?.n || 0,
+      totalSessions: sessionStats?.sessions || 0,
+      totalMinutes: sessionStats?.total_minutes || 0,
+      quizSets: quizCount?.n || 0,
+      flashcards: cardCount?.n || 0,
+      dueFlashcards: dueCards?.n || 0,
+      recentActivity: recentSessions,
+      currentStreak: streak,
+    });
+  } catch (err) {
+    console.error('GET /api/study/stats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 app.use((req, res) => {

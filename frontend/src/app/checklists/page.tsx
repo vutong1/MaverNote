@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -17,7 +16,6 @@ import {
   MoreHorizontal,
   Plus,
   Search,
-  Send,
   Trash2,
   X,
 } from 'lucide-react';
@@ -27,7 +25,6 @@ import AuthGuard from '@/components/AuthGuard';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 type Priority = 'high' | 'normal' | 'low';
-type AiMessage = { role: 'user' | 'assistant'; content: string };
 type FilterTab = 'all' | 'active' | 'completed';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -229,33 +226,24 @@ function ChecklistsContent() {
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQ, setSearchQ] = useState('');
 
-  // AI chat
-  const [showAiPanel, setShowAiPanel] = useState(false);
-  const [aiMessages, setAiMessages] = useState<AiMessage[]>([]);
-  const [aiInput, setAiInput] = useState('');
-  const [aiStreaming, setAiStreaming] = useState(false);
-  const aiScrollRef = useRef<HTMLDivElement>(null);
-
   // Sidebar project context menu
   const [sidebarMenu, setSidebarMenu] = useState<string | null>(null);
   const sidebarMenuRef = useRef<HTMLDivElement>(null);
 
   // ── Data loading ───────────────────────────────────────────────────────────
 
-  const loadProjects = useCallback(async () => {
-    setLoading(true);
+  const loadProjects = useCallback(async (keepSelection = false) => {
+    if (!keepSelection) setLoading(true);
     try {
       const { projects: p } = await api.checklistProjects.list();
       setProjects(p);
-      if (p.length > 0 && !selectedProject) {
-        setSelectedProject(p[0]);
-      } else if (selectedProject) {
-        const updated = p.find(x => x.id === selectedProject.id);
-        if (updated) setSelectedProject(updated);
-      }
+      setSelectedProject(prev => {
+        if (prev) return p.find(x => x.id === prev.id) ?? prev;
+        return p[0] ?? null;
+      });
     } catch { /* silent */ }
-    setLoading(false);
-  }, [selectedProject]);
+    if (!keepSelection) setLoading(false);
+  }, []);
 
   const loadChecklists = useCallback(async (projectId: string) => {
     try {
@@ -309,13 +297,6 @@ function ChecklistsContent() {
     return () => document.removeEventListener('mousedown', onDown);
   }, [sidebarMenu]);
 
-  // Scroll AI panel to bottom on new message
-  useEffect(() => {
-    if (aiScrollRef.current) {
-      aiScrollRef.current.scrollTop = aiScrollRef.current.scrollHeight;
-    }
-  }, [aiMessages, aiStreaming]);
-
   const toggleExpand = useCallback(async (cl: Checklist) => {
     setExpandedChecklists(prev => {
       const next = new Set(prev);
@@ -337,32 +318,6 @@ function ChecklistsContent() {
       await loadItems(clId);
     }
   }, [expandedChecklists, itemsByChecklist, loadItems]);
-
-  // ── AI Chat ──────────────────────────────────────────────────────────────────
-
-  async function sendAiChat() {
-    if (!aiInput.trim() || aiStreaming) return;
-    const text = aiInput.trim();
-    setAiInput('');
-    const newMsgs: AiMessage[] = [...aiMessages, { role: 'user', content: text }];
-    setAiMessages(newMsgs);
-    setAiStreaming(true);
-    try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ messages: newMsgs, context: { assistant_mode: 'checklists' } }),
-      });
-      if (!res.ok) throw new Error('AI request failed');
-      const data = await res.json() as { reply: string };
-      setAiMessages([...newMsgs, { role: 'assistant', content: data.reply }]);
-    } catch (e: unknown) {
-      setAiMessages([...newMsgs, { role: 'assistant', content: `Sorry, I could not process that. ${e instanceof Error ? e.message : ''}` }]);
-    } finally {
-      setAiStreaming(false);
-    }
-  }
 
   // ── Project CRUD ───────────────────────────────────────────────────────────
 
@@ -741,7 +696,7 @@ function ChecklistsContent() {
             )}
           </div>
 
-          {/* Right: search + AI toggle + new checklist */}
+          {/* Right: search + new checklist */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {selectedProject && (
               <>
@@ -764,21 +719,6 @@ function ChecklistsContent() {
                     </button>
                   )}
                 </div>
-
-                {/* AI toggle */}
-                <button
-                  onClick={() => setShowAiPanel(v => !v)}
-                  title="Checklist AI"
-                  style={{
-                    padding: '7px 10px', borderRadius: 10,
-                    border: `1px solid ${showAiPanel ? '#30d158' : 'var(--border-color)'}`,
-                    background: showAiPanel ? 'color-mix(in srgb, #30d158 15%, transparent)' : 'transparent',
-                    cursor: 'pointer', color: showAiPanel ? '#30d158' : 'var(--text-secondary)',
-                    display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 500,
-                  }}
-                >
-                  <CheckCircle2 size={15} /> AI
-                </button>
 
                 {/* New checklist */}
                 <button
@@ -853,19 +793,6 @@ function ChecklistsContent() {
           )}
         </div>
       </main>
-
-      {/* ── AI Chat Panel ── */}
-      {showAiPanel && (
-        <AiChatPanel
-          messages={aiMessages}
-          input={aiInput}
-          streaming={aiStreaming}
-          scrollRef={aiScrollRef}
-          onInput={setAiInput}
-          onSend={sendAiChat}
-          onClose={() => setShowAiPanel(false)}
-        />
-      )}
 
       {/* ── Modals ── */}
 
@@ -1039,7 +966,6 @@ function ChecklistsContent() {
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
         aside::-webkit-scrollbar { width: 4px; }
         aside::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
         .proj-item:hover .proj-menu-btn { opacity: 1 !important; }
@@ -1374,101 +1300,6 @@ function PrioritySelect({ value, onChange }: { value: Priority; onChange: (v: Pr
           {PRIORITY_LABEL[p]}
         </button>
       ))}
-    </div>
-  );
-}
-
-// ── AI Chat Panel ─────────────────────────────────────────────────────────────
-
-function AiChatPanel({ messages, input, streaming, scrollRef, onInput, onSend, onClose }: {
-  messages: AiMessage[];
-  input: string;
-  streaming: boolean;
-  scrollRef: React.RefObject<HTMLDivElement | null>;
-  onInput: (v: string) => void;
-  onSend: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div style={{
-      width: 340, flexShrink: 0, borderLeft: '1px solid var(--border-color)',
-      display: 'flex', flexDirection: 'column', background: 'var(--card-bg)',
-    }}>
-      {/* AI header */}
-      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ width: 28, height: 28, borderRadius: 9, background: 'color-mix(in srgb, #30d158 20%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Bot size={16} style={{ color: '#30d158' }} />
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Checklist AI</div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>Your productivity assistant</div>
-        </div>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)', padding: 4, borderRadius: 8 }}>
-          <X size={16} />
-        </button>
-      </div>
-
-      {/* Messages */}
-      <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {messages.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-tertiary)', fontSize: 13 }}>
-            <Bot size={32} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
-            <p style={{ margin: 0, fontWeight: 500 }}>Checklist Assistant</p>
-            <p style={{ margin: '4px 0 0', fontSize: 12 }}>Ask me to create projects,<br/>checklists, or manage items.</p>
-            <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {[
-                'Create a "Work" project with morning routine checklist',
-                'Add 5 items to my daily workout checklist',
-                'Mark all items in my shopping list as done',
-              ].map(ex => (
-                <button key={ex} onClick={() => onInput(ex)} style={{
-                  background: 'var(--sidebar-hover)', border: '1px solid var(--border-color)',
-                  borderRadius: 10, padding: '7px 10px', cursor: 'pointer',
-                  fontSize: 12, color: 'var(--text-secondary)', textAlign: 'left',
-                }}>
-                  {ex}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} style={{
-            display: 'flex', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start',
-          }}>
-            <div style={{
-              maxWidth: '85%', padding: '9px 12px', borderRadius: 14,
-              background: m.role === 'user' ? 'var(--primary)' : 'var(--sidebar-hover)',
-              color: m.role === 'user' ? '#fff' : 'var(--text-primary)',
-              fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-            }}>
-              {m.content}
-              {i === messages.length - 1 && streaming && m.role === 'assistant' && (
-                <span style={{ display: 'inline-block', width: 6, height: 14, background: 'var(--primary)', borderRadius: 2, marginLeft: 4, animation: 'blink 1s step-end infinite', verticalAlign: 'middle' }} />
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Input */}
-      <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8 }}>
-        <input
-          style={{ flex: 1, padding: '9px 12px', borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--sidebar-hover)', color: 'var(--text-primary)', fontSize: 13, outline: 'none' }}
-          placeholder="Ask AI..."
-          value={input}
-          onChange={e => onInput(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSend(); } }}
-          disabled={streaming}
-        />
-        <button
-          onClick={onSend}
-          disabled={streaming || !input.trim()}
-          style={{ width: 38, height: 38, borderRadius: 12, border: 'none', background: 'var(--primary)', color: '#fff', cursor: streaming || !input.trim() ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: streaming || !input.trim() ? 0.5 : 1 }}
-        >
-          {streaming ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={16} />}
-        </button>
-      </div>
     </div>
   );
 }

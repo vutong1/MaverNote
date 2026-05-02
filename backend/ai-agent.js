@@ -10,6 +10,7 @@ const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
 const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('./assets-ai-tools');
 const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tools');
+const { getStudyTools, executeStudyTool } = require('./study-ai-tools');
 
 // Storage quota helpers (mirrors server.js logic, uses same DB)
 async function aiCheckStorageQuota(userId, estimatedBytes) {
@@ -1313,6 +1314,11 @@ async function executeTool(name, rawArgs, context) {
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Checklist Assistant' };
     return executeChecklistTool(name, args, uid);
   }
+  if (context?.assistant_mode === 'study') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Study Assistant' };
+    return executeStudyTool(name, args, uid);
+  }
   const workspaceId = context?.workspace_id || '';
   try {
     switch (name) {
@@ -2330,6 +2336,9 @@ function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'checklist') {
     return getChecklistTools();
   }
+  if (context?.assistant_mode === 'study') {
+    return getStudyTools();
+  }
   let disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
     const all = getTools([]);
@@ -2358,6 +2367,24 @@ You do not perform the actions yourself. You must use the delegate_to_agent tool
   else if (context?.assistant_mode === 'relationship') base = buildRelationshipSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'assets') base = buildAssetsSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'checklist') base = buildChecklistSystemPrompt(context, cfg);
+  else if (context?.assistant_mode === 'study') base = `You are an expert Study Assistant integrated into a personal learning management system.
+You help users track their learning journey, create quizzes, manage flashcards, and research topics.
+
+Your capabilities include:
+- Managing study subjects and roadmap nodes (topics to learn)
+- Tracking study sessions and time
+- Creating and reviewing quiz sets with questions
+- Managing flashcard decks with spaced repetition
+- Providing research assistance and explaining concepts
+
+Guidelines:
+- Be educational, clear, and encouraging
+- Use structured responses with Markdown for readability
+- When creating quizzes or flashcards, ensure questions/cards are pedagogically sound
+- Suggest spaced repetition strategies when discussing flashcards
+- Provide explanations at the appropriate depth based on context
+- ALWAYS reply in the same language the user uses (Vietnamese or English)
+- The user_id is fixed server-side; only act on this user's data.`;
   else base = buildSystemPrompt(context, cfg);
   const override = context?.custom_agent_override;
   if (override && (override.system_prompt || override.name)) {
