@@ -34,8 +34,8 @@ function detectKind(text: string): HintKind | null {
 export interface MentionHintsProps {
   value: string;
   workspaceId: string;
-  /** Text to append to the existing input (the parent replaces input value). */
-  onPick: (insertion: string) => void;
+  /** Text to insert; kind tells the parent which trigger word to replace. */
+  onPick: (insertion: string, kind: HintKind) => void;
   /** Called when the popover should close (e.g. after pick, or dismiss). */
   onDismiss: () => void;
   /**
@@ -113,11 +113,11 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
   }, [tasks, searchQuery, searchMode]);
 
   const handlePickProject = (p: Category) => {
-    onPick(` @Project:"${p.name}" `);
+    onPick(` @Project:"${p.name}" `, 'project');
     onDismiss();
   };
   const handlePickTask = (t: Task) => {
-    onPick(` @Task:#${t.task_number} "${t.title}" `);
+    onPick(` @Task:#${t.task_number} "${t.title}" `, 'task');
     onDismiss();
   };
 

@@ -118,6 +118,53 @@ const SUGGESTIONS: Array<{
   },
 ];
 
+// ── Tag highlight helpers ────────────────────────────────────────────────────
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function buildHighlightedHtml(text: string): string {
+  if (!text) return '';
+  const TAG_RE = /@Project:"[^"]*"|@Task:#\d+ "[^"]*"/g;
+  const parts: string[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TAG_RE.exec(text)) !== null) {
+    if (m.index > last) parts.push(escapeHtml(text.slice(last, m.index)));
+    const isProject = m[0].startsWith('@Project:');
+    const color = isProject ? 'var(--primary)' : 'var(--success)';
+    const bg = isProject
+      ? 'color-mix(in srgb, var(--primary) 13%, transparent)'
+      : 'color-mix(in srgb, var(--success) 13%, transparent)';
+    parts.push(
+      `<span style="font-weight:700;color:${color};background:${bg};border-radius:3px;padding:0 2px">${escapeHtml(m[0])}</span>`
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(escapeHtml(text.slice(last)));
+  return parts.join('');
+}
+
+function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
+  const patterns = kind === 'project'
+    ? [/\bprojects?\b/gi, /dự\s*án/gi]
+    : [/\btasks?\b/gi, /công\s*việc/gi, /nhiệm\s*vụ/gi];
+  let lastMatch: { index: number; length: number } | null = null;
+  for (const re of patterns) {
+    const r = new RegExp(re.source, 'gi');
+    let m: RegExpExecArray | null;
+    while ((m = r.exec(input)) !== null) {
+      if (!lastMatch || m.index >= lastMatch.index) {
+        lastMatch = { index: m.index, length: m[0].length };
+      }
+    }
+  }
+  if (!lastMatch) return input.trimEnd() + ' ' + tag.trim() + ' ';
+  const before = input.slice(0, lastMatch.index).trimEnd();
+  const after = input.slice(lastMatch.index + lastMatch.length).trimStart();
+  return (before ? before + ' ' : '') + tag.trim() + ' ' + after;
+}
+
 export default function CeoPage() {
   return (
     <AuthGuard>
@@ -466,23 +513,46 @@ function CeoInner() {
                 value={input}
                 workspaceId={workspaceId}
                 open={hintsOpen}
-                onPick={(text) => setInput(prev => prev + text)}
+                onPick={(text, kind) => setInput(prev => replaceTriggerWithTag(prev, text, kind))}
                 onDismiss={() => setHintsOpen(false)}
               />
-              <textarea
-                ref={inputRef}
-                value={input}
-                onChange={e => {
-                  const v = e.target.value;
-                  setInput(v);
-                  if (HINT_TRIGGER.test(v)) setHintsOpen(true);
-                }}
-                onKeyDown={onKeyDown}
-                placeholder={workspaceId ? 'Tell your CEO what to do...' : 'Select a workspace to start chatting'}
-                disabled={!workspaceId || sending}
-                rows={1}
-                className="flex-1 bg-transparent resize-none px-4 py-3.5 text-[14px] leading-relaxed focus:outline-none placeholder:text-[var(--text-tertiary)] disabled:opacity-60 max-h-[220px]"
-              />
+              {/* Textarea wrapper with highlight mirror */}
+              <div className="flex-1" style={{ display: 'grid', maxHeight: '220px', overflowY: 'auto' }}>
+                <div
+                  aria-hidden="true"
+                  className="px-4 py-3.5 text-[14px] leading-relaxed pointer-events-none select-none"
+                  style={{
+                    gridArea: '1 / 1',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'break-word',
+                    minHeight: '52px',
+                    color: 'var(--text-primary)',
+                  }}
+                  dangerouslySetInnerHTML={{ __html: buildHighlightedHtml(input) }}
+                />
+                <textarea
+                  ref={inputRef}
+                  value={input}
+                  onChange={e => {
+                    const v = e.target.value;
+                    setInput(v);
+                    if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                  }}
+                  onKeyDown={onKeyDown}
+                  placeholder={workspaceId ? 'Tell your CEO what to do...' : 'Select a workspace to start chatting'}
+                  disabled={!workspaceId || sending}
+                  rows={1}
+                  className="bg-transparent resize-none px-4 py-3.5 text-[14px] leading-relaxed focus:outline-none placeholder:text-[var(--text-tertiary)] disabled:opacity-60"
+                  style={{
+                    gridArea: '1 / 1',
+                    minHeight: '52px',
+                    color: input ? 'transparent' : undefined,
+                    caretColor: 'var(--text-primary)',
+                    overflow: 'hidden',
+                  }}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => void send(input)}
