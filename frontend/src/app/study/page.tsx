@@ -39,6 +39,17 @@ export default function StudyPage() {
   const { user, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<Tab>('subjects');
 
+  // Force dark theme while on this page so the dock & CSS variables match
+  // the page's dark design, regardless of the user's global theme preference.
+  useEffect(() => {
+    const prev = document.documentElement.getAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', 'dark');
+    return () => {
+      if (prev) document.documentElement.setAttribute('data-theme', prev);
+      else document.documentElement.removeAttribute('data-theme');
+    };
+  }, []);
+
   if (authLoading) return (
     <div className="flex items-center justify-center h-screen bg-[#0f0f0f]">
       <Loader2 className="w-8 h-8 animate-spin text-purple-400" />
