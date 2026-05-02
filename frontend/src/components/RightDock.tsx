@@ -88,15 +88,16 @@ function dockScaleByDistance(
 // ── Position styles for each edge ───────────────────────────────────────────
 function getWrapperStyle(edge: DockEdge): React.CSSProperties {
   const base: React.CSSProperties = { position: 'fixed', display: 'flex', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
-  const hTransition = 'left 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)';
+  const hTransition = 'left 0.38s cubic-bezier(0.34, 1.2, 0.64, 1), max-width 0.3s ease';
   const rTransition = 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)';
-  // For horizontal docks (bottom/top): center within the available viewport space
-  // (viewport minus the CEO side panel width). left: 50% on fixed is always
-  // relative to the full viewport, so we subtract half the panel width manually.
-  const hCenter = 'calc((100vw - var(--ceo-panel-width, 0px)) / 2)';
+  // For horizontal docks (bottom/top): center within the content area
+  // (between sidebar right edge and CEO panel left edge).
+  // fixed left:50% is always relative to full viewport, so we offset manually.
+  const hCenter = 'calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px)) / 2)';
+  const hMaxW = 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)';
   switch (edge) {
-    case 'bottom': return { ...base, bottom: EDGE_FLOAT, left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column', transition: hTransition };
-    case 'top':    return { ...base, top: EDGE_FLOAT,    left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column-reverse', transition: hTransition };
+    case 'bottom': return { ...base, bottom: EDGE_FLOAT, left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column', transition: hTransition, maxWidth: hMaxW };
+    case 'top':    return { ...base, top: EDGE_FLOAT,    left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column-reverse', transition: hTransition, maxWidth: hMaxW };
     case 'left':   return { ...base, left: EDGE_FLOAT,   top: '50%',   transform: 'translateY(-50%)', flexDirection: 'row-reverse' };
     case 'right':  return { ...base, right: `calc(${EDGE_FLOAT}px + var(--ceo-panel-width, 0px))`, top: '50%', transform: 'translateY(-50%)', flexDirection: 'row', transition: rTransition };
   }
@@ -412,7 +413,7 @@ export default function RightDock() {
           gap: effectiveGap,
           fixedH: !isMobile && isHoriz ? effectiveBase + 22 : undefined,
           fixedW: !isMobile && !isHoriz ? effectiveBase + 22 : undefined,
-          maxW: isMobile && isHoriz ? 'calc(100vw - 24px)' : undefined,
+          maxW: isMobile && isHoriz ? 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)' : undefined,
           maxH: isMobile && !isHoriz ? 'calc(100vh - 80px)' : undefined,
         })}
         aria-hidden={collapsed}

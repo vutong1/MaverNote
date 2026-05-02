@@ -727,15 +727,21 @@ export default function Sidebar({
     ? 'w-[56px] min-w-[56px]'
     : 'w-[260px] min-w-[260px]';
 
+  // Publish sidebar width so the dock can avoid overlapping it
+  useEffect(() => {
+    const w = collapsed ? 56 : 260;
+    document.documentElement.style.setProperty('--sidebar-width', `${w}px`);
+    return () => document.documentElement.style.removeProperty('--sidebar-width');
+  }, [collapsed]);
+
   return (
     <aside
-      className={`${asideClass} flex flex-col h-full transition-[width,padding-bottom] duration-300 ease-out`}
+      className={`${asideClass} flex flex-col h-full transition-[width] duration-300 ease-out`}
       style={{
         background: 'var(--sidebar-bg)',
         backdropFilter: 'var(--vibrancy)',
         WebkitBackdropFilter: 'var(--vibrancy)',
         borderRight: '1px solid var(--border-color)',
-        paddingBottom: 'var(--dock-clearance-b, 0px)',
       }}
     >
       <div className="p-3 pb-2.5">
