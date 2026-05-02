@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
@@ -13,7 +13,6 @@ import {
   Gem, Cpu, FileText, Package,
   Search, Filter, SlidersHorizontal,
   Loader2, AlertCircle, CheckCircle2,
-  MessageSquare, Send, Bot,
   Calendar, MapPin, Tag, Shield, Hash, Percent,
   DollarSign, Landmark, ChevronDown, ChevronUp,
   RotateCcw, Clock,
@@ -92,10 +91,6 @@ const EMPTY_FORM = {
 
 interface ValuationDraft { value: string; note: string; valuation_date: string }
 
-// ── Chat message ─────────────────────────────────────────────────────────────
-
-interface ChatMessage { role: 'user' | 'assistant'; content: string }
-
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function AssetsManagementPage() {
@@ -135,13 +130,6 @@ export default function AssetsManagementPage() {
   const [confirmDelete, setConfirmDelete] = useState<AssetRecord | null>(null);
   const [deleting,      setDeleting]      = useState(false);
 
-  // AI chat
-  const [chatOpen,    setChatOpen]    = useState(false);
-  const [chatMsgs,    setChatMsgs]    = useState<ChatMessage[]>([]);
-  const [chatInput,   setChatInput]   = useState('');
-  const [chatLoading, setChatLoading] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-
   // ── Load ──────────────────────────────────────────────────────────────────
 
   const loadAssets = useCallback(async () => {
@@ -171,10 +159,6 @@ export default function AssetsManagementPage() {
   }, [filterCategory, filterStatus]);
 
   useEffect(() => { loadAssets(); }, [loadAssets]);
-
-  useEffect(() => {
-    if (chatEndRef.current) chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMsgs]);
 
   // ── Load detail ───────────────────────────────────────────────────────────
 
@@ -294,35 +278,6 @@ export default function AssetsManagementPage() {
     finally { setSavingVal(false); }
   }
 
-  // ── AI chat ───────────────────────────────────────────────────────────────
-
-  async function sendChat() {
-    if (!chatInput.trim() || chatLoading) return;
-    const text = chatInput.trim();
-    setChatInput('');
-    const newMsgs: ChatMessage[] = [...chatMsgs, { role: 'user', content: text }];
-    setChatMsgs(newMsgs);
-    setChatLoading(true);
-    try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          messages: newMsgs,
-          context: { assistant_mode: 'assets' },
-        }),
-      });
-      if (!res.ok) throw new Error('AI request failed');
-      const data = await res.json() as { reply: string };
-      setChatMsgs([...newMsgs, { role: 'assistant', content: data.reply }]);
-    } catch (e: unknown) {
-      setChatMsgs([...newMsgs, { role: 'assistant', content: `Error: ${e instanceof Error ? e.message : 'Unknown error'}` }]);
-    } finally {
-      setChatLoading(false);
-    }
-  }
-
   // ── Filtered assets ───────────────────────────────────────────────────────
 
   const filteredAssets = assets.filter(a => {
@@ -356,11 +311,6 @@ export default function AssetsManagementPage() {
             style={{ background: 'var(--primary)', color: '#fff' }}>
             <Plus size={15} strokeWidth={2} />
             Add Asset
-          </button>
-          <button onClick={() => setChatOpen(c => !c)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border"
-            style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)', background: chatOpen ? 'var(--sidebar-hover)' : 'transparent' }}>
-            <Bot size={15} strokeWidth={1.5} />
-            AI Assistant
           </button>
         </header>
 
@@ -433,57 +383,6 @@ export default function AssetsManagementPage() {
               )}
             </div>
           </div>
-
-          {/* AI Chat panel */}
-          {chatOpen && (
-            <div className="w-80 flex flex-col border-l" style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}>
-              <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
-                <Bot size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
-                <span className="text-sm font-medium">Assets AI</span>
-                <div className="flex-1" />
-                <button onClick={() => setChatOpen(false)} style={{ color: 'var(--text-tertiary)' }}>
-                  <X size={15} />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
-                {chatMsgs.length === 0 && (
-                  <div className="text-xs p-3 rounded-lg" style={{ background: 'var(--card-bg-solid)', color: 'var(--text-secondary)' }}>
-                    Ask me anything about your assets — portfolio value, analysis, adding or updating assets.
-                  </div>
-                )}
-                {chatMsgs.map((m, i) => (
-                  <div key={i} className={`text-xs px-3 py-2 rounded-lg max-w-full break-words ${m.role === 'user' ? 'self-end' : 'self-start'}`}
-                    style={{
-                      background: m.role === 'user' ? 'var(--primary)' : 'var(--card-bg-solid)',
-                      color: m.role === 'user' ? '#fff' : 'var(--text-primary)',
-                      maxWidth: '90%',
-                    }}>
-                    {m.content}
-                  </div>
-                ))}
-                {chatLoading && (
-                  <div className="self-start flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg" style={{ background: 'var(--card-bg-solid)', color: 'var(--text-secondary)' }}>
-                    <Loader2 size={12} className="animate-spin" /> Thinking…
-                  </div>
-                )}
-                <div ref={chatEndRef} />
-              </div>
-              <div className="p-3 border-t" style={{ borderColor: 'var(--border-color)' }}>
-                <div className="flex gap-2">
-                  <input value={chatInput} onChange={e => setChatInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendChat()}
-                    placeholder="Ask about your assets…" disabled={chatLoading}
-                    className="flex-1 px-3 py-2 rounded-lg border text-xs"
-                    style={{ background: 'var(--card-bg-solid)', borderColor: 'var(--border-color)', color: 'var(--text-primary)' }} />
-                  <button onClick={sendChat} disabled={chatLoading || !chatInput.trim()}
-                    className="p-2 rounded-lg transition-colors disabled:opacity-40"
-                    style={{ background: 'var(--primary)', color: '#fff' }}>
-                    <Send size={14} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Create / Edit Modal */}

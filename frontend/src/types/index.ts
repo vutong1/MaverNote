@@ -551,3 +551,152 @@ export interface NoteShare {
   created_at: string;
   updated_at: string;
 }
+
+// ── Study Feature Types ──────────────────────────────────────────────────────
+
+export interface StudySubject {
+  id: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  color: string;
+  status: 'active' | 'completed' | 'paused' | 'archived';
+  progressPercent: number;
+  targetDate: string | null;
+  totalStudyMinutes: number;
+  notes: string | null;
+  sortOrder: number;
+  nodes?: StudyRoadmapNode[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudyResource {
+  type: 'url' | 'book' | 'video' | 'article';
+  title: string;
+  url?: string;
+}
+
+export interface StudyRoadmapNode {
+  id: string;
+  subjectId: string;
+  title: string;
+  description: string | null;
+  status: 'not_started' | 'in_progress' | 'completed' | 'skipped';
+  sortOrder: number;
+  estimatedHours: number | null;
+  completedAt: string | null;
+  resources: StudyResource[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudySession {
+  id: string;
+  subjectId: string | null;
+  subjectName?: string;
+  durationMinutes: number;
+  notes: string | null;
+  sessionDate: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+}
+
+export interface QuizOption {
+  text: string;
+  isCorrect: boolean;
+}
+
+export interface QuizQuestion {
+  id: string;
+  quizSetId: string;
+  question: string;
+  options: QuizOption[];
+  explanation: string | null;
+  difficulty: 'easy' | 'medium' | 'hard';
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface QuizSet {
+  id: string;
+  subjectId: string | null;
+  title: string;
+  description: string | null;
+  sourceType: 'manual' | 'ai_text' | 'ai_file';
+  questionCount: number;
+  bestScorePct: number | null;
+  lastAttemptAt: string | null;
+  questions?: QuizQuestion[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuizAttempt {
+  id: string;
+  quizSetId: string;
+  score: number;
+  total: number;
+  scorePct: number;
+  timeSeconds: number;
+  completedAt: string;
+}
+
+export interface Flashcard {
+  id: string;
+  deckId: string;
+  front: string;
+  back: string;
+  hint: string | null;
+  tags: string[];
+  difficulty: 'easy' | 'medium' | 'hard';
+  intervalDays: number;
+  easinessFactor: number;
+  repetitions: number;
+  nextReviewAt: string;
+  lastReviewedAt: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FlashcardDeck {
+  id: string;
+  subjectId: string | null;
+  title: string;
+  description: string | null;
+  sourceType: 'manual' | 'ai_text' | 'ai_file';
+  cardCount: number;
+  dueCount?: number;
+  cards?: Flashcard[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudyResearchMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+}
+
+export interface StudyResearchSession {
+  id: string;
+  subjectId: string | null;
+  title: string;
+  messages: StudyResearchMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudyStats {
+  subjects: number;
+  totalSessions: number;
+  totalMinutes: number;
+  quizSets: number;
+  flashcards: number;
+  dueFlashcards: number;
+  currentStreak: number;
+  recentActivity: Array<{ session_date: string; minutes: number }>;
+}
+

@@ -813,6 +813,113 @@ export const api = {
         fetchJSON<{ success: boolean }>(`/connectors/telegram/${id}`, { method: 'DELETE' }),
     },
   },
+
+  study: {
+    // Subjects
+    listSubjects: () =>
+      fetchJSON<{ subjects: import('@/types').StudySubject[] }>('/study/subjects'),
+    createSubject: (data: { name: string; description?: string; icon?: string; color?: string; target_date?: string; notes?: string }) =>
+      fetchJSON<import('@/types').StudySubject>('/study/subjects', { method: 'POST', body: JSON.stringify(data) }),
+    getSubject: (id: string) =>
+      fetchJSON<import('@/types').StudySubject & { nodes: import('@/types').StudyRoadmapNode[] }>(`/study/subjects/${id}`),
+    updateSubject: (id: string, data: Partial<import('@/types').StudySubject> & Record<string, unknown>) =>
+      fetchJSON<import('@/types').StudySubject>(`/study/subjects/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteSubject: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/study/subjects/${id}`, { method: 'DELETE' }),
+
+    // Roadmap nodes
+    listNodes: (subjectId: string) =>
+      fetchJSON<{ nodes: import('@/types').StudyRoadmapNode[] }>(`/study/subjects/${subjectId}/nodes`),
+    createNode: (subjectId: string, data: { title: string; description?: string; estimated_hours?: number; resources?: import('@/types').StudyResource[] }) =>
+      fetchJSON<import('@/types').StudyRoadmapNode>(`/study/subjects/${subjectId}/nodes`, { method: 'POST', body: JSON.stringify(data) }),
+    updateNode: (nodeId: string, data: Partial<import('@/types').StudyRoadmapNode> & Record<string, unknown>) =>
+      fetchJSON<import('@/types').StudyRoadmapNode>(`/study/nodes/${nodeId}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteNode: (nodeId: string) =>
+      fetchJSON<{ success: boolean }>(`/study/nodes/${nodeId}`, { method: 'DELETE' }),
+
+    // Study sessions
+    listSessions: (params?: { subject_id?: string; limit?: number; offset?: number }) => {
+      const qp = new URLSearchParams();
+      if (params?.subject_id) qp.set('subject_id', params.subject_id);
+      if (params?.limit) qp.set('limit', String(params.limit));
+      if (params?.offset) qp.set('offset', String(params.offset));
+      return fetchJSON<{ sessions: import('@/types').StudySession[] }>(`/study/sessions${qp.toString() ? `?${qp.toString()}` : ''}`);
+    },
+    createSession: (data: { subject_id: string; duration_minutes: number; notes?: string; session_date?: string; started_at?: string; ended_at?: string }) =>
+      fetchJSON<import('@/types').StudySession>('/study/sessions', { method: 'POST', body: JSON.stringify(data) }),
+    deleteSession: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/study/sessions/${id}`, { method: 'DELETE' }),
+
+    // Quizzes
+    listQuizzes: (params?: { subject_id?: string }) => {
+      const qp = new URLSearchParams();
+      if (params?.subject_id) qp.set('subject_id', params.subject_id);
+      return fetchJSON<{ quizzes: import('@/types').QuizSet[] }>(`/study/quizzes${qp.toString() ? `?${qp.toString()}` : ''}`);
+    },
+    createQuiz: (data: { title: string; description?: string; subject_id?: string }) =>
+      fetchJSON<import('@/types').QuizSet>('/study/quizzes', { method: 'POST', body: JSON.stringify(data) }),
+    generateQuiz: (data: { title: string; source_text: string; subject_id?: string; num_questions?: number; difficulty?: string }) =>
+      fetchJSON<import('@/types').QuizSet & { questions: import('@/types').QuizQuestion[] }>('/study/quizzes/generate', { method: 'POST', body: JSON.stringify(data) }),
+    getQuiz: (id: string) =>
+      fetchJSON<import('@/types').QuizSet & { questions: import('@/types').QuizQuestion[]; attempts: import('@/types').QuizAttempt[] }>(`/study/quizzes/${id}`),
+    deleteQuiz: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/study/quizzes/${id}`, { method: 'DELETE' }),
+    addQuestion: (quizId: string, data: { question: string; options: import('@/types').QuizOption[]; explanation?: string; difficulty?: string }) =>
+      fetchJSON<import('@/types').QuizQuestion>(`/study/quizzes/${quizId}/questions`, { method: 'POST', body: JSON.stringify(data) }),
+    updateQuestion: (qid: string, data: Partial<import('@/types').QuizQuestion>) =>
+      fetchJSON<import('@/types').QuizQuestion>(`/study/questions/${qid}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteQuestion: (qid: string) =>
+      fetchJSON<{ success: boolean }>(`/study/questions/${qid}`, { method: 'DELETE' }),
+    submitAttempt: (quizId: string, data: { score: number; total: number; time_seconds?: number; answers?: unknown[] }) =>
+      fetchJSON<{ id: string; score: number; total: number; scorePct: number }>(`/study/quizzes/${quizId}/attempts`, { method: 'POST', body: JSON.stringify(data) }),
+
+    // Flashcard decks
+    listDecks: (params?: { subject_id?: string }) => {
+      const qp = new URLSearchParams();
+      if (params?.subject_id) qp.set('subject_id', params.subject_id);
+      return fetchJSON<{ decks: import('@/types').FlashcardDeck[] }>(`/study/flashcards${qp.toString() ? `?${qp.toString()}` : ''}`);
+    },
+    createDeck: (data: { title: string; description?: string; subject_id?: string }) =>
+      fetchJSON<import('@/types').FlashcardDeck>('/study/flashcards/decks', { method: 'POST', body: JSON.stringify(data) }),
+    generateFlashcards: (data: { title: string; source_text: string; subject_id?: string; num_cards?: number }) =>
+      fetchJSON<import('@/types').FlashcardDeck & { cards: import('@/types').Flashcard[] }>('/study/flashcards/generate', { method: 'POST', body: JSON.stringify(data) }),
+    getDeck: (id: string) =>
+      fetchJSON<import('@/types').FlashcardDeck & { cards: import('@/types').Flashcard[] }>(`/study/flashcards/decks/${id}`),
+    updateDeck: (id: string, data: { title?: string; description?: string; subject_id?: string }) =>
+      fetchJSON<import('@/types').FlashcardDeck>(`/study/flashcards/decks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteDeck: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/study/flashcards/decks/${id}`, { method: 'DELETE' }),
+    addCard: (deckId: string, data: { front: string; back: string; hint?: string; difficulty?: string; tags?: string[] }) =>
+      fetchJSON<import('@/types').Flashcard>(`/study/flashcards/decks/${deckId}/cards`, { method: 'POST', body: JSON.stringify(data) }),
+    updateCard: (cid: string, data: Partial<import('@/types').Flashcard>) =>
+      fetchJSON<import('@/types').Flashcard>(`/study/flashcards/cards/${cid}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteCard: (cid: string) =>
+      fetchJSON<{ success: boolean }>(`/study/flashcards/cards/${cid}`, { method: 'DELETE' }),
+    reviewCard: (cid: string, rating: 0 | 1 | 2 | 3) =>
+      fetchJSON<import('@/types').Flashcard>(`/study/flashcards/cards/${cid}/review`, { method: 'POST', body: JSON.stringify({ rating }) }),
+    dueCards: (params?: { deck_id?: string; limit?: number }) => {
+      const qp = new URLSearchParams();
+      if (params?.deck_id) qp.set('deck_id', params.deck_id);
+      if (params?.limit) qp.set('limit', String(params.limit));
+      return fetchJSON<{ cards: import('@/types').Flashcard[]; count: number }>(`/study/flashcards/due${qp.toString() ? `?${qp.toString()}` : ''}`);
+    },
+
+    // Research sessions
+    listResearch: () =>
+      fetchJSON<{ sessions: import('@/types').StudyResearchSession[] }>('/study/research'),
+    createResearch: (data: { title?: string; subject_id?: string }) =>
+      fetchJSON<import('@/types').StudyResearchSession>('/study/research', { method: 'POST', body: JSON.stringify(data) }),
+    getResearch: (id: string) =>
+      fetchJSON<import('@/types').StudyResearchSession>(`/study/research/${id}`),
+    deleteResearch: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/study/research/${id}`, { method: 'DELETE' }),
+    chatResearch: (id: string, message: string) =>
+      fetchJSON<{ message: import('@/types').StudyResearchMessage; model?: string }>(`/study/research/${id}/chat`, { method: 'POST', body: JSON.stringify({ message }) }),
+
+    // Stats
+    stats: () =>
+      fetchJSON<import('@/types').StudyStats>('/study/stats'),
+  },
 };
 
 export type TelegramConnector = {
