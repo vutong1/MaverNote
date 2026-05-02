@@ -731,7 +731,7 @@ export default function Sidebar({
   useEffect(() => {
     const w = collapsed ? 56 : 260;
     document.documentElement.style.setProperty('--sidebar-width', `${w}px`);
-    return () => document.documentElement.style.removeProperty('--sidebar-width');
+    return () => { document.documentElement.style.removeProperty('--sidebar-width'); };
   }, [collapsed]);
 
   return (
