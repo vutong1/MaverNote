@@ -729,12 +729,13 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`${asideClass} flex flex-col h-full transition-[width] duration-300 ease-out`}
+      className={`${asideClass} flex flex-col h-full transition-[width,padding-bottom] duration-300 ease-out`}
       style={{
         background: 'var(--sidebar-bg)',
         backdropFilter: 'var(--vibrancy)',
         WebkitBackdropFilter: 'var(--vibrancy)',
         borderRight: '1px solid var(--border-color)',
+        paddingBottom: 'var(--dock-clearance-b, 0px)',
       }}
     >
       <div className="p-3 pb-2.5">
