@@ -28,7 +28,7 @@ export function getEffectivePriority(task: Task, now: Date = new Date()): 'Impor
 
 /**
  * Eisenhower Matrix Urgency: within 3 days or 1 week based on user's new request.
- * The user said "task nào còn 1 tuần thì cảnh báo + ưu tiên".
+ * Tasks within 1 week are flagged as urgent and prioritized.
  */
 export function isTaskUrgent(task: Task, now: Date = new Date()): boolean {
   return isWithinOneWeek(task, now);

@@ -266,7 +266,7 @@ function QuickAdd({ accent, onAdd }: { accent: string; onAdd: (title: string) =>
         onClick={() => setOpen(true)}
       >
         <Plus size={12} strokeWidth={2.5} style={{ color: accent }} />
-        Thêm task
+        Add task
       </button>
     );
   }
@@ -279,7 +279,7 @@ function QuickAdd({ accent, onAdd }: { accent: string; onAdd: (title: string) =>
         onChange={(e) => setVal(e.target.value)}
         onBlur={() => { commit(); }}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { setVal(''); setOpen(false); } }}
-        placeholder="Tên task..."
+        placeholder="Task name..."
         className="flex-1 text-[12px] px-2 py-1.5 rounded-lg border outline-none bg-[var(--background)] text-[var(--text-primary)]"
         style={{ borderColor: accent }}
       />
@@ -458,7 +458,7 @@ export default function EisenhowerMatrix({ tasks, onUpdateTask, onAddTask, onDel
                             className="px-2 py-0.5 rounded text-[10px] font-bold transition-colors disabled:opacity-30"
                             style={{ background: `${q.accent}15`, color: q.accent }}
                           >
-                            Trước
+                            Prev
                           </button>
                           <button
                             type="button"

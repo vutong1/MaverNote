@@ -48,25 +48,25 @@ interface UrgencyConfig {
 
 const URGENCY: Record<UrgencyLevel, UrgencyConfig> = {
   overdue: {
-    label: 'Đã trễ hạn',
+    label: 'Overdue',
     color: 'var(--error)',
     bg: 'color-mix(in srgb, var(--error) 10%, var(--bg-secondary))',
     border: 'color-mix(in srgb, var(--error) 30%, transparent)',
   },
   danger: {
-    label: 'Hôm nay / Ngày mai',
+    label: 'Today / Tomorrow',
     color: 'var(--error)',
     bg: 'color-mix(in srgb, var(--error) 7%, var(--bg-secondary))',
     border: 'color-mix(in srgb, var(--error) 22%, transparent)',
   },
   warning: {
-    label: 'Trong 3 ngày',
+    label: 'Within 3 days',
     color: 'var(--warning)',
     bg: 'color-mix(in srgb, var(--warning) 8%, var(--bg-secondary))',
     border: 'color-mix(in srgb, var(--warning) 25%, transparent)',
   },
   info: {
-    label: 'Trong tuần này',
+    label: 'This week',
     color: 'var(--primary)',
     bg: 'color-mix(in srgb, var(--primary) 6%, var(--bg-secondary))',
     border: 'color-mix(in srgb, var(--primary) 20%, transparent)',
@@ -92,10 +92,10 @@ function daysUntil(target: Date): number {
 }
 
 export function dayLabel(d: number): string {
-  if (d < 0) return `Trễ ${Math.abs(d)} ngày`;
-  if (d === 0) return 'Hết hạn hôm nay';
-  if (d === 1) return 'Hết hạn ngày mai';
-  return `Còn ${d} ngày`;
+  if (d < 0) return `${Math.abs(d)} day${Math.abs(d) !== 1 ? 's' : ''} overdue`;
+  if (d === 0) return 'Due today';
+  if (d === 1) return 'Due tomorrow';
+  return `${d} day${d !== 1 ? 's' : ''} left`;
 }
 
 function msUntilTomorrow(): number {
@@ -409,7 +409,7 @@ function ReminderModal({
           <div className="flex-1 min-w-0">
             <p className="text-[15px] font-bold" style={{ letterSpacing: '-0.02em' }}>Smart Reminder</p>
             <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              {alerts.length} task{alerts.length > 1 ? 's' : ''} sắp đến hạn
+              {alerts.length} task{alerts.length > 1 ? 's' : ''} upcoming
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors shrink-0" style={{ color: 'var(--text-tertiary)' }}>
@@ -419,19 +419,19 @@ function ReminderModal({
 
         {/* Urgency groups */}
         <div className="overflow-y-auto max-h-[56vh] px-5 py-4 space-y-4">
-          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Trong 3 ngày tới"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 Trong tuần này"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔴 Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟠 Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟡 Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔵 This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
         </div>
 
         {/* Footer */}
         <div className="px-5 py-4 flex items-center justify-between gap-3 border-t border-[var(--border-color)]" style={{ background: 'var(--bg-secondary)' }}>
           <button type="button" onClick={onDismissAll} className="text-[12px] px-3 py-1.5 rounded-lg border hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)', borderColor: 'var(--border-color)' }}>
-            Bỏ qua tất cả hôm nay
+            Dismiss all today
           </button>
           <button type="button" onClick={onViewAll} className="btn-apple-primary text-[12px] px-4 py-[7px] flex items-center gap-1.5">
-            <AlarmClock size={12} /> Xem chi tiết
+            <AlarmClock size={12} /> View all
           </button>
         </div>
       </div>
@@ -466,7 +466,7 @@ function ReminderPanel({
           <div className="flex-1 min-w-0">
             <p className="text-[14px] font-bold" style={{ letterSpacing: '-0.01em' }}>Smart Reminder</p>
             <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-              {alerts.length} task{alerts.length > 1 ? 's' : ''} cần chú ý
+              {alerts.length} task{alerts.length > 1 ? 's' : ''} need attention
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
@@ -475,14 +475,14 @@ function ReminderPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Trong 3 ngày"          items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 Trong tuần"            items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔴 Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟠 Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟡 Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔵 This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
           {alerts.length === 0 && (
             <div className="text-center py-12" style={{ color: 'var(--text-tertiary)' }}>
               <AlarmClock size={28} className="mx-auto mb-2 opacity-30" />
-              <p className="text-[13px]">Không có deadline nào sắp tới</p>
+              <p className="text-[13px]">No upcoming deadlines</p>
             </div>
           )}
         </div>
@@ -490,7 +490,7 @@ function ReminderPanel({
         {alerts.length > 0 && (
           <div className="shrink-0 px-4 py-3 border-t border-[var(--border-color)]" style={{ background: 'var(--bg-secondary)' }}>
             <button type="button" onClick={onDismissAll} className="w-full text-[12px] py-2 rounded-xl border hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)', borderColor: 'var(--border-color)' }}>
-              Bỏ qua tất cả hôm nay
+              Dismiss all today
             </button>
           </div>
         )}
@@ -552,8 +552,8 @@ function AlertGroup({
               onClick={e => { e.stopPropagation(); void onComplete(alert); }}
               className="p-1 rounded-md shrink-0 hover:bg-black/10 transition-colors"
               style={{ color: 'var(--success, #22c55e)' }}
-              aria-label="Đánh dấu hoàn thành"
-              title="Đánh dấu hoàn thành"
+              aria-label="Mark as complete"
+              title="Mark as complete"
             >
               <CheckCircle2 size={14} />
             </button>
@@ -563,8 +563,8 @@ function AlertGroup({
               onClick={e => { e.stopPropagation(); setSnoozeMenu(snoozeMenu === alert.key ? null : alert.key); }}
               className="p-1 rounded-md shrink-0 hover:bg-black/10 transition-colors"
               style={{ color: 'var(--text-tertiary)' }}
-              aria-label="Nhắc lại sau"
-              title="Nhắc lại sau"
+              aria-label="Snooze"
+              title="Snooze"
             >
               <Timer size={12} />
             </button>
@@ -574,8 +574,8 @@ function AlertGroup({
               onClick={e => { e.stopPropagation(); onDismiss(alert); }}
               className="p-1 rounded-md shrink-0 hover:bg-black/10 transition-colors"
               style={{ color: 'var(--text-tertiary)' }}
-              aria-label="Bỏ qua hôm nay"
-              title="Bỏ qua hôm nay"
+              aria-label="Dismiss today"
+              title="Dismiss today"
             >
               <X size={12} />
             </button>
@@ -587,10 +587,10 @@ function AlertGroup({
               className="flex gap-2 px-3.5 py-2 rounded-b-xl -mt-1"
               style={{ background: cfg.bg, borderLeft: `1px solid ${cfg.border}`, borderRight: `1px solid ${cfg.border}`, borderBottom: `1px solid ${cfg.border}` }}
             >
-              <span className="text-[10px] font-semibold self-center mr-1" style={{ color: 'var(--text-tertiary)' }}>Nhắc lại:</span>
+              <span className="text-[10px] font-semibold self-center mr-1" style={{ color: 'var(--text-tertiary)' }}>Snooze:</span>
               {[
-                { label: '1 giờ',    ms: 60 * 60 * 1000 },
-                { label: 'Ngày mai', ms: msUntilTomorrow() },
+                { label: '1 hour',    ms: 60 * 60 * 1000 },
+                { label: 'Tomorrow', ms: msUntilTomorrow() },
               ].map(opt => (
                 <button
                   key={opt.label}

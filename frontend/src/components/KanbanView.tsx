@@ -282,7 +282,7 @@ function KanbanCard({
         <button
           type="button"
           className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-[var(--text-tertiary)] hover:text-[var(--primary)] p-0.5 hover:bg-[var(--primary-light)] rounded-md"
-          title="Mở chi tiết"
+          title="Open details"
           onClick={(e) => { e.stopPropagation(); onOpenDetail(); }}
           onPointerDown={(e) => e.stopPropagation()}
         >
@@ -632,7 +632,7 @@ export default function KanbanView({ tasks, onUpdateTask, onAddTask, onDeleteTas
             <div className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--sidebar-hover)] group-hover:bg-[var(--primary-light)] text-[var(--text-tertiary)] group-hover:text-[var(--primary)] transition-colors mb-3">
               <Plus size={20} strokeWidth={3} />
             </div>
-            <span className="text-[13px] font-semibold text-[var(--text-tertiary)] group-hover:text-[var(--primary)]">Thêm cột mới</span>
+            <span className="text-[13px] font-semibold text-[var(--text-tertiary)] group-hover:text-[var(--primary)]">Add column</span>
           </button>
         </div>
       </div>

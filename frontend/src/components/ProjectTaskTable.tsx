@@ -1452,7 +1452,7 @@ function SelectCell({
                 }}
               >
                 <Plus size={12} strokeWidth={3} />
-                Thêm trạng thái mới
+                Add new status
               </button>
             )}
           </div>
@@ -2565,7 +2565,7 @@ export default function ProjectTaskTable({
   const getStatusLabel = (key: string) => kanbanCols.find(c => c.key === key)?.label || key;
 
   const handleAddStatus = () => {
-    const name = prompt('Nhập tên trạng thái mới:');
+    const name = prompt('Enter new status name:');
     if (!name || !name.trim()) return;
     const newCol = { key: `Custom-${Date.now()}`, label: name.trim() };
     const nextCols = [...kanbanCols, newCol];
@@ -2599,24 +2599,24 @@ export default function ProjectTaskTable({
         : tasks.filter((t) => t.status !== 'Completed');
     const ids = scopeTasks.map((t) => t.id);
     if (ids.length === 0) {
-      setAiTimeError('Không có task để gợi ý — chọn ít nhất một task hoặc để có task chưa Completed trong bảng.');
+      setAiTimeError('No tasks to suggest — select at least one task or have uncompleted tasks in the table.');
       return;
     }
     setAiTimeLoading(true);
     try {
       const out = await api.ai.suggestTaskSchedules(workspaceId, ids);
       if (!out.ok) {
-        setAiTimeError(out.error || 'AI gợi ý thất bại');
+        setAiTimeError(out.error || 'AI suggestion failed');
         return;
       }
       for (const t of out.tasks || []) {
         onUpdateTask(t.id, t);
       }
       if (out.errors?.length) {
-        setAiTimeError(`Một số task cập nhật lỗi (${out.errors.length}). Các task khác đã lưu.`);
+        setAiTimeError(`Some tasks failed to update (${out.errors.length}). Others were saved.`);
       }
     } catch (e) {
-      setAiTimeError(e instanceof Error ? e.message : 'Lỗi mạng');
+      setAiTimeError(e instanceof Error ? e.message : 'Network error');
     } finally {
       setAiTimeLoading(false);
     }
@@ -3071,7 +3071,7 @@ export default function ProjectTaskTable({
           return (
             <div className="text-xs px-2 conditional-overdue flex items-center gap-1">
               <AlertTriangle size={11} aria-hidden />
-              Trễ {daysLate} ngày
+              {daysLate} day{daysLate !== 1 ? 's' : ''} overdue
             </div>
           );
         }
@@ -3079,23 +3079,23 @@ export default function ProjectTaskTable({
           return (
             <div className="text-xs px-2 font-semibold flex items-center gap-1" style={{ color: 'var(--error)' }}>
               <AlertTriangle size={11} aria-hidden />
-              Còn {Math.ceil(diffMs / 60000)} phút
+              {Math.ceil(diffMs / 60000)} min left
             </div>
           );
         }
         // 3h – 24h: still today
         if (diffDays < 1) {
-          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>Hết hạn hôm nay</div>;
+          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>Due today</div>;
         }
         // 1-2 days
         if (diffDays <= 2) {
-          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>{Math.ceil(diffDays)} day{Math.ceil(diffDays) !== 1 ? 's' : ''} left</div>;
         }
         if (diffDays <= 4) {
-          return <div className="text-xs px-2 font-medium" style={{ color: 'var(--warning, #f59e0b)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+          return <div className="text-xs px-2 font-medium" style={{ color: 'var(--warning, #f59e0b)' }}>{Math.ceil(diffDays)} day{Math.ceil(diffDays) !== 1 ? 's' : ''} left</div>;
         }
         if (diffDays <= 7) {
-          return <div className="text-xs px-2" style={{ color: 'var(--warning, #f59e0b)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+          return <div className="text-xs px-2" style={{ color: 'var(--warning, #f59e0b)' }}>{Math.ceil(diffDays)} day{Math.ceil(diffDays) !== 1 ? 's' : ''} left</div>;
         }
         return <div className="text-xs px-2 conditional-normal">Normal</div>;
       }
@@ -3288,7 +3288,7 @@ export default function ProjectTaskTable({
         <div className="mb-2 px-1 flex items-start justify-between gap-2 text-[12px] text-[var(--error)]">
           <span>{aiTimeError}</span>
           <button type="button" className="shrink-0 underline underline-offset-2 hover:opacity-80" onClick={() => setAiTimeError(null)}>
-            Đóng
+            Close
           </button>
         </div>
       )}
@@ -3348,7 +3348,7 @@ export default function ProjectTaskTable({
                         type="button"
                         className="shrink-0 px-1 py-0.5 rounded text-[9px] font-bold leading-none bg-[var(--primary)] text-white hover:opacity-90 disabled:opacity-40"
                         disabled={aiTimeLoading}
-                        title="AI gợi ý Time to do, giờ bắt đầu/kết thúc, deadline, reminders. Nếu có task được chọn → chỉ các task đó; không thì tất cả task chưa Completed trong bảng (cùng project khi xem theo nhóm)."
+                        title="AI suggests time to do, start/end time, deadline, reminders. If tasks are selected → only those tasks; otherwise all non-Completed tasks in the table (same project when grouped)."
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();

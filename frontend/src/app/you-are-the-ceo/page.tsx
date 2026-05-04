@@ -147,8 +147,8 @@ function buildHighlightedHtml(text: string): string {
 
 function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
   const patterns = kind === 'project'
-    ? [/\bprojects?\b/gi, /dự\s*án/gi]
-    : [/\btasks?\b/gi, /công\s*việc/gi, /nhiệm\s*vụ/gi];
+    ? [/\bprojects?\b/gi]
+    : [/\btasks?\b/gi];
   let lastMatch: { index: number; length: number } | null = null;
   for (const re of patterns) {
     const r = new RegExp(re.source, 'gi');
@@ -188,7 +188,7 @@ function CeoInner() {
   const [hintsOpen, setHintsOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
+  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b/i;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
