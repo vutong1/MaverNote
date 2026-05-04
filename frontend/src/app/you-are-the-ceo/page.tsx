@@ -145,24 +145,13 @@ function buildHighlightedHtml(text: string): string {
   return parts.join('');
 }
 
-function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
-  const patterns = kind === 'project'
-    ? [/\bprojects?\b/gi]
-    : [/\btasks?\b/gi];
-  let lastMatch: { index: number; length: number } | null = null;
-  for (const re of patterns) {
-    const r = new RegExp(re.source, 'gi');
-    let m: RegExpExecArray | null;
-    while ((m = r.exec(input)) !== null) {
-      if (!lastMatch || m.index >= lastMatch.index) {
-        lastMatch = { index: m.index, length: m[0].length };
-      }
-    }
-  }
-  if (!lastMatch) return input.trimEnd() + ' ' + tag.trim() + ' ';
-  const before = input.slice(0, lastMatch.index).trimEnd();
-  const after = input.slice(lastMatch.index + lastMatch.length).trimStart();
-  return (before ? before + ' ' : '') + tag.trim() + ' ' + after;
+const AT_TRIGGER = /@(?!Project:|Task:)([^\s]*)$/i;
+
+function replaceTriggerWithTag(input: string, tag: string): string {
+  const m = AT_TRIGGER.exec(input);
+  if (!m || m.index == null) return input.trimEnd() + ' ' + tag.trim() + ' ';
+  const before = input.slice(0, m.index).trimEnd();
+  return (before ? before + ' ' : '') + tag.trim() + ' ';
 }
 
 export default function CeoPage() {
@@ -188,7 +177,6 @@ function CeoInner() {
   const [hintsOpen, setHintsOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b/i;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -510,10 +498,10 @@ function CeoInner() {
           <div className="max-w-3xl mx-auto w-full px-5 py-4">
             <div className="relative flex items-end gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-sm focus-within:border-[var(--primary)] focus-within:ring-4 focus-within:ring-[var(--primary)]/10 transition-all">
               <MentionHints
-                value={input}
+                query={AT_TRIGGER.exec(input)?.[1] ?? ''}
                 workspaceId={workspaceId}
                 open={hintsOpen}
-                onPick={(text, kind) => setInput(prev => replaceTriggerWithTag(prev, text, kind))}
+                onPick={(text) => setInput(prev => replaceTriggerWithTag(prev, text))}
                 onDismiss={() => setHintsOpen(false)}
               />
               {/* Textarea wrapper with highlight mirror */}
@@ -537,7 +525,7 @@ function CeoInner() {
                   onChange={e => {
                     const v = e.target.value;
                     setInput(v);
-                    if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                    setHintsOpen(AT_TRIGGER.test(v));
                   }}
                   onKeyDown={onKeyDown}
                   placeholder={workspaceId ? 'Tell your CEO what to do...' : 'Select a workspace to start chatting'}
