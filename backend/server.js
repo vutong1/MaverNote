@@ -3755,15 +3755,16 @@ Extract task fields from the user's natural language prompt. Return ONLY a JSON 
 - time_to_do (e.g. "2 hours", "1 day")
 
 Rules:
-- "quan trọng", "important", "high priority", "ưu tiên cao", "urgent", "gấp" → priority: "Important"
-- "thấp", "low", "low priority" → priority: "Low"  
-- "đang làm", "in process", "working on" → status: "In process"
-- "ngày mai", "tomorrow" → estimate_deadline = tomorrow's date
-- "hôm nay", "today" → estimate_deadline = ${today}
-- Always extract the task NAME correctly, ignore instruction words like "tạo cho tôi task tên", "create task named", etc.
+- Understand intent regardless of language or phrasing — infer from semantic meaning:
+  • Any expression of urgency, importance, or high priority → priority: "Important"
+  • Any expression of low urgency or low importance → priority: "Low"
+  • Any expression of active or in-progress work → status: "In process"
+  • Relative date expressions (tomorrow, next Monday, in 3 days, end of week, etc.) → compute from today
+  • Absolute date references → convert to DD/MM/YYYY, default year 2026
+- Extract only the task NAME — strip all command/instruction words in any language (e.g. "create a task called", "add task", "make a task named", or equivalents in other languages)
 - Return valid JSON only, no markdown.
-- IMPORTANT: All dates must strictly be in the year 2026 unless explicitly stated otherwise.
-- IMPORTANT: Always respect the language in the user's prompt. Do not attempt to translate the title/notes.`;
+- IMPORTANT: All dates default to year 2026 unless explicitly stated otherwise.
+- IMPORTANT: Preserve the original language of title/notes exactly — do not translate.`;
 
     const ac = new AbortController();
     const timeoutId = setTimeout(() => ac.abort(), 30000);

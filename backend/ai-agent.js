@@ -2226,15 +2226,8 @@ Key capabilities on this page:
 3. Suggest creating recurring events for predictable income/expenses.
 4. Warn clearly if projected balance goes negative — suggest concrete actions.
 
-### Vietnamese finance terms reference:
-- Lương = salary (income)
-- Tiền thuê nhà = rent (expense)
-- Thưởng = bonus (income)
-- Góp vốn = investment contribution (income)
-- Vay ngân hàng / trả nợ = loan payment (expense)
-- Hóa đơn = bill (expense)
-- Dòng tiền = cash flow
-- Cảnh báo vỡ nợ = bankruptcy warning
+### Multilingual understanding:
+Understand financial terminology in any language the user writes in. Infer transaction type (income/expense), category, and amount from the semantic meaning of the message regardless of language used.
 ` : ''}${extraMoney ? (`\nExtra instructions:\n${extraMoney}\n`) : ''}`;
 }
 

@@ -73,24 +73,14 @@ function buildHighlightedHtml(text: string): string {
   return parts.join('');
 }
 
-function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
-  const patterns = kind === 'project'
-    ? [/\bprojects?\b/gi]
-    : [/\btasks?\b/gi];
-  let lastMatch: { index: number; length: number } | null = null;
-  for (const re of patterns) {
-    const r = new RegExp(re.source, 'gi');
-    let m: RegExpExecArray | null;
-    while ((m = r.exec(input)) !== null) {
-      if (!lastMatch || m.index >= lastMatch.index) {
-        lastMatch = { index: m.index, length: m[0].length };
-      }
-    }
-  }
-  if (!lastMatch) return input.trimEnd() + ' ' + tag.trim() + ' ';
-  const before = input.slice(0, lastMatch.index).trimEnd();
-  const after = input.slice(lastMatch.index + lastMatch.length).trimStart();
-  return (before ? before + ' ' : '') + tag.trim() + ' ' + after;
+// AT_TRIGGER matches the last `@` that is NOT already a complete @Project: or @Task: tag
+const AT_TRIGGER = /@(?!Project:|Task:)([^\s]*)$/i;
+
+function replaceTriggerWithTag(input: string, tag: string): string {
+  const m = AT_TRIGGER.exec(input);
+  if (!m || m.index == null) return input.trimEnd() + ' ' + tag.trim() + ' ';
+  const before = input.slice(0, m.index).trimEnd();
+  return (before ? before + ' ' : '') + tag.trim() + ' ';
 }
 
 export default function FloatingCeoChat() {
@@ -111,7 +101,6 @@ export default function FloatingCeoChat() {
   // Ref to always-current send function — prevents stale closure in event handler
   const sendRef = useRef<(text: string) => Promise<void>>(() => Promise.resolve());
 
-  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b/i;
 
   useEffect(() => {
     if (!workspaceId) { setMessages([]); return; }
@@ -381,10 +370,10 @@ export default function FloatingCeoChat() {
             ) : (
               <div className="relative flex items-end gap-2">
                 <MentionHints
-                  value={input}
+                  query={AT_TRIGGER.exec(input)?.[1] ?? ''}
                   workspaceId={workspaceId}
                   open={hintsOpen}
-                  onPick={(text, kind) => setInput(prev => replaceTriggerWithTag(prev, text, kind))}
+                  onPick={(text) => setInput(prev => replaceTriggerWithTag(prev, text))}
                   onDismiss={() => setHintsOpen(false)}
                 />
                 {/* Textarea wrapper with syntax-highlight mirror */}
@@ -421,7 +410,7 @@ export default function FloatingCeoChat() {
                     onChange={(e) => {
                       const v = e.target.value;
                       setInput(v);
-                      if (HINT_TRIGGER.test(v)) setHintsOpen(true);
+                      setHintsOpen(AT_TRIGGER.test(v));
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {

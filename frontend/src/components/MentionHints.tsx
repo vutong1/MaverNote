@@ -6,34 +6,14 @@ import { api } from '@/lib/api';
 import type { Category, Task } from '@/types';
 
 /**
- * Detects `task` / `project` keywords in chat input and surfaces a picker
- * so the user can tag a concrete project or task. Selected items are
- * appended to the input as plain-text markers (`@Project:"name"`, `@Task:#42 "title"`)
- * which the AI orchestrator reads as context â€” no extra backend plumbing required.
+ * Triggered by the user typing `@` in chat input. Surfaces a picker so the
+ * user can tag a concrete project or task. Selected items are inserted as
+ * plain-text markers (`@Project:”name”`, `@Task:#42 “title”`) which the AI
+ * orchestrator reads as context — no extra backend plumbing required.
  *
- * Smart default suggestions (no search query):
- *   - 2 recently picked (tracked in localStorage)
- *   - 2 recently created (newest created_at / task_number)
- * Duplicates between the two groups are removed.
+ * Smart default suggestions (no query): 2 recently picked + 2 newest.
+ * When `query` is non-empty it auto-filters both projects and tasks.
  */
-
-type HintKind = 'project' | 'task';
-
-const TRIGGER_PATTERNS: Array<{ re: RegExp; kind: HintKind }> = [
-  { re: /\bproject\b|\bprojects\b/i, kind: 'project' },
-  { re: /\btask\b|\btasks\b/i, kind: 'task' },
-];
-
-function detectKind(text: string): HintKind | null {
-  let best: { idx: number; kind: HintKind } | null = null;
-  for (const { re, kind } of TRIGGER_PATTERNS) {
-    const m = text.match(re);
-    if (m && m.index != null && (best == null || m.index > best.idx)) {
-      best = { idx: m.index, kind };
-    }
-  }
-  return best?.kind ?? null;
-}
 
 // â”€â”€ Recent-pick localStorage helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const RECENT_KEY = 'mention-hints-recent:v1';
@@ -98,26 +78,24 @@ function buildSmartList<T extends { id: string; created_at?: string }>(
 }
 
 export interface MentionHintsProps {
-  value: string;
+  /** Text the user typed after `@` — used as the live filter query. */
+  query: string;
   workspaceId: string;
-  /** Text to insert; kind tells the parent which trigger word to replace. */
-  onPick: (insertion: string, kind: HintKind) => void;
-  /** Called when the popover should close (e.g. after pick, or dismiss). */
+  onPick: (insertion: string) => void;
   onDismiss: () => void;
   open: boolean;
 }
 
-export default function MentionHints({ value, workspaceId, onPick, onDismiss, open }: MentionHintsProps) {
-  const kind = useMemo(() => detectKind(value), [value]);
+export default function MentionHints({ query, workspaceId, onPick, onDismiss, open }: MentionHintsProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [searchMode, setSearchMode] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [recentIds, setRecentIds] = useState<string[]>([]);
-  const searchRef = useRef<HTMLInputElement>(null);
   const lastWorkspaceRef = useRef<string>('');
+
+  // Use the @ query from parent as live filter
+  const activeQuery = query.trim().toLowerCase();
 
   // Load recent picks from localStorage
   useEffect(() => {
@@ -145,14 +123,6 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
     return () => { cancelled = true; };
   }, [open, workspaceId, loaded]);
 
-  // Reset search when popover closes
-  useEffect(() => {
-    if (!open) { setSearchMode(false); setSearchQuery(''); }
-  }, [open]);
-
-  useEffect(() => {
-    if (searchMode) setTimeout(() => searchRef.current?.focus(), 30);
-  }, [searchMode]);
 
   const projects = useMemo(() => categories.filter(c => c.type === 'project'), [categories]);
 
@@ -169,44 +139,39 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
 
   // â”€â”€ Search lists â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const searchedProjects = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return projects.filter(p => p.name.toLowerCase().includes(q)).slice(0, 40);
-  }, [projects, searchQuery]);
+    if (!activeQuery) return [];
+    return projects.filter(p => p.name.toLowerCase().includes(activeQuery)).slice(0, 40);
+  }, [projects, activeQuery]);
 
   const searchedTasks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return tasks.filter(t => t.title.toLowerCase().includes(q) || String(t.task_number).includes(q)).slice(0, 40);
-  }, [tasks, searchQuery]);
+    if (!activeQuery) return [];
+    return tasks.filter(t => t.title.toLowerCase().includes(activeQuery) || String(t.task_number).includes(activeQuery)).slice(0, 40);
+  }, [tasks, activeQuery]);
 
   const handlePickProject = (p: Category) => {
     saveRecentId(p.id);
-    onPick(` @Project:"${p.name}" `, 'project');
+    onPick(` @Project:"${p.name}" `);
     onDismiss();
   };
   const handlePickTask = (t: Task) => {
     saveRecentId(t.id);
-    onPick(` @Task:#${t.task_number} "${t.title}" `, 'task');
+    onPick(` @Task:#${t.task_number} "${t.title}" `);
     onDismiss();
   };
 
   const handleKey = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      if (searchMode) setSearchMode(false);
-      else onDismiss();
+      onDismiss();
     }
   }, [searchMode, onDismiss]);
 
-  if (!open || !kind) return null;
+  if (!open) return null;
 
-  const showProjects = kind === 'project' || searchMode;
-  const showTasks = kind === 'task' || searchMode;
-
-  const hasResults = searchMode
-    ? (showProjects ? searchedProjects.length : 0) + (showTasks ? searchedTasks.length : 0) > 0
-    : (showProjects ? smartProjects.length : 0) + (showTasks ? smartTasks.length : 0) > 0;
+  const isFiltering = activeQuery.length > 0;
+  const hasResults = isFiltering
+    ? searchedProjects.length + searchedTasks.length > 0
+    : smartProjects.length + smartTasks.length > 0;
 
   return (
     <div
@@ -218,24 +183,8 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
         <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]">
           <div className="flex-1 flex items-center gap-2 text-[12px] text-[var(--text-tertiary)] font-medium">
             {loading ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
-            <span>
-              {searchMode
-                ? 'Search projects & tasks'
-                : kind === 'project'
-                  ? 'Tag a project'
-                  : 'Tag a task'}
-            </span>
+            <span>{isFiltering ? `"${query}"` : 'Tag a project or task'}</span>
           </div>
-          {!searchMode && (
-            <button
-              type="button"
-              onClick={() => setSearchMode(true)}
-              className="text-[11px] font-semibold px-2 py-1 rounded-md bg-[var(--background)] border border-[var(--border-color)] hover:border-[var(--primary)] text-[var(--text-secondary)] hover:text-[var(--primary)] transition-colors flex items-center gap-1"
-              title="Search all"
-            >
-              <Search size={11} /> Search
-            </button>
-          )}
           <button
             type="button"
             onClick={onDismiss}
@@ -247,51 +196,30 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
           </button>
         </div>
 
-        {/* Search input */}
-        {searchMode && (
-          <div className="shrink-0 px-3 py-2 border-b border-[var(--border-color)]">
-            <div className="relative">
-              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-              <input
-                ref={searchRef}
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Type to filter..."
-                className="w-full pl-7 pr-2 py-1.5 text-[12px] rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] focus:outline-none focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15 transition-all"
-              />
-            </div>
-          </div>
-        )}
-
         {/* Body */}
-        <div className="flex-1 overflow-y-auto">
+        <div className=”flex-1 overflow-y-auto”>
           {loading && !loaded ? (
-            <div className="py-6 flex items-center justify-center text-[12px] text-[var(--text-tertiary)]">
-              <Loader2 size={13} className="animate-spin mr-2" /> Loading suggestions...
+            <div className=”py-6 flex items-center justify-center text-[12px] text-[var(--text-tertiary)]”>
+              <Loader2 size={13} className=”animate-spin mr-2” /> Loading suggestions...
             </div>
           ) : !hasResults ? (
-            <div className="py-6 px-4 text-center text-[12px] text-[var(--text-tertiary)]">
-              {searchMode
-                ? 'No matches. Try a different query.'
-                : kind === 'project'
-                  ? 'No projects in this workspace yet.'
-                  : 'No tasks in this workspace yet.'}
+            <div className=”py-6 px-4 text-center text-[12px] text-[var(--text-tertiary)]”>
+              {isFiltering ? 'No matches. Try a different query.' : 'No projects or tasks in this workspace yet.'}
             </div>
-          ) : searchMode ? (
-            /* â”€â”€ Search results â”€â”€ */
-            <div className="py-1">
-              {showProjects && searchedProjects.length > 0 && (
-                <div className="py-1">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Projects</div>
+          ) : isFiltering ? (
+            /* Filtered results by @ query */
+            <div className=”py-1”>
+              {searchedProjects.length > 0 && (
+                <div className=”py-1”>
+                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Projects</div>
                   {searchedProjects.map(p => (
                     <ProjectRow key={p.id} project={p} badge={null} onPick={handlePickProject} />
                   ))}
                 </div>
               )}
-              {showTasks && searchedTasks.length > 0 && (
-                <div className="py-1">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Tasks</div>
+              {searchedTasks.length > 0 && (
+                <div className=”py-1”>
+                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Tasks</div>
                   {searchedTasks.map(t => (
                     <TaskRow key={t.id} task={t} badge={null} onPick={handlePickTask} />
                   ))}
@@ -299,34 +227,28 @@ export default function MentionHints({ value, workspaceId, onPick, onDismiss, op
               )}
             </div>
           ) : (
-            /* â”€â”€ Smart default (2 recent + 2 new) â”€â”€ */
-            <div className="py-1">
-              {showProjects && smartProjects.length > 0 && (
-                <div className="py-1">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Projects</div>
+            /* Smart default: 2 recent + 2 newest of each */
+            <div className=”py-1”>
+              {smartProjects.length > 0 && (
+                <div className=”py-1”>
+                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Projects</div>
                   {smartProjects.map(({ item, badge }) => (
                     <ProjectRow key={item.id} project={item} badge={badge} onPick={handlePickProject} />
                   ))}
                 </div>
               )}
-              {showTasks && smartTasks.length > 0 && (
-                <div className="py-1">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Tasks</div>
+              {smartTasks.length > 0 && (
+                <div className=”py-1”>
+                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Tasks</div>
                   {smartTasks.map(({ item, badge }) => (
                     <TaskRow key={item.id} task={item} badge={badge} onPick={handlePickTask} />
                   ))}
                 </div>
               )}
-              {/* Hint to search more */}
-              <div className="px-3 py-2 border-t border-[var(--border-color)] mt-1">
-                <button
-                  type="button"
-                  onClick={() => setSearchMode(true)}
-                  className="w-full flex items-center gap-2 text-[11px] text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors py-1"
-                >
-                  <Search size={11} />
-                  Search all {kind === 'project' ? 'projects' : 'tasks'}â€¦
-                </button>
+              <div className=”px-3 py-2 border-t border-[var(--border-color)] mt-1”>
+                <p className=”text-[11px] text-[var(--text-tertiary)] py-1 flex items-center gap-1.5”>
+                  <Search size={11} /> Type after <code className=”font-mono bg-[var(--bg-secondary)] px-1 rounded”>@</code> to filter projects & tasks
+                </p>
               </div>
             </div>
           )}
