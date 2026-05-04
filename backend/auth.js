@@ -575,7 +575,7 @@ router.post('/2fa/verify', async (req, res) => {
       await recordTotpVerifyFailure(ip);
       return res.status(400).json({ error: 'Invalid authenticator code' });
     }
-    totpVerifyAttempts.delete(ip);
+    await totpLimiter.reset(ip);
     const token = signToken(user);
     const payload = jwt.decode(token);
     await execute('UPDATE users SET last_login_at = $1 WHERE id = $2', [new Date().toISOString(), user.id]);

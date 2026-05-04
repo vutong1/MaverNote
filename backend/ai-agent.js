@@ -12,6 +12,12 @@ const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('
 const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tools');
 const { getStudyTools, executeStudyTool } = require('./study-ai-tools');
 
+// Strip control characters (especially newlines) from strings interpolated into prompts.
+// This prevents prompt-injection via user-controlled fields embedded in template literals.
+function sanitizePromptStr(s, maxLen = 200) {
+  return String(s ?? '').replace(/[\r\n\t]/g, ' ').substring(0, maxLen);
+}
+
 // Storage quota helpers (mirrors server.js logic, uses same DB)
 async function aiCheckStorageQuota(userId, estimatedBytes) {
   if (!userId || userId === '__api_token__') return { allowed: true };
@@ -1144,7 +1150,7 @@ async function runSuggestTaskSchedules(workspaceId, taskIds, userHint = '') {
     };
   });
 
-  const hint = String(userHint || '').slice(0, 2000);
+  const hint = sanitizePromptStr(userHint || '', 500);
   const system = `You are a task scheduling assistant for MaverNote. Timezone: Asia/Ho_Chi_Minh. Today is ${vnDateStr()} ${vnTimeStr()}.
 
 Return JSON only with this exact shape:
@@ -2135,7 +2141,7 @@ function buildSystemPrompt(context, cfg) {
   const ctx = typeof context === 'object' && context ? context : {};
   const hints = Array.isArray(ctx.columnHints) ? ctx.columnHints : [];
   const hintLines = hints.length
-    ? hints.map((h) => `- "${h.label}" → custom_fields key "${h.fieldKey}"`).join('\n')
+    ? hints.map((h) => `- "${sanitizePromptStr(h.label)}" → custom_fields key "${sanitizePromptStr(h.fieldKey)}"`).join('\n')
     : '(no custom columns in current layout)';
 
   const now = new Date();
@@ -2345,7 +2351,7 @@ function resolveSystemPrompt(context, cfg) {
   if (context?.assistant_mode === 'orchestrator') {
     const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
     const customList = customAgents.map(a =>
-      `- '${a.id}': ${a.name}${a.role ? ` (${a.role})` : ''}${a.description ? ` — ${a.description}` : ''}`
+      `- '${sanitizePromptStr(a.id, 64)}': ${sanitizePromptStr(a.name)}${a.role ? ` (${sanitizePromptStr(a.role)})` : ''}${a.description ? ` — ${sanitizePromptStr(a.description)}` : ''}`
     ).join('\n');
     return `You are the CEO/Orchestrator AI of MaverNote. Your job is to listen to the user and delegate tasks to your expert agents:
 - 'tasks': Project Manager (tasks, documents, categories)

@@ -28,13 +28,26 @@ export type WorkspaceInvitePreview = {
   expires_at: string;
 };
 
+/** Read the CSRF token set by the server (Double Submit Cookie pattern). */
+function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null; // SSR guard
+  const m = document.cookie.match(/(?:^|;\s*)_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const { headers: customHeaders, ...restOptions } = options || {};
+    const method = ((restOptions as RequestInit & { method?: string }).method || 'GET').toUpperCase();
+    const csrfToken = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method) ? getCsrfToken() : null;
     const res = await fetch(`${API_BASE}${url}`, {
-      headers: { 'Content-Type': 'application/json', ...(customHeaders as Record<string, string>) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        ...(customHeaders as Record<string, string>),
+      },
       credentials: 'include', // send httpOnly auth cookie automatically
       signal: controller.signal,
       ...restOptions,
