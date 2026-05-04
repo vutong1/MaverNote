@@ -248,9 +248,13 @@ function TimePickerCell({
 function DateTimePickerCell({
   value,
   onSave,
+  isCompleted,
+  endDatetimeStr,
 }: {
   value: string | null | undefined;
   onSave: (val: string) => void;
+  isCompleted?: boolean;
+  endDatetimeStr?: string | null;
 }) {
   // value format: "DD/MM/YYYY HH:mm" or "" or legacy "DD/MM/YYYY"
   const strValue = value == null ? '' : String(value).trim();
@@ -492,18 +496,41 @@ function DateTimePickerCell({
   const todayRef = startOfDay(new Date());
   const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   let prettyDate = rawDate;
-  let relClass = '';
   if (parsed) {
     const diffDays = Math.round((startOfDay(parsed).getTime() - todayRef.getTime()) / 86400000);
-    if (diffDays === 0) { prettyDate = 'Today'; relClass = 'text-[var(--primary)] font-medium'; }
+    if (diffDays === 0) prettyDate = 'Today';
     else if (diffDays === 1) prettyDate = 'Tomorrow';
-    else if (diffDays === -1) { prettyDate = 'Yesterday'; relClass = 'text-red-500'; }
-    else if (diffDays < -1) { relClass = 'text-red-500'; }
+    else if (diffDays === -1) prettyDate = 'Yesterday';
     if (diffDays !== 0 && diffDays !== 1 && diffDays !== -1) {
       const sameYear = parsed.getFullYear() === todayRef.getFullYear();
       prettyDate = sameYear
         ? `${parsed.getDate()} ${MONTHS_SHORT[parsed.getMonth()]}`
         : `${parsed.getDate()} ${MONTHS_SHORT[parsed.getMonth()]} ${String(parsed.getFullYear()).slice(-2)}`;
+    }
+  }
+
+  // Color based on task urgency (using end_datetime as deadline reference)
+  let relClass = '';
+  if (isCompleted) {
+    relClass = 'text-green-500';
+  } else {
+    const urgencyStr = ((endDatetimeStr != null ? endDatetimeStr : strValue) || '').trim();
+    const [uDatePart, uTimePart] = urgencyStr.split(' ');
+    const uDate = parseTaskDate(uDatePart ?? '');
+    if (uDate) {
+      let deadlineMs: number;
+      if (uTimePart) {
+        const [h, m] = uTimePart.split(':').map(Number);
+        const d = new Date(uDate);
+        d.setHours(h, m, 0, 0);
+        deadlineMs = d.getTime();
+      } else {
+        deadlineMs = uDate.getTime() + 86399999; // end of day
+      }
+      const diffDays = (deadlineMs - Date.now()) / 86400000;
+      if (diffDays <= 3) relClass = 'text-red-500';
+      else if (diffDays <= 7) relClass = 'text-orange-500';
+      else relClass = 'text-blue-500';
     }
   }
   const fullTitle = rawDate ? `${rawDate}${displayTime ? ' ' + displayTime : ''}` : '';
@@ -2984,6 +3011,8 @@ export default function ProjectTaskTable({
           <DateTimePickerCell
             value={task.start_datetime || task.start_date}
             onSave={(val) => onUpdateTask(task.id, { start_datetime: val })}
+            isCompleted={task.status === 'Completed'}
+            endDatetimeStr={task.end_datetime || task.end_time}
           />
         );
       case 'end_datetime':
@@ -2992,6 +3021,8 @@ export default function ProjectTaskTable({
           <DateTimePickerCell
             value={task.end_datetime || task.end_time}
             onSave={(val) => onUpdateTask(task.id, { end_datetime: val })}
+            isCompleted={task.status === 'Completed'}
+            endDatetimeStr={task.end_datetime || task.end_time}
           />
         );
       case 'estimate_deadline':
