@@ -154,6 +154,27 @@ export async function setLayoutForScopeApi(workspaceId: string, scope: string, c
 }
 
 /**
+ * Re-order `cols` so that native keys appear in NATIVE_TASK_FIELDS
+ * canonical order (preserving saved width/visible), then append any
+ * custom (non-native) columns at the end.
+ * This keeps Master Hub column order in sync with project views.
+ */
+export function normalizeToNativeOrder(cols: ColumnConfig[]): ColumnConfig[] {
+  const byKey = new Map(cols.map((c) => [c.key, c]));
+  const result: ColumnConfig[] = [];
+  for (const native of NATIVE_TASK_FIELDS) {
+    const saved = byKey.get(native.key);
+    result.push(saved ? { ...saved } : { ...native });
+    byKey.delete(native.key);
+  }
+  // Append custom columns that aren't in NATIVE_TASK_FIELDS
+  for (const col of byKey.values()) {
+    result.push(col);
+  }
+  return result;
+}
+
+/**
  * Build the "Master Hub" column list.
  * NATIVE_TASK_FIELDS is always the base so the column order stays
  * identical to the project view. Any custom columns found in saved

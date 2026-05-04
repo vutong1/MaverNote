@@ -3008,12 +3008,66 @@ export default function ProjectTaskTable({
             onSave={(val) => onUpdateTask(task.id, { end_date: val })}
           />
         );
-      case 'overdue':
-        return (
-          <div className={`text-xs px-2 ${task.overdue === 'Normal' ? 'conditional-normal' : 'conditional-overdue'}`}>
-            {task.overdue || 'Normal'}
-          </div>
-        );
+      case 'overdue': {
+        const isCompleted = task.status === 'Completed';
+        // Parse end_datetime ("DD/MM/YYYY HH:mm") if available, else fall back to end_date
+        const endDtStr = (task.end_datetime || '').trim();
+        let endMs: number | null = null;
+        if (endDtStr) {
+          const [datePart, timePart] = endDtStr.split(' ');
+          const d = parseTaskDate(datePart);
+          if (d) {
+            if (timePart) {
+              const [hh, mm] = timePart.split(':').map(Number);
+              d.setHours(hh || 0, mm || 0, 0, 0);
+            } else {
+              d.setHours(23, 59, 59, 999);
+            }
+            endMs = d.getTime();
+          }
+        } else {
+          const d = parseTaskDate(task.end_date || '');
+          if (d) { d.setHours(23, 59, 59, 999); endMs = d.getTime(); }
+        }
+        if (isCompleted || endMs === null) {
+          return <div className="text-xs px-2 conditional-normal">Normal</div>;
+        }
+        const now = Date.now();
+        const diffMs = endMs - now;
+        const diffDays = diffMs / 86_400_000;
+        if (diffMs < 0) {
+          const daysLate = Math.ceil(Math.abs(diffDays));
+          return (
+            <div className="text-xs px-2 conditional-overdue flex items-center gap-1">
+              <AlertTriangle size={11} aria-hidden />
+              Trễ {daysLate} ngày
+            </div>
+          );
+        }
+        if (diffMs < 3 * 3600 * 1000) {
+          return (
+            <div className="text-xs px-2 font-semibold flex items-center gap-1" style={{ color: 'var(--error)' }}>
+              <AlertTriangle size={11} aria-hidden />
+              Còn {Math.ceil(diffMs / 60000)} phút
+            </div>
+          );
+        }
+        // 3h – 24h: still today
+        if (diffDays < 1) {
+          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>Hết hạn hôm nay</div>;
+        }
+        // 1-2 days
+        if (diffDays <= 2) {
+          return <div className="text-xs px-2 font-semibold" style={{ color: 'var(--error)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+        }
+        if (diffDays <= 4) {
+          return <div className="text-xs px-2 font-medium" style={{ color: 'var(--warning, #f59e0b)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+        }
+        if (diffDays <= 7) {
+          return <div className="text-xs px-2" style={{ color: 'var(--warning, #f59e0b)' }}>Còn {Math.ceil(diffDays)} ngày</div>;
+        }
+        return <div className="text-xs px-2 conditional-normal">Normal</div>;
+      }
       case 'documents':
         return (
           <EditableCell
@@ -3131,6 +3185,17 @@ export default function ProjectTaskTable({
           <span className="text-xs font-medium text-[var(--primary)]">
             {selectedIds.size} {selectedIds.size === 1 ? 'record' : 'records'} selected
           </span>
+          <button
+            type="button"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--success,#22c55e)] bg-[var(--background)] border border-[var(--success-light,#bbf7d0)] rounded-lg hover:bg-[var(--success-light,#bbf7d0)] transition-colors"
+            onClick={() => {
+              selectedIds.forEach((id) => onUpdateTask(id, { status: 'Completed' }));
+              setSelectedIds(new Set());
+            }}
+          >
+            <Check size={12} aria-hidden />
+            Mark completed
+          </button>
           <button
             type="button"
             className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-[var(--danger)] bg-[var(--background)] border border-[var(--danger-light)] rounded-lg hover:bg-[var(--danger-light)] transition-colors"

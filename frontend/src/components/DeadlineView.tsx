@@ -3,8 +3,17 @@
 import { useState, useMemo } from 'react';
 import { Task } from '@/types';
 import { parseTaskDate, midnight } from '@/lib/task-buckets';
-import { CalendarClock, AlertTriangle, CheckCircle2, Clock, Calendar, AlertCircle, Circle } from 'lucide-react';
+import { CalendarClock, AlertTriangle, CheckCircle2, Calendar, AlertCircle, Circle } from 'lucide-react';
 import TaskDetailModal from '@/components/TaskDetailModal';
+
+/** Returns an urgency-aware color CSS value. */
+function getUrgencyColor(diffDays: number): string {
+  if (diffDays < 0)  return 'var(--error, #ef4444)';
+  if (diffDays === 0) return 'var(--error, #ef4444)';
+  if (diffDays <= 2)  return 'var(--warning, #f97316)';
+  if (diffDays <= 7)  return 'var(--warning, #f59e0b)';
+  return 'var(--text-secondary)';
+}
 
 interface DeadlineViewProps {
   tasks: Task[];
@@ -13,7 +22,9 @@ interface DeadlineViewProps {
 
 export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps) {
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  const now = midnight(new Date());
+  // Compute once per render cycle; placing inside component (not module scope)
+  // so it stays current across re-renders triggered by task updates.
+  const now = useMemo(() => midnight(new Date()), []);
 
   const sortedTasks = useMemo(() => {
     const base = [...tasks].sort((a, b) => {
@@ -84,6 +95,8 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
             const isUrgent = diffDays <= 7 && !isCompleted;
             const isOverdue = diffDays < 0 && !isCompleted;
 
+            const uColor = isCompleted ? 'var(--success, #22c55e)' : getUrgencyColor(diffDays);
+
             // Build tree guides
             const guides: ('line' | 'last' | 'branch' | 'none')[] = [];
             for (let i = 0; i < depth; i++) {
@@ -110,23 +123,30 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                     e.stopPropagation();
                     onUpdateTask(task.id, { status: isCompleted ? 'Todo' : 'Completed' });
                   }}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all border-2 ${
-                    isCompleted 
-                      ? 'bg-green-100 text-green-600 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800' 
-                      : isUrgent 
-                        ? 'bg-red-100 text-red-600 border-red-200 dark:bg-red-900/30 dark:border-red-900/30' 
-                        : 'bg-[var(--card-bg-solid)] text-[var(--text-tertiary)] border-[var(--border-color)] hover:text-[var(--primary)] hover:border-[var(--primary)]'
-                  } shadow-sm hover:scale-110 active:scale-95`}
-                  title={isCompleted ? "Mark as TODO" : "Mark as Done"}
+                  className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all border-2 shadow-sm hover:scale-110 active:scale-95"
+                  style={{
+                    background: `color-mix(in srgb, ${uColor} 12%, var(--card-bg-solid))`,
+                    borderColor: `color-mix(in srgb, ${uColor} 35%, transparent)`,
+                    color: uColor,
+                  }}
+                  title={isCompleted ? 'Mark as TODO' : 'Mark as Done'}
                 >
                   {isCompleted ? <CheckCircle2 size={22} /> : isUrgent ? <AlertTriangle size={20} /> : <Circle size={20} />}
                 </button>
 
                 <div
                   onClick={() => setDetailTaskId(task.id)}
-                  className={`flex-1 flex items-center gap-4 p-4 rounded-2xl border transition-all cursor-pointer hover:shadow-md ${
-                    isUrgent ? 'bg-red-50/50 dark:bg-red-900/10 border-red-200 dark:border-red-900/30' : 'bg-[var(--card-bg-solid)] border-[var(--border-color)]'
-                  } ${isCompleted ? 'opacity-60' : 'opacity-100'}`}
+                  className="flex-1 flex items-center gap-4 p-4 rounded-2xl border transition-all cursor-pointer hover:shadow-md"
+                  style={{
+                    background: isUrgent || isCompleted
+                      ? `color-mix(in srgb, ${uColor} 6%, var(--background))`
+                      : 'var(--card-bg-solid)',
+                    borderColor: isUrgent || isCompleted
+                      ? `color-mix(in srgb, ${uColor} 25%, var(--border-color))`
+                      : 'var(--border-color)',
+                    opacity: isCompleted ? 0.65 : 1,
+                    borderLeft: isUrgent ? `3px solid ${uColor}` : undefined,
+                  }}
                 >
 
                 <div className="flex-1 min-w-0">
@@ -135,7 +155,9 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                   </h3>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{task.task_number}</span>
-                    <div className={`flex items-center gap-1.5 text-[12px] font-medium tabular-nums ${isOverdue ? 'text-red-500' : isUrgent ? 'text-orange-500' : 'text-[var(--text-secondary)]'}`} title={task.estimate_deadline || task.end_date || ''}>
+                    <div className={`flex items-center gap-1.5 text-[12px] font-medium tabular-nums`}
+                      style={{ color: isUrgent ? uColor : 'var(--text-secondary)' }}
+                      title={task.estimate_deadline || task.end_date || ''}>
                       <Calendar size={13} />
                       {(() => {
                         const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -152,7 +174,7 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                       })()}
                     </div>
                     {isUrgent && (
-                      <div className="flex items-center gap-1 text-[11px] font-bold text-red-500 uppercase tracking-tighter">
+                      <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-tighter" style={{ color: uColor }}>
                         {isOverdue ? <AlertTriangle size={12} /> : <AlertCircle size={12} />}
                         {isOverdue ? 'Overdue' : `${diffDays}d left`}
                       </div>
@@ -161,10 +183,17 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
                 </div>
 
                 <div className="hidden sm:block shrink-0">
-                  <span className={`text-[10px] px-2 py-1 rounded-md font-bold uppercase tracking-wider ${
-                    task.priority === 'Important' || isUrgent ? 'bg-red-100 text-red-600 dark:bg-red-900/40' : 'bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]'
-                  }`}>
-                    {(isUrgent ? 'Important' : task.priority) || 'Normal'}
+                  <span
+                    className="text-[10px] px-2 py-1 rounded-md font-bold uppercase tracking-wider"
+                    style={
+                      isUrgent
+                        ? { background: `color-mix(in srgb, ${uColor} 15%, var(--background))`, color: uColor }
+                        : isCompleted
+                          ? { background: `color-mix(in srgb, var(--success, #22c55e) 12%, var(--background))`, color: 'var(--success, #22c55e)' }
+                          : { background: 'var(--sidebar-hover)', color: 'var(--text-tertiary)' }
+                    }
+                  >
+                    {isCompleted ? 'Done' : isUrgent ? (task.priority || 'Urgent') : (task.priority || 'Normal')}
                   </span>
                 </div>
               </div>
