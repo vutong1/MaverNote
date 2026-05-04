@@ -33,7 +33,8 @@ import {
   scopeKey,
   getLayoutForScopeApi,
   setLayoutForScopeApi,
-  buildAllTasksColumns,
+  buildAllTasksColumns as _buildAllTasksColumns,
+  normalizeToNativeOrder,
   migrateColumns,
 } from '@/lib/column-layouts';
 import { formatTodayDMY, formatTomorrowDMY, formatVnNow, formatVnTodayDMY, formatVnTomorrowDMY } from '@/lib/task-buckets';
@@ -211,13 +212,13 @@ function WorkspaceInner() {
       }
       let cols: ColumnConfig[];
       if (currentScope === 'all') {
-        // For Master Hub: prefer a previously saved 'all' layout so user
-        // customisations persist; fall back to buildAllTasksColumns() which
-        // uses NATIVE_TASK_FIELDS order as canonical base.
+        // Master Hub: always use NATIVE_TASK_FIELDS canonical order so columns
+        // match project views. Saved visibility/width settings are preserved;
+        // custom columns from the saved layout are appended at the end.
         const saved = await getLayoutForScopeApi(workspaceId, 'all');
-        const isFallback = saved.length === NATIVE_TASK_FIELDS.length &&
-          saved.every((c, i) => c.key === NATIVE_TASK_FIELDS[i].key);
-        cols = isFallback ? buildAllTasksColumns() : saved;
+        // normalizeToNativeOrder puts native fields first in canonical order,
+        // then appends any custom (non-native) columns from `saved`.
+        cols = normalizeToNativeOrder(saved.length > 0 ? saved : [...NATIVE_TASK_FIELDS]);
       } else {
         cols = await getLayoutForScopeApi(workspaceId, currentScope);
       }

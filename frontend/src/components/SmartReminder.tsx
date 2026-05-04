@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlarmClock, ChevronRight, Clock, Timer, X } from 'lucide-react';
+import { AlarmClock, CheckCircle2, ChevronRight, Clock, Timer, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import type { Task } from '@/types';
@@ -252,6 +252,17 @@ export default function SmartReminder() {
     setToasts(prev => prev.filter(a => a.key !== alert.key));
   }, []);
 
+  const completeAlert = useCallback(async (alert: Alert) => {
+    try {
+      await api.tasks.update(alert.taskId, { status: 'Completed' });
+    } catch {
+      // silent — still remove from UI
+    }
+    // Remove all alerts for this task (could be in multiple level keys)
+    setAlerts(prev => prev.filter(a => a.taskId !== alert.taskId));
+    setToasts(prev => prev.filter(a => a.taskId !== alert.taskId));
+  }, []);
+
   const snoozeAlert = useCallback((alert: Alert, ms: number) => {
     storeSnooze(alert.taskId, alert.levelKey, ms);
     setAlerts(prev => prev.filter(a => a.key !== alert.key));
@@ -284,6 +295,7 @@ export default function SmartReminder() {
           alerts={alerts}
           onDismiss={dismissAlert}
           onSnooze={snoozeAlert}
+          onComplete={completeAlert}
           onDismissAll={dismissAll}
           onClose={() => setShowModal(false)}
           onViewAll={() => { setShowModal(false); setShowPanel(true); }}
@@ -328,6 +340,7 @@ export default function SmartReminder() {
           alerts={alerts}
           onDismiss={dismissAlert}
           onSnooze={snoozeAlert}
+          onComplete={completeAlert}
           onDismissAll={dismissAll}
           onClose={() => setShowPanel(false)}
           onTaskClick={handleTaskClick}
@@ -353,11 +366,12 @@ export default function SmartReminder() {
 // ── Layer 1 — Session modal ───────────────────────────────────────────────
 
 function ReminderModal({
-  alerts, onDismiss, onSnooze, onDismissAll, onClose, onViewAll, onTaskClick,
+  alerts, onDismiss, onSnooze, onComplete, onDismissAll, onClose, onViewAll, onTaskClick,
 }: {
   alerts: Alert[];
   onDismiss: (a: Alert) => void;
   onSnooze: (a: Alert, ms: number) => void;
+  onComplete: (a: Alert) => void;
   onDismissAll: () => void;
   onClose: () => void;
   onViewAll: () => void;
@@ -405,10 +419,10 @@ function ReminderModal({
 
         {/* Urgency groups */}
         <div className="overflow-y-auto max-h-[56vh] px-5 py-4 space-y-4">
-          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Trong 3 ngày tới"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 Trong tuần này"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟡 Trong 3 ngày tới"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔵 Trong tuần này"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
         </div>
 
         {/* Footer */}
@@ -428,11 +442,12 @@ function ReminderModal({
 // ── Layer 3 — Detail panel ────────────────────────────────────────────────
 
 function ReminderPanel({
-  alerts, onDismiss, onSnooze, onDismissAll, onClose, onTaskClick,
+  alerts, onDismiss, onSnooze, onComplete, onDismissAll, onClose, onTaskClick,
 }: {
   alerts: Alert[];
   onDismiss: (a: Alert) => void;
   onSnooze: (a: Alert, ms: number) => void;
+  onComplete: (a: Alert) => void;
   onDismissAll: () => void;
   onClose: () => void;
   onTaskClick: (taskId: string) => void;
@@ -460,10 +475,10 @@ function ReminderPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Trong 3 ngày"          items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 Trong tuần"            items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔴 Đã trễ hạn"           items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟠 Hôm nay / Ngày mai"   items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🟡 Trong 3 ngày"          items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="🔵 Trong tuần"            items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
           {alerts.length === 0 && (
             <div className="text-center py-12" style={{ color: 'var(--text-tertiary)' }}>
               <AlarmClock size={28} className="mx-auto mb-2 opacity-30" />
@@ -487,13 +502,14 @@ function ReminderPanel({
 // ── Shared: urgency group ─────────────────────────────────────────────────
 
 function AlertGroup({
-  title, items, level, onDismiss, onSnooze, onTaskClick,
+  title, items, level, onDismiss, onSnooze, onComplete, onTaskClick,
 }: {
   title: string;
   items: Alert[];
   level: UrgencyLevel;
   onDismiss: (a: Alert) => void;
   onSnooze: (a: Alert, ms: number) => void;
+  onComplete: (a: Alert) => void;
   onTaskClick: (taskId: string) => void;
 }) {
   const [snoozeMenu, setSnoozeMenu] = useState<string | null>(null);
@@ -530,6 +546,17 @@ function AlertGroup({
                 )}
               </div>
             </div>
+            {/* Complete button */}
+            <button
+              type="button"
+              onClick={e => { e.stopPropagation(); void onComplete(alert); }}
+              className="p-1 rounded-md shrink-0 hover:bg-black/10 transition-colors"
+              style={{ color: 'var(--success, #22c55e)' }}
+              aria-label="Đánh dấu hoàn thành"
+              title="Đánh dấu hoàn thành"
+            >
+              <CheckCircle2 size={14} />
+            </button>
             {/* Snooze button */}
             <button
               type="button"
@@ -547,7 +574,8 @@ function AlertGroup({
               onClick={e => { e.stopPropagation(); onDismiss(alert); }}
               className="p-1 rounded-md shrink-0 hover:bg-black/10 transition-colors"
               style={{ color: 'var(--text-tertiary)' }}
-              aria-label="Bỏ qua"
+              aria-label="Bỏ qua hôm nay"
+              title="Bỏ qua hôm nay"
             >
               <X size={12} />
             </button>
