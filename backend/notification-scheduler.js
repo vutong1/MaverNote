@@ -414,7 +414,7 @@ function attachNotificationRoutes(app) {
     if (sseClients.size >= MAX_SSE_CLIENTS) {
       return res.status(503).json({ error: 'SSE server at capacity, please try again later' });
     }
-    const token = parseCookieToken(req.headers.cookie) || req.query.token;
+    const token = parseCookieToken(req.headers.cookie);
     const sseUser = await verifySseToken(token);
     if (!sseUser) return res.status(401).json({ error: 'Authentication required' });
     const userWorkspaces = await queryAll(

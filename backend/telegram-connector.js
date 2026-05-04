@@ -22,6 +22,12 @@ const KEY_MATERIAL =
   process.env.TELEGRAM_TOKEN_KEY ||
   process.env.JWT_SECRET ||
   'mavernote-telegram-dev-key-change-me';
+if (KEY_MATERIAL === 'mavernote-telegram-dev-key-change-me') {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[SECURITY FATAL] TELEGRAM_TOKEN_KEY (or JWT_SECRET) must be set in production — Telegram bot tokens are encrypted with a hardcoded dev key. Refusing to start.');
+  }
+  console.warn('[SECURITY WARNING] Telegram bot tokens are encrypted with the default dev key. Set TELEGRAM_TOKEN_KEY in your .env before storing any real bot tokens.');
+}
 const KEY = crypto.createHash('sha256').update(KEY_MATERIAL).digest();
 
 function encryptToken(plain) {

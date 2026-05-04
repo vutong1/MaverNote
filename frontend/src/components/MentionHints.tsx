@@ -8,14 +8,14 @@ import type { Category, Task } from '@/types';
 /**
  * Triggered by the user typing `@` in chat input. Surfaces a picker so the
  * user can tag a concrete project or task. Selected items are inserted as
- * plain-text markers (`@Project:”name”`, `@Task:#42 “title”`) which the AI
+ * plain-text markers (`@Project:"name"`, `@Task:#42 "title"`) which the AI
  * orchestrator reads as context — no extra backend plumbing required.
  *
  * Smart default suggestions (no query): 2 recently picked + 2 newest.
  * When `query` is non-empty it auto-filters both projects and tasks.
  */
 
-// â”€â”€ Recent-pick localStorage helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€ Recent-pick localStorage helpers â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 const RECENT_KEY = 'mention-hints-recent:v1';
 const RECENT_MAX = 10; // stored per id
 
@@ -39,7 +39,7 @@ function saveRecentId(id: string) {
   } catch { /* quota */ }
 }
 
-// â”€â”€ Build smart 4-item list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€ Build smart 4-item list â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 function buildSmartList<T extends { id: string; created_at?: string }>(
   all: T[],
   recentIds: string[],
@@ -126,7 +126,7 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
 
   const projects = useMemo(() => categories.filter(c => c.type === 'project'), [categories]);
 
-  // â”€â”€ Smart default lists (no query) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â"€â"€ Smart default lists (no query) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
   const smartProjects = useMemo(
     () => buildSmartList(projects, recentIds, p => new Date(p.created_at || 0).getTime()),
     [projects, recentIds]
@@ -137,7 +137,7 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
     [tasks, recentIds]
   );
 
-  // â”€â”€ Search lists â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â"€â"€ Search lists â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
   const searchedProjects = useMemo(() => {
     if (!activeQuery) return [];
     return projects.filter(p => p.name.toLowerCase().includes(activeQuery)).slice(0, 40);
@@ -164,7 +164,7 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
       e.stopPropagation();
       onDismiss();
     }
-  }, [searchMode, onDismiss]);
+  }, [onDismiss]);
 
   if (!open) return null;
 
@@ -197,29 +197,29 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
         </div>
 
         {/* Body */}
-        <div className=”flex-1 overflow-y-auto”>
+        <div className="flex-1 overflow-y-auto">
           {loading && !loaded ? (
-            <div className=”py-6 flex items-center justify-center text-[12px] text-[var(--text-tertiary)]”>
-              <Loader2 size={13} className=”animate-spin mr-2” /> Loading suggestions...
+            <div className="py-6 flex items-center justify-center text-[12px] text-[var(--text-tertiary)]">
+              <Loader2 size={13} className="animate-spin mr-2" /> Loading suggestions...
             </div>
           ) : !hasResults ? (
-            <div className=”py-6 px-4 text-center text-[12px] text-[var(--text-tertiary)]”>
+            <div className="py-6 px-4 text-center text-[12px] text-[var(--text-tertiary)]">
               {isFiltering ? 'No matches. Try a different query.' : 'No projects or tasks in this workspace yet.'}
             </div>
           ) : isFiltering ? (
             /* Filtered results by @ query */
-            <div className=”py-1”>
+            <div className="py-1">
               {searchedProjects.length > 0 && (
-                <div className=”py-1”>
-                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Projects</div>
+                <div className="py-1">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Projects</div>
                   {searchedProjects.map(p => (
                     <ProjectRow key={p.id} project={p} badge={null} onPick={handlePickProject} />
                   ))}
                 </div>
               )}
               {searchedTasks.length > 0 && (
-                <div className=”py-1”>
-                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Tasks</div>
+                <div className="py-1">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Tasks</div>
                   {searchedTasks.map(t => (
                     <TaskRow key={t.id} task={t} badge={null} onPick={handlePickTask} />
                   ))}
@@ -228,26 +228,26 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
             </div>
           ) : (
             /* Smart default: 2 recent + 2 newest of each */
-            <div className=”py-1”>
+            <div className="py-1">
               {smartProjects.length > 0 && (
-                <div className=”py-1”>
-                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Projects</div>
+                <div className="py-1">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Projects</div>
                   {smartProjects.map(({ item, badge }) => (
                     <ProjectRow key={item.id} project={item} badge={badge} onPick={handlePickProject} />
                   ))}
                 </div>
               )}
               {smartTasks.length > 0 && (
-                <div className=”py-1”>
-                  <div className=”px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]”>Tasks</div>
+                <div className="py-1">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">Tasks</div>
                   {smartTasks.map(({ item, badge }) => (
                     <TaskRow key={item.id} task={item} badge={badge} onPick={handlePickTask} />
                   ))}
                 </div>
               )}
-              <div className=”px-3 py-2 border-t border-[var(--border-color)] mt-1”>
-                <p className=”text-[11px] text-[var(--text-tertiary)] py-1 flex items-center gap-1.5”>
-                  <Search size={11} /> Type after <code className=”font-mono bg-[var(--bg-secondary)] px-1 rounded”>@</code> to filter projects & tasks
+              <div className="px-3 py-2 border-t border-[var(--border-color)] mt-1">
+                <p className="text-[11px] text-[var(--text-tertiary)] py-1 flex items-center gap-1.5">
+                  <Search size={11} /> Type after <code className="font-mono bg-[var(--bg-secondary)] px-1 rounded">@</code> to filter projects & tasks
                 </p>
               </div>
             </div>
@@ -258,7 +258,7 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
   );
 }
 
-// â”€â”€ Row sub-components â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€ Row sub-components â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 function Badge({ type }: { type: 'recent' | 'new' | null }) {
   if (!type) return null;
   if (type === 'recent') return (

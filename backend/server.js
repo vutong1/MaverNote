@@ -69,6 +69,24 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
   );
 }
 
+// CRIT: warn if Postgres is likely running with the default "mavernote" password
+if (process.env.NODE_ENV === 'production') {
+  const dbUrl = process.env.DATABASE_URL || '';
+  const pgPass = process.env.POSTGRES_PASSWORD || '';
+  if (pgPass === 'mavernote' || (!pgPass && dbUrl.includes(':mavernote@'))) {
+    console.error('[SECURITY FATAL] PostgreSQL is using the default password "mavernote". Set POSTGRES_PASSWORD to a strong random value in .env!');
+    process.exit(1);
+  }
+} else if (!process.env.POSTGRES_PASSWORD) {
+  console.warn('[SECURITY WARNING] POSTGRES_PASSWORD is not set — PostgreSQL may be running with the weak default password "mavernote".');
+}
+
+// BACKUP_TOKEN guards the /api/system/backup/download endpoint — require ≥ 32 chars
+const _backupToken = process.env.BACKUP_TOKEN;
+if (_backupToken && _backupToken.length < 32) {
+  console.warn(`[SECURITY WARNING] BACKUP_TOKEN is only ${_backupToken.length} characters — use at least 32 random characters.`);
+}
+
 // Wrap broadcastEntityChange to also invalidate Redis cache
 function broadcastEntityChange(workspaceId, entityType, action, entityId, payload) {
   // Invalidate relevant cache keys on any mutation
@@ -165,6 +183,89 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.options('/{*path}', cors(corsOptions));
 app.use(express.json({ limit: '2mb' }));
+
+// ── CSRF protection — Double Submit Cookie (HMAC-signed) ─────────────────────────────────
+// The SOP prevents cross-origin JS from reading the _csrf cookie, so an attacker can't
+// obtain the token to echo back in the header. Belt-and-suspenders over SameSite=strict.
+{
+  const crypto = require('crypto');
+  const _CSRF_COOKIE = '_csrf';
+  const _CSRF_HEADER = 'x-csrf-token';
+  const _CSRF_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+  const _CSRF_SECURE = process.env.COOKIE_SECURE !== 'false';
+  // Derive a CSRF-specific secret from JWT_SECRET with a domain separator.
+  const _CSRF_SECRET = crypto
+    .createHash('sha256')
+    .update('csrf:' + (process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me'))
+    .digest();
+
+  function _makeCsrfToken() {
+    const rand = crypto.randomBytes(32);
+    const sig = crypto.createHmac('sha256', _CSRF_SECRET).update(rand).digest();
+    return Buffer.concat([rand, sig]).toString('base64url');
+  }
+
+  function _verifyCsrfToken(token) {
+    try {
+      const buf = Buffer.from(String(token), 'base64url');
+      if (buf.length !== 64) return false;
+      const rand = buf.subarray(0, 32);
+      const sig  = buf.subarray(32);
+      const expected = crypto.createHmac('sha256', _CSRF_SECRET).update(rand).digest();
+      return crypto.timingSafeEqual(sig, expected);
+    } catch { return false; }
+  }
+
+  function _parseCsrfCookie(cookieHeader) {
+    if (!cookieHeader) return null;
+    for (const part of String(cookieHeader).split(';')) {
+      const eq = part.indexOf('=');
+      if (eq < 0) continue;
+      if (part.slice(0, eq).trim() === _CSRF_COOKIE) {
+        try { return decodeURIComponent(part.slice(eq + 1).trim()); } catch { return null; }
+      }
+    }
+    return null;
+  }
+
+  app.use((req, res, next) => {
+    // Bearer-token callers (server-to-server, scripts) don't use cookies — CSRF doesn't apply.
+    if ((req.headers.authorization || '').startsWith('Bearer ')) return next();
+
+    const method = (req.method || 'GET').toUpperCase();
+    const existing = _parseCsrfCookie(req.headers.cookie);
+
+    // Refresh the cookie whenever it is absent or tampered.
+    if (!existing || !_verifyCsrfToken(existing)) {
+      const fresh = _makeCsrfToken();
+      res.cookie(_CSRF_COOKIE, fresh, {
+        httpOnly: false,       // JS-readable — required so the client can echo it as a header
+        secure: _CSRF_SECURE,
+        sameSite: 'strict',
+        path: '/',
+        maxAge: _CSRF_MAX_AGE,
+      });
+      res.locals._csrfToken = fresh;
+    } else {
+      res.locals._csrfToken = existing;
+    }
+
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+      const cookieToken = existing; // must match what was in the *request* (not what we just set)
+      const headerToken = req.headers[_CSRF_HEADER];
+      if (!cookieToken || !headerToken || cookieToken !== headerToken || !_verifyCsrfToken(cookieToken)) {
+        return res.status(403).json({ error: 'CSRF validation failed — send the _csrf cookie value as X-CSRF-Token header' });
+      }
+    }
+    next();
+  });
+
+  // Utility endpoint: returns the current CSRF token so SSR/test clients can bootstrap.
+  // Token is always set by the middleware above and stored in res.locals._csrfToken.
+  app.get('/api/csrf-token', (req, res) => {
+    res.json({ token: res.locals._csrfToken });
+  });
+}
 
 // ── Rate limiting (Redis store when REDIS_URL / REDIS_ENABLED — shared across instances) ──
 const USER_PER_MIN = Math.max(60, parseInt(process.env.RATE_LIMIT_USER_PER_MIN || '600', 10) || 600);
@@ -3870,6 +3971,9 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     const mergedContext = context && typeof context === 'object' ? { ...context } : {};
     mergedContext.user_id = req.user.id;
     mergedContext.broadcastEntityChange = broadcastEntityChange;
+    // Prevent clients from injecting a custom_agent_override — the server builds this
+    // internally when the orchestrator delegates to a sub-agent via tool call.
+    delete mergedContext.custom_agent_override;
     if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
@@ -3909,6 +4013,7 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   const mergedContext = context && typeof context === 'object' ? { ...context } : {};
   mergedContext.user_id = req.user.id;
   mergedContext.broadcastEntityChange = broadcastEntityChange;
+  delete mergedContext.custom_agent_override;
   try {
     if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
       if (req.user.id === '__api_token__') {
@@ -4001,7 +4106,14 @@ function buildAiConfigResponse(cfg) {
 app.get('/api/ai/config', requireAuth, async (req, res) => {
   try {
     const cfg = await getAiConfig();
-    res.json(buildAiConfigResponse(cfg));
+    const full = buildAiConfigResponse(cfg);
+    if (req.user.role !== 'admin') {
+      // Strip internal system prompt previews — they reveal the full AI instructions
+      // and are only needed by admins in the config UI.
+      const { base_prompt_preview, base_prompt_preview_money, base_prompt_preview_relationship, base_prompt_preview_assets, ...safe } = full;
+      return res.json(safe);
+    }
+    res.json(full);
   } catch (err) {
     console.error('GET /api/ai/config error:', err);
     res.status(500).json({ error: 'Internal server error' });
