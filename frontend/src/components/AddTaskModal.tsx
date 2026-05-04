@@ -350,7 +350,7 @@ export default function AddTaskModal({ open, onClose, onSubmit, categories, defa
                 type="text"
                 value={formData.assignees}
                 onChange={(e) => setFormData({ ...formData, assignees: e.target.value })}
-                placeholder="e.g. An, Bình (comma-separated)"
+                placeholder="e.g. Alice, Bob (comma-separated)"
               />
             )}
           </div>

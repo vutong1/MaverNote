@@ -48,7 +48,7 @@ function InlineTaskAdd({
         style={{ color: 'var(--text-tertiary)' }}
       >
         <Plus size={14} className="text-[var(--primary)] shrink-0 transition-transform group-hover:scale-110" />
-        <span className="group-hover:text-[var(--primary)] transition-colors">Thêm nhiệm vụ</span>
+        <span className="group-hover:text-[var(--primary)] transition-colors">Add task</span>
       </button>
     );
   }
@@ -71,7 +71,7 @@ function InlineTaskAdd({
           if (e.key === 'Enter') submit();
           else if (e.key === 'Escape') setAdding(false);
         }}
-        placeholder="Tên công việc (có thể kèm NLP như: họp lúc 3h chiều)"
+        placeholder="Task name (NLP supported, e.g. &quot;meeting at 3pm&quot;)"
         className="w-full bg-transparent text-[13px] font-medium outline-none placeholder:font-normal"
         style={{ color: 'var(--text-primary)' }}
       />
@@ -82,7 +82,7 @@ function InlineTaskAdd({
           className="px-3 py-1.5 text-[11px] font-medium rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Hủy
+          Cancel
         </button>
         <button
           type="button"
@@ -91,7 +91,7 @@ function InlineTaskAdd({
           className="px-3 py-1.5 text-[11px] font-semibold rounded-lg text-white transition-opacity disabled:opacity-50"
           style={{ background: 'var(--primary)' }}
         >
-          Thêm nhiệm vụ
+          Add task
         </button>
       </div>
     </div>
@@ -248,8 +248,8 @@ function TaskRow({
             type="button"
             onClick={(e) => { e.stopPropagation(); onCreateTask?.({ work_for: task.work_for, category_id: task.category_id }); }}
             className="text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors p-1 hover:bg-[var(--primary-light)] rounded-lg"
-            title="Thêm nhiệm vụ mới"
-            aria-label="Thêm nhiệm vụ mới"
+            title="Add new task"
+            aria-label="Add new task"
           >
             <Plus size={14} strokeWidth={2.5} />
           </button>
@@ -645,7 +645,7 @@ export default function TodayFocusView({ tasks, onUpdateTask, onOpenDetail, onCr
           onOpenDetail={onOpenDetail}
           onUpdateTask={onUpdateTask}
           onCreateTask={onCreateTask}
-          defaultTaskData={{ estimate_deadline: 'ngày mai', priority: 'Normal' }}
+          defaultTaskData={{ estimate_deadline: 'tomorrow', priority: 'Normal' }}
           emptyText="No upcoming tasks."
           onOpenReminder={handleOpenReminder}
         />

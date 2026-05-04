@@ -75,8 +75,8 @@ function buildHighlightedHtml(text: string): string {
 
 function replaceTriggerWithTag(input: string, tag: string, kind: 'project' | 'task'): string {
   const patterns = kind === 'project'
-    ? [/\bprojects?\b/gi, /dự\s*án/gi]
-    : [/\btasks?\b/gi, /công\s*việc/gi, /nhiệm\s*vụ/gi];
+    ? [/\bprojects?\b/gi]
+    : [/\btasks?\b/gi];
   let lastMatch: { index: number; length: number } | null = null;
   for (const re of patterns) {
     const r = new RegExp(re.source, 'gi');
@@ -111,7 +111,7 @@ export default function FloatingCeoChat() {
   // Ref to always-current send function — prevents stale closure in event handler
   const sendRef = useRef<(text: string) => Promise<void>>(() => Promise.resolve());
 
-  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b|dự\s*án|công\s*việc|nhiệm\s*vụ/i;
+  const HINT_TRIGGER = /\bproject\b|\bprojects\b|\btask\b|\btasks\b/i;
 
   useEffect(() => {
     if (!workspaceId) { setMessages([]); return; }
@@ -325,13 +325,13 @@ export default function FloatingCeoChat() {
                 </div>
                 <div className="text-[14px] font-bold text-[var(--text-primary)]">Ask the CEO anything</div>
                 <div className="text-[12px] leading-relaxed max-w-[260px]">
-                  Tôi sẽ tự phân tích và uỷ thác cho Tasks / Money / Relationship hoặc các agent bạn tự tạo.
+                  I'll analyze and delegate to Tasks / Money / Relationship agents or any custom agents you create.
                 </div>
                 <div className="flex flex-col gap-1.5 mt-2 w-full">
                   {[
-                    'Tạo 5 task cho dự án landing page tuần này',
-                    'Tổng hợp tình hình tài chính tháng này',
-                    'Ai là người tôi lâu rồi chưa liên lạc?',
+                    'Create 5 tasks for the landing page project this week',
+                    'Summarize my financial status this month',
+                    'Who have I not contacted in a long time?',
                   ].map(s => (
                     <button
                       key={s}
@@ -367,7 +367,7 @@ export default function FloatingCeoChat() {
               <div className="flex justify-start">
                 <div className="bg-[var(--background)] border border-[var(--border-color)] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[13px] text-[var(--text-tertiary)] flex items-center gap-2">
                   <Loader2 size={13} className="animate-spin" />
-                  CEO đang phân công cho các agent...
+                  CEO is delegating to agents...
                 </div>
               </div>
             )}
@@ -376,7 +376,7 @@ export default function FloatingCeoChat() {
           <div className="shrink-0 border-t border-[var(--border-color)] p-3 bg-[var(--background)]">
             {!workspaceId ? (
               <div className="text-[12px] text-[var(--text-tertiary)] text-center py-2">
-                Chọn một workspace ở thanh sidebar để chat với CEO.
+                Select a workspace from the sidebar to chat with CEO.
               </div>
             ) : (
               <div className="relative flex items-end gap-2">
@@ -431,7 +431,7 @@ export default function FloatingCeoChat() {
                     }}
                     onFocus={() => setInputFocused(true)}
                     onBlur={() => setInputFocused(false)}
-                    placeholder="Giao việc cho CEO..."
+                    placeholder="Delegate to CEO..."
                     rows={1}
                     className="resize-none px-3.5 py-2.5 text-[13px] leading-relaxed focus:outline-none bg-transparent"
                     style={{

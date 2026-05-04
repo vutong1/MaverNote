@@ -89,7 +89,7 @@ interface FinancialGoal {
 
 type Tab = 'jars' | 'transactions' | 'debts' | 'assets' | 'goals' | 'overview';
 
-// ── Default jars (7 chiếc lọ) ─────────────────────────────────────────────────
+// ── Default jars ───────────────────────────────────────────────────────────────
 
 const DEFAULT_JARS: Jar[] = [
   { id: 'necessities', name: 'Necessities', emoji: 'icon:Home', percentage: 55, color: '#007aff', description: 'Essential living expenses: rent, food, utilities, transport', balance: 0, isDefault: true },

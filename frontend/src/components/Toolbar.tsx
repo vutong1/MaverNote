@@ -754,7 +754,7 @@ export default function Toolbar({
 
             <div className="mt-1 pt-1 border-t" style={{ borderColor: 'var(--border-color)' }}>
               <p className="text-[10px] px-2 pb-1" style={{ color: 'var(--text-tertiary)' }}>
-                Cài đặt này được lưu tự động
+                This setting is saved automatically
               </p>
             </div>
           </div>

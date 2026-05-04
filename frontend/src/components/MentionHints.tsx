@@ -20,8 +20,8 @@ import type { Category, Task } from '@/types';
 type HintKind = 'project' | 'task';
 
 const TRIGGER_PATTERNS: Array<{ re: RegExp; kind: HintKind }> = [
-  { re: /\bproject\b|\bprojects\b|\bdá»±\s*Ã¡n\b/i, kind: 'project' },
-  { re: /\btask\b|\btasks\b|\bcÃ´ng\s*viá»‡c\b|\bnhiá»‡m\s*vá»¥\b/i, kind: 'task' },
+  { re: /\bproject\b|\bprojects\b/i, kind: 'project' },
+  { re: /\btask\b|\btasks\b/i, kind: 'task' },
 ];
 
 function detectKind(text: string): HintKind | null {

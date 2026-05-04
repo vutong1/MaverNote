@@ -46,7 +46,7 @@ export interface Task {
   status: string;
   time_to_do: string;
   work_for: string;
-  /** Comma-separated names of people responsible (e.g. "An, Bình"). */
+  /** Comma-separated names of people responsible (e.g. "Alice, Bob"). */
   assignees: string;
   /** IDs of users assigned to this task */
   assigned_user_ids?: string[];
