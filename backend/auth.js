@@ -115,16 +115,25 @@ function makeRateLimiter(prefix, windowMs, max) {
   };
 }
 
-const loginLimiter   = makeRateLimiter('login',    15 * 60 * 1000, 10);
-const registerLimiter = makeRateLimiter('register', 60 * 60 * 1000, 5);
-const forgotLimiter  = makeRateLimiter('forgot',   15 * 60 * 1000, 5);
-const totpLimiter    = makeRateLimiter('totp',     15 * 60 * 1000, 15);
+const loginLimiter      = makeRateLimiter('login',       15 * 60 * 1000, 10);
+const registerLimiter   = makeRateLimiter('register',    60 * 60 * 1000, 5);
+const forgotLimiter     = makeRateLimiter('forgot',      15 * 60 * 1000, 5);
+const forgotEmailLimiter = makeRateLimiter('forgot-email', 60 * 60 * 1000, 3); // per-email cap
+const totpLimiter       = makeRateLimiter('totp',        15 * 60 * 1000, 15);
+const exportLimiter     = makeRateLimiter('export',      60 * 60 * 1000, 3);   // per-user data export
 
 async function checkLoginRateLimit(ip)    { return (await loginLimiter.check(ip)).allowed; }
 async function recordFailedLogin(ip)      { await loginLimiter.increment(ip); }
 async function clearLoginAttempts(ip)     { await loginLimiter.reset(ip); }
 async function checkRegisterRateLimit(ip) { const ok = (await registerLimiter.check(ip)).allowed; if (ok) await registerLimiter.increment(ip); return ok; }
-async function checkForgotRateLimit(ip)   { const ok = (await forgotLimiter.check(ip)).allowed; if (ok) await forgotLimiter.increment(ip); return ok; }
+async function checkForgotRateLimit(ip, email) {
+  const byIp    = (await forgotLimiter.check(ip)).allowed;
+  const byEmail = (await forgotEmailLimiter.check(email)).allowed;
+  if (byIp)    await forgotLimiter.increment(ip);
+  if (byEmail) await forgotEmailLimiter.increment(email);
+  return byIp && byEmail;
+}
+async function checkExportRateLimit(userId) { const ok = (await exportLimiter.check(userId)).allowed; if (ok) await exportLimiter.increment(userId); return ok; }
 async function checkTotpVerifyRateLimit(ip)  { return (await totpLimiter.check(ip)).allowed; }
 async function recordTotpVerifyFailure(ip)   { await totpLimiter.increment(ip); }
 
@@ -467,10 +476,10 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   try {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!(await checkForgotRateLimit(ip))) return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
     const { email } = req.body || {};
     if (!email) return res.status(400).json({ error: 'Email is required' });
     const emailStr = String(email).trim().toLowerCase();
+    if (!(await checkForgotRateLimit(ip, emailStr))) return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
     const user = await queryOne('SELECT id, name, email FROM users WHERE LOWER(email) = LOWER($1)', [emailStr]);
     if (!user) return res.json({ success: true, message: 'If that email exists, a reset link has been sent.' });
     await execute('UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL', [user.id]);
@@ -480,7 +489,7 @@ router.post('/forgot-password', async (req, res) => {
     await execute('INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)', [uuidv4(), user.id, tokenHash, expiresAt]);
     const frontendOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
     const resetUrl = `${frontendOrigin}/reset-password?token=${rawToken}`;
-    console.log(`[Auth] Password reset requested for ${user.email}, URL: ${resetUrl}`);
+    // Do NOT log rawToken or resetUrl — the token is a bearer credential that can reset the account.
     void sendEmail({
       to: user.email,
       template: 'passwordReset',
@@ -589,6 +598,7 @@ router.post('/2fa/verify', async (req, res) => {
 router.get('/me/export', requireAuth, async (req, res) => {
   try {
     if (req.user.id === '__api_token__') return res.status(400).json({ error: 'Not available for API tokens' });
+    if (!(await checkExportRateLimit(req.user.id))) return res.status(429).json({ error: 'Export rate limit reached. You can export your data up to 3 times per hour.' });
     const userId = req.user.id;
     const user = await queryOne('SELECT id, email, name, role, created_at, last_login_at, timezone FROM users WHERE id = $1', [userId]);
     const workspaces = await queryAll('SELECT w.* FROM workspaces w INNER JOIN workspace_members wm ON wm.workspace_id = w.id WHERE wm.user_id = $1', [userId]);
