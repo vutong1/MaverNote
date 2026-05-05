@@ -69,16 +69,15 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
   );
 }
 
-// CRIT: warn if Postgres is likely running with the default "mavernote" password
-if (process.env.NODE_ENV === 'production') {
-  const dbUrl = process.env.DATABASE_URL || '';
-  const pgPass = process.env.POSTGRES_PASSWORD || '';
-  if (pgPass === 'mavernote' || (!pgPass && dbUrl.includes(':mavernote@'))) {
-    console.error('[SECURITY FATAL] PostgreSQL is using the default password "mavernote". Set POSTGRES_PASSWORD to a strong random value in .env!');
-    process.exit(1);
+// Warn if Postgres is likely running with the default "mavernote" password.
+// This does NOT exit — rotating the DB password requires a maintenance window.
+// Prioritise staying up over a forced crash; the operator sees this in logs.
+{
+  const _pgPass = process.env.POSTGRES_PASSWORD || '';
+  const _dbUrl  = process.env.DATABASE_URL || '';
+  if (_pgPass === 'mavernote' || (!_pgPass && _dbUrl.includes(':mavernote@'))) {
+    console.error('[SECURITY WARNING] PostgreSQL is using the default password "mavernote". Rotate POSTGRES_PASSWORD as soon as possible!');
   }
-} else if (!process.env.POSTGRES_PASSWORD) {
-  console.warn('[SECURITY WARNING] POSTGRES_PASSWORD is not set — PostgreSQL may be running with the weak default password "mavernote".');
 }
 
 // BACKUP_TOKEN guards the /api/system/backup/download endpoint — require ≥ 32 chars

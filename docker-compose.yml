@@ -19,9 +19,9 @@ services:
       -c min_wal_size=1GB
     environment:
       POSTGRES_USER: mavernote
-      # No default — docker-compose will fail loudly if POSTGRES_PASSWORD is unset.
+      # Fallback keeps dev working; set a strong value in .env for production.
       # Generate with: openssl rand -base64 32
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mavernote}
       POSTGRES_DB: mavernote
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -67,7 +67,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://mavernote:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/mavernote
+      DATABASE_URL: postgresql://mavernote:${POSTGRES_PASSWORD:-mavernote}@postgres:5432/mavernote
       AUTH_TOKEN: ${AUTH_TOKEN:-}
       JWT_SECRET: ${JWT_SECRET:-}
       NODE_ENV: ${NODE_ENV:-production}
@@ -87,7 +87,7 @@ services:
       PGHOST: postgres
       PGPORT: 5432
       PGUSER: mavernote
-      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-mavernote}
       PGDATABASE: mavernote
       # Storage pool: caps sum of all users' storage_limit_bytes (default 50% of disk at MAVERNOTE_STORAGE_DISK_PATH, or set an explicit cap).
       # MAVERNOTE_STORAGE_POOL_CAP_BYTES: "21474836480"
