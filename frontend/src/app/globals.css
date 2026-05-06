@@ -190,6 +190,16 @@ body.ceo-panel-open .fixed-header-full {
   transition: background-color 0.15s ease;
 }
 
+/* Sticky columns (checkbox + title) must always be fully opaque —
+ * --row-hover is semi-transparent so we compute a solid equivalent
+ * to prevent scrolling content from bleeding through. */
+.project-task .task-row:hover td.sticky {
+  background-color: color-mix(in srgb, var(--primary) 4%, var(--card-bg-solid)) !important;
+}
+[data-theme="dark"] .project-task .task-row:hover td.sticky {
+  background-color: color-mix(in srgb, var(--primary) 8%, var(--card-bg-solid)) !important;
+}
+
 /* ── Task hierarchy tree lines ──────────────────────────────────────────
  * Two implementations:
  *   1. Modern (default): uses CSS :has() to render the WHOLE connector via

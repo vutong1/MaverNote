@@ -2659,6 +2659,11 @@ export default function ProjectTaskTable({
         topLevel.push(t);
       }
     }
+    // Sort top-level and each children list by sort_order (then task_number as tiebreak)
+    topLevel.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.task_number ?? 0) - (b.task_number ?? 0));
+    cMap.forEach((siblings) => {
+      siblings.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.task_number ?? 0) - (b.task_number ?? 0));
+    });
     const ordered: Task[] = [];
     const walk = (list: Task[], depth: number, chain: string[]) => {
       for (let i = 0; i < list.length; i++) {
