@@ -3298,7 +3298,7 @@ export default function ProjectTaskTable({
         </div>
       )}
 
-      <table className="project-task w-full border-collapse">
+      <table className="project-task w-full">
         <thead className="project-task-thead sticky top-0 z-10">
           <tr>
             <th

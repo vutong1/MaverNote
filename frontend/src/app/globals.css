@@ -182,6 +182,13 @@ body.ceo-panel-open .fixed-header-full {
   background-color: rgba(28, 28, 30, 0.78) !important;
 }
 
+/* border-separate + spacing:0 is required for sticky columns to render
+ * without sub-pixel gaps between frozen and scrolling cells. */
+.project-task {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
 .task-row:hover {
   background-color: var(--row-hover);
 }
