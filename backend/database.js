@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS docs (
   sort_order INTEGER DEFAULT 0, workspace_id TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS task_doc_links (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  doc_id TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (task_id, doc_id)
+);
 CREATE TABLE IF NOT EXISTS shares (
   id TEXT PRIMARY KEY, category_id TEXT REFERENCES categories(id) ON DELETE CASCADE,
   doc_id TEXT REFERENCES docs(id) ON DELETE CASCADE,
@@ -433,6 +441,9 @@ CREATE INDEX IF NOT EXISTS idx_categories_workspace ON categories(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_docs_category_id ON docs(category_id);
 CREATE INDEX IF NOT EXISTS idx_docs_parent_id ON docs(parent_id);
 CREATE INDEX IF NOT EXISTS idx_docs_workspace ON docs(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_task_doc_links_task ON task_doc_links(task_id);
+CREATE INDEX IF NOT EXISTS idx_task_doc_links_doc ON task_doc_links(doc_id);
+CREATE INDEX IF NOT EXISTS idx_task_doc_links_ws ON task_doc_links(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_shares_category ON shares(category_id);
 CREATE INDEX IF NOT EXISTS idx_shares_doc ON shares(doc_id);
 CREATE INDEX IF NOT EXISTS idx_shares_workspace ON shares(workspace_id);

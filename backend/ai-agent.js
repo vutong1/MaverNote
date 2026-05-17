@@ -869,6 +869,40 @@ function getTools(toolsDisabled = []) {
     {
       type: 'function',
       function: {
+        name: 'list_docs',
+        description: 'List all documents in the workspace. Returns id, title, parent_id, sort_order, type for each doc. Use before reorder_docs to get current ids and order.',
+        parameters: {
+          type: 'object',
+          properties: {
+            parent_id: {
+              type: 'string',
+              description: 'Optional: only list docs under this parent. Omit to list root-level docs.',
+            },
+          },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'reorder_docs',
+        description: 'Set the display order of documents by providing doc IDs in the desired order. All IDs must share the same parent (or all be root-level). Call list_docs first to get current IDs.',
+        parameters: {
+          type: 'object',
+          properties: {
+            doc_ids: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Doc UUIDs in the desired display order.',
+            },
+          },
+          required: ['doc_ids'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'create_doc',
         description: 'Create a document.',
         parameters: {
@@ -1842,6 +1876,41 @@ async function executeTool(name, rawArgs, context) {
         if (truncated) result._note = `Showing ${tasks.length} of ${totalCount} total tasks (sorted by urgency). Use filters to narrow the scope.`;
         return result;
       }
+      case 'list_docs': {
+        const filterParent = args.parent_id || null;
+        let docs;
+        if (filterParent) {
+          docs = await queryAll(
+            'SELECT id, title, parent_id, sort_order, type FROM docs WHERE parent_id = $1 AND workspace_id = $2 ORDER BY sort_order, created_at',
+            [filterParent, workspaceId]
+          );
+        } else {
+          docs = await queryAll(
+            'SELECT id, title, parent_id, sort_order, type FROM docs WHERE parent_id IS NULL AND workspace_id = $1 ORDER BY sort_order, created_at',
+            [workspaceId]
+          );
+        }
+        return { docs };
+      }
+      case 'reorder_docs': {
+        const ids = (args.doc_ids || []).filter(id => typeof id === 'string' && id.trim());
+        if (ids.length === 0) return { error: 'doc_ids array is required' };
+        const owned = await queryAll(
+          'SELECT id FROM docs WHERE id = ANY($1::text[]) AND workspace_id = $2',
+          [ids, workspaceId]
+        );
+        const ownedSet = new Set(owned.map(r => r.id));
+        const validIds = ids.filter(id => ownedSet.has(id));
+        if (validIds.length === 0) return { error: 'No valid doc IDs found in this workspace' };
+        await execute(
+          `UPDATE docs SET sort_order = batch.new_order, updated_at = NOW()
+           FROM (SELECT unnest($1::text[]) as id, unnest($2::int[]) as new_order) batch
+           WHERE docs.id = batch.id`,
+          [validIds, validIds.map((_, i) => i)]
+        );
+        context.broadcastEntityChange?.(workspaceId, 'doc', 'reorder', 'batch', { docIds: validIds });
+        return { ok: true, reordered: validIds.length };
+      }
       case 'create_doc': {
         const id = uuidv4();
         const parent_id = args.parent_id || null;
@@ -1867,6 +1936,7 @@ async function executeTool(name, rawArgs, context) {
         );
         await aiAddStorage(context.user_id, estimatedBytes);
         const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [id]);
+        context.broadcastEntityChange?.(workspaceId, 'doc', 'create', id, doc);
         return { doc };
       }
       case 'update_doc': {
@@ -1895,6 +1965,7 @@ async function executeTool(name, rawArgs, context) {
         params.push(args.doc_id);
         await execute(`UPDATE docs SET ${updates.join(', ')} WHERE id = $${idx}`, params);
         const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [args.doc_id]);
+        context.broadcastEntityChange?.(workspaceId, 'doc', 'update', args.doc_id, doc);
         return { doc };
       }
       case 'delete_doc': {
@@ -1921,6 +1992,7 @@ async function executeTool(name, rawArgs, context) {
           await client.execute('DELETE FROM docs WHERE id = ANY($1::text[])', [allDocIds]);
         });
         await aiFreeStorage(context.user_id, totalBytes);
+        context.broadcastEntityChange?.(workspaceId, 'doc', 'delete', args.doc_id, { id: args.doc_id, deletedIds: allDocIds });
         return { ok: true, deleted: args.doc_id };
       }
       case 'list_shares': {
@@ -2160,6 +2232,7 @@ Rules:
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
 - New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
+- Doc tools: list_docs (list docs with their ids and current order; use parent_id to scope to a folder), reorder_docs (reorder docs by providing their ids in desired order — call list_docs first to get ids).
 - create_task also accepts parent_task_id to attach a single task as a sub-task of an existing task.
 - execute_task: when you call it, you will receive the task object and an execution_doc_id. Read the task content, perform the real intellectual work in your own reasoning, call update_doc with the full Markdown result, call update_task to mark Completed, then tell the user the task is done and give them the doc id.
 - After actions, reply briefly in the user's language confirming what you did (task titles, ids if helpful). Use Markdown in replies (headings, lists, bold) when it improves clarity.

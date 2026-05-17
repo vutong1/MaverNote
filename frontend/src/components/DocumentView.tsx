@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useCollabDoc } from '@/lib/use-collab-doc';
 import { useAuth } from '@/lib/auth-context';
-import { Doc, DocBreadcrumb, DocComment } from '@/types';
+import { Doc, DocBreadcrumb, DocComment, Task } from '@/types';
 
 const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
 import {
@@ -21,6 +21,8 @@ import {
   Send,
   X,
   Users,
+  Link2,
+  Unlink,
 } from 'lucide-react';
 import DocShareModal from '@/components/DocShareModal';
 import DocMembersModal from '@/components/DocMembersModal';
@@ -129,6 +131,12 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [commentSending, setCommentSending] = useState(false);
+  const [linkedTasks, setLinkedTasks] = useState<Task[]>([]);
+  const [linkedTasksLoaded, setLinkedTasksLoaded] = useState(false);
+  const [linkedTasksError, setLinkedTasksError] = useState(false);
+  const [workspaceTasks, setWorkspaceTasks] = useState<Task[]>([]);
+  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [taskLinking, setTaskLinking] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeDocIdRef = useRef<string | null>(null);
   activeDocIdRef.current = activeDocId;
@@ -157,10 +165,18 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       setShowDocMembers(false);
       setComments([]);
       setCommentsLoaded(false);
+      setLinkedTasks([]);
+      setLinkedTasksLoaded(false);
+      setLinkedTasksError(false);
+      setWorkspaceTasks([]);
+      setSelectedTaskId('');
       return;
     }
     let cancelled = false;
     (async () => {
+      setLinkedTasksLoaded(false);
+      setLinkedTasksError(false);
+      setSelectedTaskId('');
       const [doc, crumbs, kids] = await Promise.all([
         api.docs.get(activeDocId),
         api.docs.breadcrumbs(activeDocId),
@@ -172,12 +188,39 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       setChildren(kids);
       setEditContent(doc.content);
       setEditTitle(doc.title);
-    })();
+      const [taskLinks, tasks] = await Promise.all([
+        api.taskDocs.listForDoc(activeDocId),
+        workspaceId ? api.tasks.list(workspaceId, { limit: '500' }) : Promise.resolve([]),
+      ]);
+      if (cancelled) return;
+      setLinkedTasks(taskLinks);
+      setWorkspaceTasks(tasks);
+      setLinkedTasksLoaded(true);
+    })().catch(() => {
+      if (!cancelled) {
+        setLinkedTasksLoaded(true);
+        setLinkedTasksError(true);
+      }
+    });
     return () => {
       cancelled = true;
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     };
-  }, [activeDocId]);
+  }, [activeDocId, workspaceId]);
+
+  const handleLinkTask = async () => {
+    if (!activeDocId || !selectedTaskId || taskLinking) return;
+    setTaskLinking(true);
+    try {
+      await api.taskDocs.linkTask(activeDocId, selectedTaskId);
+      setLinkedTasks(await api.taskDocs.listForDoc(activeDocId));
+      setSelectedTaskId('');
+    } catch (_) {
+      setLinkedTasksError(true);
+    } finally {
+      setTaskLinking(false);
+    }
+  };
 
   useEffect(() => {
     if (!activeDocId || !showComments) return;
@@ -448,6 +491,71 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
                     userName={user?.name || user?.email || 'Anonymous'}
                   />
                 </Suspense>
+
+                <div className="mt-6 border-t border-[var(--border-color)] pt-4">
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <h3 className="text-xs font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
+                      Linked tasks ({linkedTasks.length})
+                    </h3>
+                  </div>
+                  <div className="flex gap-2 mb-3">
+                    <select
+                      value={selectedTaskId}
+                      onChange={e => setSelectedTaskId(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <option value="">Choose any task...</option>
+                      {workspaceTasks
+                        .filter(t => !linkedTasks.some(link => link.id === t.id))
+                        .map(t => (
+                          <option key={t.id} value={t.id}>#{t.task_number} {t.title}</option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleLinkTask}
+                      disabled={!selectedTaskId || taskLinking}
+                      className="btn-apple-primary text-[12px] px-3 py-2 disabled:opacity-50"
+                    >
+                      <Link2 size={13} />
+                    </button>
+                  </div>
+                  {!linkedTasksLoaded && (
+                    <div className="text-[12px] py-3 text-[var(--text-tertiary)]">Loading...</div>
+                  )}
+                  {linkedTasksError && (
+                    <div className="text-[12px] py-3 text-[var(--danger)]">Failed to load linked tasks.</div>
+                  )}
+                  {linkedTasksLoaded && linkedTasks.length === 0 && !linkedTasksError && (
+                    <div className="text-[12px] py-3 text-[var(--text-tertiary)]">No linked tasks yet.</div>
+                  )}
+                  <div className="space-y-1.5">
+                    {linkedTasks.map(task => (
+                      <div
+                        key={task.id}
+                        className="flex items-center gap-2 w-full px-3 py-2 text-sm text-[var(--text-primary)] rounded-lg"
+                        style={{ border: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }}
+                      >
+                        <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{task.task_number}</span>
+                        <span className="truncate flex-1">{task.title}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]">{task.status}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!activeDocId) return;
+                            await api.taskDocs.unlinkTask(activeDocId, task.id).catch(() => {});
+                            setLinkedTasks(prev => prev.filter(t => t.id !== task.id));
+                          }}
+                          className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--danger)]"
+                          title="Unlink task"
+                        >
+                          <Unlink size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
                 {children.length > 0 && (
                   <div className="mt-6 border-t border-[var(--border-color)] pt-4">

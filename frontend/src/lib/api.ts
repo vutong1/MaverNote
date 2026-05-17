@@ -199,7 +199,8 @@ export const api = {
   docs: {
     list: (workspaceId: string, params?: Record<string, string>) => {
       const qp = new URLSearchParams({ workspace_id: workspaceId, ...params });
-      return fetchJSON<import('@/types').Doc[]>(`/docs?${qp.toString()}`);
+      return fetchJSON<import('@/types').Doc[] | { docs: import('@/types').Doc[] }>(`/docs?${qp.toString()}`)
+        .then(r => Array.isArray(r) ? r : r.docs);
     },
     tree: (workspaceId: string, categoryId?: string) => {
       const qp = new URLSearchParams({ workspace_id: workspaceId });
@@ -225,6 +226,27 @@ export const api = {
       fetchJSON<{ success: boolean }>(`/docs/${id}/members/${userId}`, { method: 'DELETE' }),
     assignableUsers: (id: string) =>
       fetchJSON<import('@/types').AssignableUser[]>(`/docs/${id}/assignable-users`),
+  },
+
+  taskDocs: {
+    listForTask: (taskId: string) =>
+      fetchJSON<import('@/types').TaskDocLink[]>(`/tasks/${taskId}/docs`),
+    linkDoc: (taskId: string, docId: string) =>
+      fetchJSON<{ success: boolean; doc: import('@/types').Doc }>(`/tasks/${taskId}/docs`, {
+        method: 'POST',
+        body: JSON.stringify({ doc_id: docId }),
+      }),
+    unlinkDoc: (taskId: string, docId: string) =>
+      fetchJSON<{ success: boolean }>(`/tasks/${taskId}/docs/${docId}`, { method: 'DELETE' }),
+    listForDoc: (docId: string) =>
+      fetchJSON<import('@/types').Task[]>(`/docs/${docId}/tasks`),
+    linkTask: (docId: string, taskId: string) =>
+      fetchJSON<{ success: boolean; task: import('@/types').Task }>(`/docs/${docId}/tasks`, {
+        method: 'POST',
+        body: JSON.stringify({ task_id: taskId }),
+      }),
+    unlinkTask: (docId: string, taskId: string) =>
+      fetchJSON<{ success: boolean }>(`/docs/${docId}/tasks/${taskId}`, { method: 'DELETE' }),
   },
 
   notes: {

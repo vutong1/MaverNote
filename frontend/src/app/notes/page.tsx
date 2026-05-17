@@ -12,6 +12,7 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Note, NoteComment, NoteShare } from '@/types';
 import RichTextEditor from '@/components/RichTextEditor';
+import { useEntityChangeListener } from '@/lib/use-entity-change';
 
 // ── Toast ──────────────────────────────────────────────────────────────────────
 function Toast({ msg, onDone }: { msg: string; onDone: () => void }) {
@@ -891,6 +892,13 @@ function NotesPage() {
       .catch(() => showToast('Failed to load pages'))
       .finally(() => setLoading(false));
   }, [workspaceId, showToast]);
+
+  // Real-time sync: refresh notes list when AI or another session creates/updates/deletes a doc
+  useEntityChangeListener((msg) => {
+    if (msg.entity_type === 'doc' && workspaceId) {
+      api.notes.list(workspaceId).then(data => setNotes(data)).catch(() => {});
+    }
+  });
 
   useEffect(() => {
     if (!selectedId) {

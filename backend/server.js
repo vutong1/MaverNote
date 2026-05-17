@@ -2860,6 +2860,134 @@ app.delete('/api/docs/:id', requireAuth, writeLimiter, async (req, res) => {
 
 // ── Shares ──
 
+// Task/document links
+
+async function loadTaskDocPair(taskId, docId) {
+  const [task, doc] = await Promise.all([
+    db.queryOne('SELECT id, title, task_number, status, priority, workspace_id FROM tasks WHERE id = $1', [taskId]),
+    db.queryOne('SELECT id, title, parent_id, category_id, workspace_id, updated_at FROM docs WHERE id = $1', [docId]),
+  ]);
+  if (!task) throw Object.assign(new Error('Task not found'), { httpStatus: 404 });
+  if (!doc) throw Object.assign(new Error('Document not found'), { httpStatus: 404 });
+  if (task.workspace_id !== doc.workspace_id) {
+    throw Object.assign(new Error('Task and document must be in the same workspace'), { httpStatus: 400 });
+  }
+  return { task, doc };
+}
+
+app.get('/api/tasks/:id/docs', requireAuth, async (req, res) => {
+  try {
+    const task = await db.queryOne('SELECT id, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
+    if (!task) return res.status(404).json({ error: 'Task not found' });
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    const docs = await db.queryAll(`
+      SELECT d.id, d.title, d.content, d.parent_id, d.category_id, d.sort_order, d.workspace_id, d.created_at, d.updated_at,
+             l.created_at AS linked_at
+      FROM task_doc_links l
+      INNER JOIN docs d ON d.id = l.doc_id
+      WHERE l.task_id = $1
+      ORDER BY l.created_at DESC, d.updated_at DESC
+    `, [req.params.id]);
+    res.json(docs);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/tasks/:id/docs error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/tasks/:id/docs', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { doc_id } = req.body || {};
+    if (!doc_id) return res.status(400).json({ error: 'doc_id is required' });
+    const { task, doc } = await loadTaskDocPair(req.params.id, doc_id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await db.execute(
+      `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (task_id, doc_id) DO NOTHING`,
+      [task.id, doc.id, task.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+    );
+    broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
+    broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
+    res.json({ success: true, doc });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/tasks/:id/docs error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/tasks/:id/docs/:docId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { task, doc } = await loadTaskDocPair(req.params.id, req.params.docId);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await db.execute('DELETE FROM task_doc_links WHERE task_id = $1 AND doc_id = $2', [task.id, doc.id]);
+    broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
+    broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/tasks/:id/docs/:docId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/docs/:id/tasks', requireAuth, async (req, res) => {
+  try {
+    const access = await assertDocReadAccess(req.user.id, req.params.id);
+    const tasks = (await db.queryAll(`
+      SELECT t.*, l.created_at AS linked_at
+      FROM task_doc_links l
+      INNER JOIN tasks t ON t.id = l.task_id
+      WHERE l.doc_id = $1 AND l.workspace_id = $2
+      ORDER BY l.created_at DESC, t.task_number
+    `, [req.params.id, access.workspace_id])).map(parseTaskRow);
+    res.json(tasks);
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('GET /api/docs/:id/tasks error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/docs/:id/tasks', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { task_id } = req.body || {};
+    if (!task_id) return res.status(400).json({ error: 'task_id is required' });
+    const { task, doc } = await loadTaskDocPair(task_id, req.params.id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await db.execute(
+      `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (task_id, doc_id) DO NOTHING`,
+      [task.id, doc.id, task.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+    );
+    broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
+    broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
+    res.json({ success: true, task: parseTaskRow(task) });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('POST /api/docs/:id/tasks error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/docs/:id/tasks/:taskId', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { task, doc } = await loadTaskDocPair(req.params.taskId, req.params.id);
+    await assertWorkspaceAccess(req.user.id, task.workspace_id);
+    await db.execute('DELETE FROM task_doc_links WHERE task_id = $1 AND doc_id = $2', [task.id, doc.id]);
+    broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
+    broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
+    console.error('DELETE /api/docs/:id/tasks/:taskId error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 function computeTaskMetrics(tasks) {
   const total = tasks.length;
   const completed = tasks.filter(t => t.status === 'Completed').length;

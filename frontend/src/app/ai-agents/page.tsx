@@ -343,11 +343,11 @@ function AiAgentsInner() {
     try {
       const [cfgData, rawDocs, customAgentsRes] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
-        (api.docs.list(workspaceId) as unknown as Promise<{ docs: Doc[] }>).catch(() => ({ docs: [] as Doc[] })),
+        api.docs.list(workspaceId).catch(() => [] as Doc[]),
         api.ai.listAgents(workspaceId).catch(() => ({ agents: [] })),
       ]);
       applyConfig(cfgData);
-      const allDocs: Doc[] = Array.isArray(rawDocs) ? rawDocs : (rawDocs.docs ?? []);
+      const allDocs: Doc[] = rawDocs;
       const results = allDocs
         .filter(d => d.title.startsWith(AI_RESULT_PREFIX))
         .sort((a, b) => {
