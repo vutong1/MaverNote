@@ -144,6 +144,21 @@ body.ceo-panel-open .fixed-header-full {
   background: rgba(0, 122, 255, 0.20);
 }
 
+/* ── Dock scroll — hide scrollbar inside the glass panel ── */
+.dock-scroll::-webkit-scrollbar {
+  display: none;
+}
+.dock-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+/* Context menu pop-in animation */
+@keyframes ctx-pop {
+  from { opacity: 0; transform: scale(0.90) translateY(-4px); }
+  to   { opacity: 1; transform: scale(1)   translateY(0); }
+}
+
 .text-mav-primary {
   color: var(--text-primary);
 }
