@@ -98,8 +98,8 @@ function getWrapperStyle(edge: DockEdge): React.CSSProperties {
   const hCenter = 'calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px)) / 2)';
   const hMaxW = 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)';
   switch (edge) {
-    case 'bottom': return { ...base, bottom: EDGE_FLOAT, left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column', transition: hTransition, maxWidth: hMaxW };
-    case 'top':    return { ...base, top: EDGE_FLOAT,    left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column-reverse', transition: hTransition, maxWidth: hMaxW };
+    case 'bottom': return { ...base, bottom: `calc(${EDGE_FLOAT}px + env(safe-area-inset-bottom, 0px))`, left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column', transition: hTransition, maxWidth: hMaxW };
+    case 'top':    return { ...base, top: `calc(${EDGE_FLOAT}px + env(safe-area-inset-top, 0px))`,    left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column-reverse', transition: hTransition, maxWidth: hMaxW };
     case 'left':   return { ...base, left: EDGE_FLOAT,   top: '50%',   transform: 'translateY(-50%)', flexDirection: 'row-reverse' };
     case 'right':  return { ...base, right: `calc(${EDGE_FLOAT}px + var(--ceo-panel-width, 0px))`, top: '50%', transform: 'translateY(-50%)', flexDirection: 'row', transition: rTransition };
   }
@@ -154,9 +154,9 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): Re
 
   // Mobile scroll mode
   const scroll: React.CSSProperties = isHoriz && opts?.maxW
-    ? { maxWidth: opts.maxW, overflowX: 'auto', overflowY: 'visible' }
+    ? { maxWidth: opts.maxW, overflowX: 'auto', overflowY: 'visible', WebkitOverflowScrolling: 'touch' }
     : !isHoriz && opts?.maxH
-    ? { maxHeight: opts.maxH, overflowY: 'auto', overflowX: 'visible' }
+    ? { maxHeight: opts.maxH, overflowY: 'auto', overflowX: 'visible', WebkitOverflowScrolling: 'touch' }
     : {};
 
   const layout: React.CSSProperties = isHoriz
@@ -245,7 +245,11 @@ export default function RightDock() {
   const [mounted, setMounted] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  const isHoriz = edge === 'bottom' || edge === 'top';
+  // On mobile (<640 px), force the dock to the bottom — left/right edges
+  // block content on narrow screens and the position picker isn't accessible
+  // via right-click anyway.
+  const activeEdge: DockEdge = screenW < 640 ? 'bottom' : edge;
+  const isHoriz = activeEdge === 'bottom' || activeEdge === 'top';
 
   // ── macOS-style continuous magnification ─────────────────────────────────
   // Cursor position along the dock axis, in viewport pixels. null = outside.
@@ -331,16 +335,17 @@ export default function RightDock() {
   // Clearance = EDGE_FLOAT + handle(18px) + hitZone+glassBar(effectivePeak+32)
   useEffect(() => {
     if (!mounted) return;
+    const ae = screenW < 640 ? 'bottom' : edge;
     const clearance = collapsed ? 0 : EDGE_FLOAT + 18 + effectivePeak + 32;
-    document.documentElement.style.setProperty('--dock-clearance-b', edge === 'bottom' ? `${clearance}px` : '0px');
-    document.documentElement.style.setProperty('--dock-clearance-t', edge === 'top'    ? `${clearance}px` : '0px');
-    document.documentElement.style.setProperty('--dock-clearance-l', edge === 'left'   ? `${clearance}px` : '0px');
-    document.documentElement.style.setProperty('--dock-clearance-r', edge === 'right'  ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-b', ae === 'bottom' ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-t', ae === 'top'    ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-l', ae === 'left'   ? `${clearance}px` : '0px');
+    document.documentElement.style.setProperty('--dock-clearance-r', ae === 'right'  ? `${clearance}px` : '0px');
     return () => {
       ['--dock-clearance-b','--dock-clearance-t','--dock-clearance-l','--dock-clearance-r']
         .forEach(v => document.documentElement.style.removeProperty(v));
     };
-  }, [mounted, edge, collapsed, effectivePeak]);
+  }, [mounted, edge, screenW, collapsed, effectivePeak]);
 
   // Close picker on outside click
   useEffect(() => {
@@ -379,7 +384,7 @@ export default function RightDock() {
   // Tooltip position relative to edge
   function tooltipStyle(): React.CSSProperties {
     if (!tooltipInfo) return {};
-    switch (edge) {
+    switch (activeEdge) {
       case 'bottom': return { left: tooltipInfo.x, top: tooltipInfo.y - 38, transform: 'translateX(-50%)' };
       case 'top':    return { left: tooltipInfo.x, top: tooltipInfo.y + BASE + 8, transform: 'translateX(-50%)' };
       case 'left':   return { left: tooltipInfo.x + BASE + 8, top: tooltipInfo.y + BASE / 2, transform: 'translateY(-50%)' };
@@ -398,12 +403,12 @@ export default function RightDock() {
     : <div style={{ height: 28, width: 3, borderRadius: 2, background: 'var(--text-tertiary)', opacity: 0.45 }} />;
 
   return (
-    <div style={getWrapperStyle(edge)}>
+    <div style={getWrapperStyle(activeEdge)}>
       {/* Hit zone: transparent padding that covers the icon-overflow area.
           Mouse handlers live here so the cursor hovering over a magnified
           icon (above the glass bar) never triggers onMouseLeave → no flicker. */}
       <div
-        style={getHitZoneStyle(edge, hitPad, collapsed)}
+        style={getHitZoneStyle(activeEdge, hitPad, collapsed)}
         onMouseMove={handlePanelMove}
         onMouseLeave={handlePanelLeave}
       >
@@ -411,7 +416,7 @@ export default function RightDock() {
       <div
         ref={panelRef}
         className="dock-scroll"
-        style={getPanelStyle(edge, collapsed, {
+        style={getPanelStyle(activeEdge, collapsed, {
           gap: effectiveGap,
           fixedH: !isMobile && isHoriz ? effectiveBase + 22 : undefined,
           fixedW: !isMobile && !isHoriz ? effectiveBase + 22 : undefined,
@@ -428,7 +433,7 @@ export default function RightDock() {
           color="var(--primary)"
           isActive={isHomeActive}
           size={homeSize}
-          edge={edge}
+          edge={activeEdge}
           magnifying={cursorAxis !== null}
           onEnter={(e) => showTooltip(e, 'Home')}
           onLeave={hideTooltip}
@@ -451,7 +456,7 @@ export default function RightDock() {
               color={item.color}
               isActive={isActive}
               size={sz}
-              edge={edge}
+              edge={activeEdge}
               magnifying={cursorAxis !== null}
               onEnter={(e) => showTooltip(e, item.label)}
               onLeave={hideTooltip}
@@ -468,17 +473,17 @@ export default function RightDock() {
         <button
           type="button"
           onClick={() => setCollapsed(c => !c)}
-          onContextMenu={(e) => { e.preventDefault(); setPickerOpen(p => !p); }}
-          style={getHandleStyle(edge, collapsed)}
+          onContextMenu={isMobile ? undefined : (e) => { e.preventDefault(); setPickerOpen(p => !p); }}
+          style={getHandleStyle(activeEdge, collapsed)}
           className={collapsed ? 'dock-bounce' : undefined}
-          title={`${collapsed ? 'Show' : 'Hide'} dock · Right-click to change position`}
+          title={isMobile ? `${collapsed ? 'Show' : 'Hide'} dock` : `${collapsed ? 'Show' : 'Hide'} dock · Right-click to change position`}
           aria-label={`${collapsed ? 'Show' : 'Hide'} dock`}
         >
           {handleBar}
         </button>
 
-        {/* Position picker popup */}
-        {pickerOpen && createPortal(
+        {/* Position picker popup — desktop only (mobile is forced to bottom) */}
+        {pickerOpen && !isMobile && createPortal(
           <PositionPicker
             current={edge}
             anchorRef={pickerRef}
