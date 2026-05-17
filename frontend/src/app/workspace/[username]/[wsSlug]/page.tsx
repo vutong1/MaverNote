@@ -160,7 +160,6 @@ function WorkspaceInner() {
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [taskDetailId, setTaskDetailId] = useState<string | null>(null);
   const [taskDetailOverride, setTaskDetailOverride] = useState<Task | null>(null);
-  const [pendingDocId, setPendingDocId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [manageMembersCategoryId, setManageMembersCategoryId] = useState<string | null>(null);
@@ -498,21 +497,8 @@ function WorkspaceInner() {
   }, [tasks]);
 
   const handleOpenDocFromLink = useCallback(async (docId: string) => {
-    try {
-      const doc = await api.docs.get(docId);
-      if (doc.category_id) setSelectedCategory(doc.category_id);
-      setPendingDocId(docId);
-      setTaskDetailId(null);
-      setTaskDetailOverride(null);
-      setSidebarOpen(false);
-    } catch (err) {
-      console.error('Failed to open linked document:', err);
-    }
-  }, []);
-
-  const handlePendingDocHandled = useCallback(() => {
-    setPendingDocId(null);
-  }, []);
+    router.push(`/documents?doc=${encodeURIComponent(docId)}`);
+  }, [router]);
 
   const handleAddTask = async (data: Partial<Task>) => {
     try {
@@ -1074,8 +1060,6 @@ function WorkspaceInner() {
           <DocumentView
             categoryId={selectedCategory}
             categoryName={selectedCatName}
-            activeDocIdOverride={pendingDocId}
-            onActiveDocHandled={handlePendingDocHandled}
             onOpenTask={handleOpenTaskFromLink}
           />
         )}

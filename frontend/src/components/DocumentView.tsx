@@ -30,8 +30,6 @@ import DocMembersModal from '@/components/DocMembersModal';
 interface DocumentViewProps {
   categoryId: string;
   categoryName: string;
-  activeDocIdOverride?: string | null;
-  onActiveDocHandled?: () => void;
   onOpenTask?: (taskId: string) => void;
 }
 
@@ -113,7 +111,7 @@ function DocTreeItem({
   );
 }
 
-export default function DocumentView({ categoryId, categoryName, activeDocIdOverride, onActiveDocHandled, onOpenTask }: DocumentViewProps) {
+export default function DocumentView({ categoryId, categoryName, onOpenTask }: DocumentViewProps) {
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
   const workspaceId = currentWorkspace?.id ?? '';
@@ -156,13 +154,6 @@ export default function DocumentView({ categoryId, categoryName, activeDocIdOver
     setActiveDocId(null);
     setActiveDoc(null);
   }, [loadTree]);
-
-  useEffect(() => {
-    if (!activeDocIdOverride) return;
-    setActiveDocId(activeDocIdOverride);
-    setActiveDoc(null);
-    onActiveDocHandled?.();
-  }, [activeDocIdOverride, onActiveDocHandled]);
 
   useEffect(() => {
     if (!activeDocId) {
