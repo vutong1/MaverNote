@@ -167,9 +167,15 @@ export interface Doc {
   content: string;
   parent_id: string | null;
   category_id: string | null;
+  workspace_id?: string;
   sort_order: number;
   created_at: string;
   updated_at: string;
+  linked_at?: string;
+}
+
+export interface TaskDocLink extends Doc {
+  linked_at: string;
 }
 
 export interface DocBreadcrumb {

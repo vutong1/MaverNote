@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Task, TaskComment, TimeEntry, Tag, AssignableUser } from '@/types';
+import { Task, TaskComment, TimeEntry, Tag, AssignableUser, Doc, TaskDocLink } from '@/types';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
-import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check, Plus } from 'lucide-react';
+import { X, Calendar, Clock, Building2, Users, FileText, Link2, Trophy, AlertTriangle, MessageSquare, Timer, GitBranch, Send, Trash2, Play, Square, ChevronDown, Check, Plus, Unlink } from 'lucide-react';
 
 interface TaskDetailModalProps {
   task: Task;
@@ -116,7 +116,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [isEditingTitle, setIsEditingTitle] = useState(task.title === 'Draft Subtask' || task.title === 'Draft Action Item');
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [kanbanCols, setKanbanCols] = useState<{ key: string; label: string; dotColor: string }[]>([]);
-  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks' | 'dependencies'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'time' | 'subtasks' | 'dependencies' | 'docs'>('details');
 
   // Tags state
   const [allTags, setAllTags] = useState<Tag[]>([]);
@@ -155,6 +155,14 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [depType, setDepType] = useState<'blocks' | 'relates_to'>('blocks');
   const [depAdding, setDepAdding] = useState(false);
 
+  // Linked documents state
+  const [linkedDocs, setLinkedDocs] = useState<TaskDocLink[]>([]);
+  const [linkedDocsLoaded, setLinkedDocsLoaded] = useState(false);
+  const [linkedDocsError, setLinkedDocsError] = useState(false);
+  const [allDocs, setAllDocs] = useState<Doc[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState('');
+  const [docLinking, setDocLinking] = useState(false);
+
   // Reset ALL tab/loaded state when switching to a different task (without unmounting)
   const prevTaskIdRef = useRef(task.id);
   useEffect(() => {
@@ -189,6 +197,11 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     setDepSearch('');
     setDepType('blocks');
     setDepAdding(false);
+    setLinkedDocs([]);
+    setLinkedDocsLoaded(false);
+    setLinkedDocsError(false);
+    setSelectedDocId('');
+    setDocLinking(false);
     
     // Title editing sync
     setTitleDraft(task.title);
@@ -294,7 +307,13 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     if (activeTab === 'dependencies' && !depsLoaded) {
       api.dependencies.list(task.id).then(data => { setDeps(data); setDepsLoaded(true); }).catch(() => { setDepsLoaded(true); setDepsError(true); });
     }
-  }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, depsLoaded, task.id]);
+    if (activeTab === 'docs' && !linkedDocsLoaded) {
+      api.taskDocs.listForTask(task.id).then(data => { setLinkedDocs(data); setLinkedDocsLoaded(true); }).catch(() => { setLinkedDocsLoaded(true); setLinkedDocsError(true); });
+      if (workspaceId) {
+        api.docs.list(workspaceId, { limit: '500' }).then(setAllDocs).catch(() => setAllDocs([]));
+      }
+    }
+  }, [activeTab, commentsLoaded, timeLoaded, subtasksLoaded, depsLoaded, linkedDocsLoaded, task.id, workspaceId]);
 
   const handleSaveDescription = () => {
     setIsEditingDesc(false);
@@ -328,6 +347,18 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     await api.comments.delete(id).catch(() => {});
     setComments(prev => prev.filter(c => c.id !== id));
   }, []);
+
+  const handleLinkDoc = useCallback(async () => {
+    if (!selectedDocId || docLinking) return;
+    setDocLinking(true);
+    try {
+      await api.taskDocs.linkDoc(task.id, selectedDocId);
+      const updated = await api.taskDocs.listForTask(task.id);
+      setLinkedDocs(updated);
+      setSelectedDocId('');
+    } catch { /* ignore */ }
+    setDocLinking(false);
+  }, [docLinking, selectedDocId, task.id]);
 
   const handleAddSubtask = useCallback(async () => {
     if (!subtaskTitle.trim()) return;
@@ -400,6 +431,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     { key: 'time' as const, label: 'Time', icon: <Timer size={13} /> },
     { key: 'subtasks' as const, label: 'Subtasks', icon: <GitBranch size={13} /> },
     { key: 'dependencies' as const, label: 'Deps', icon: <GitBranch size={13} /> },
+    { key: 'docs' as const, label: 'Docs', icon: <Link2 size={13} /> },
   ];
 
   return (
@@ -840,6 +872,73 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                       {st.title}
                     </span>
                     <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{st.priority}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'docs' && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>
+                  Linked documents ({linkedDocs.length})
+                </h3>
+              </div>
+
+              <div className="flex gap-2">
+                <select
+                  value={selectedDocId}
+                  onChange={e => setSelectedDocId(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <option value="">Choose any document...</option>
+                  {allDocs
+                    .filter(d => !linkedDocs.some(link => link.id === d.id))
+                    .map(d => (
+                      <option key={d.id} value={d.id}>{d.title || 'Untitled'}</option>
+                    ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!selectedDocId || docLinking}
+                  onClick={handleLinkDoc}
+                  className="btn-apple-primary text-[12px] px-3 py-2 disabled:opacity-50"
+                >
+                  Link
+                </button>
+              </div>
+
+              {!linkedDocsLoaded && <div className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>}
+              {linkedDocsError && <div className="text-[13px]" style={{ color: 'var(--danger)' }}>Failed to load linked documents.</div>}
+              {linkedDocsLoaded && linkedDocs.length === 0 && (
+                <div className="text-[13px] text-center py-8" style={{ color: 'var(--text-tertiary)' }}>
+                  No linked documents yet.
+                </div>
+              )}
+              <div className="space-y-2">
+                {linkedDocs.map(doc => (
+                  <div key={doc.id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg" style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}>
+                    <FileText size={14} className="shrink-0 text-[var(--primary)]" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{doc.title || 'Untitled'}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Linked {doc.linked_at ? new Date(doc.linked_at).toLocaleDateString() : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.taskDocs.unlinkDoc(task.id, doc.id).catch(() => {});
+                        setLinkedDocs(prev => prev.filter(d => d.id !== doc.id));
+                      }}
+                      className="p-1.5 rounded hover:bg-[var(--sidebar-hover)]"
+                      style={{ color: 'var(--danger)' }}
+                      title="Unlink document"
+                    >
+                      <Unlink size={13} />
+                    </button>
                   </div>
                 ))}
               </div>
