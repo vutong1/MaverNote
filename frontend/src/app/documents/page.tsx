@@ -10,7 +10,7 @@ import { useEntityChangeListener } from '@/lib/use-entity-change';
 import type { Category, Doc } from '@/types';
 import Link from 'next/link';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { ArrowLeft, Copy, Edit3, Eye, FileText, FolderOpen, PenLine, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Copy, Edit3, Eye, FileText, PenLine, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 
 interface CtxMenu { docId: string; x: number; y: number; }
 
@@ -112,6 +112,7 @@ function DocumentsInner() {
   const [creating, setCreating] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
@@ -198,6 +199,17 @@ function DocumentsInner() {
     );
   }, [categoryNameById, docs, search]);
 
+  const groupedDocs = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; docs: Doc[] }>();
+    for (const doc of filteredDocs) {
+      const key = doc.category_id || '__uncategorized__';
+      const label = categoryNameById.get(doc.category_id || '') || 'Uncategorized';
+      if (!groups.has(key)) groups.set(key, { key, label, docs: [] });
+      groups.get(key)!.docs.push(doc);
+    }
+    return [...groups.values()];
+  }, [filteredDocs, categoryNameById]);
+
   // â”€â”€ Auto-save â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const autoSave = useCallback((title: string, content: string) => {
     if (!activeDocId) return;
@@ -278,6 +290,14 @@ function DocumentsInner() {
     setCtxMenu({ docId, x, y });
   }
 
+  function toggleSection(key: string) {
+    setCollapsedSections(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
   // â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const ctxDoc = ctxMenu ? docs.find(d => d.id === ctxMenu.docId) : null;
   const deleteTarget = deleteConfirmId ? docs.find(d => d.id === deleteConfirmId) : null;
@@ -338,69 +358,80 @@ function DocumentsInner() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 pb-24">
-          {filteredDocs.map(doc => {
-            const active = doc.id === activeDocId;
-            const isRenaming = renamingId === doc.id;
+          {groupedDocs.map(({ key, label, docs: sectionDocs }) => {
+            const collapsed = collapsedSections.has(key);
             return (
-              <div
-                key={doc.id}
-                className={`group relative flex items-start gap-2.5 rounded-xl px-3 py-2.5 transition-colors cursor-pointer select-none ${
-                  active ? 'bg-[var(--primary-light)]' : 'hover:bg-[var(--sidebar-hover)]'
-                }`}
-                onClick={() => { if (!isRenaming) setActiveDocId(doc.id); }}
-                onContextMenu={e => openCtxMenu(e, doc.id)}
-              >
-                <FileText size={15} className="mt-0.5 shrink-0 text-[var(--primary)]" />
-                <span className="min-w-0 flex-1 overflow-hidden">
-                  {isRenaming ? (
-                    <input
-                      ref={renameRef}
-                      value={renameValue}
-                      onChange={e => setRenameValue(e.target.value)}
-                      onBlur={commitRename}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
-                        if (e.key === 'Escape') setRenamingId(null);
-                      }}
-                      className="w-full bg-transparent outline-none border-b border-[var(--primary)] text-[13px] font-medium"
-                      onClick={e => e.stopPropagation()}
-                    />
-                  ) : (
-                    <span className="block truncate text-[13px] font-medium leading-snug">{doc.title || 'Untitled'}</span>
-                  )}
-                  <span className="flex items-center gap-1 text-[11px] text-[var(--text-tertiary)] mt-0.5 min-w-0">
-                    <FolderOpen size={10} className="shrink-0" />
-                    <span className="truncate">
-                      {(() => {
-                        const cat = categoryNameById.get(doc.category_id || '');
-                        const parent = doc.parent_id ? docById.get(doc.parent_id) : null;
-                        const parts: string[] = [];
-                        if (cat) parts.push(cat);
-                        if (parent) parts.push(parent.title || 'Untitled');
-                        const path = parts.join(' › ') || 'Uncategorized';
-                        return doc.updated_at
-                          ? `${path} · ${new Date(doc.updated_at).toLocaleDateString('vi-VN')}`
-                          : path;
-                      })()}
-                    </span>
+              <div key={key} className="mb-1">
+                <div
+                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer select-none hover:bg-[var(--sidebar-hover)] transition-colors"
+                  onClick={() => toggleSection(key)}
+                >
+                  <ChevronRight
+                    size={13}
+                    className={`shrink-0 text-[var(--text-tertiary)] transition-transform duration-150 ${!collapsed ? 'rotate-90' : ''}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
+                    {label}
                   </span>
-                </span>
-                {!isRenaming && (
-                  <div className="flex items-center gap-0.5 shrink-0 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      type="button"
-                      onClick={e => { e.stopPropagation(); startRename(doc); }}
-                      className="p-1 rounded-md hover:bg-[var(--border-color)] text-[var(--text-tertiary)]"
-                      title="Rename"
-                    ><PenLine size={11} /></button>
-                    <button
-                      type="button"
-                      onClick={e => { e.stopPropagation(); setDeleteConfirmId(doc.id); }}
-                      className="p-1 rounded-md hover:bg-red-500/10 hover:text-red-500 text-[var(--text-tertiary)]"
-                      title="Delete"
-                    ><Trash2 size={11} /></button>
-                  </div>
-                )}
+                  <span className="text-[10px] text-[var(--text-tertiary)] shrink-0">{sectionDocs.length}</span>
+                </div>
+                {!collapsed && sectionDocs.map(doc => {
+                  const active = doc.id === activeDocId;
+                  const isRenaming = renamingId === doc.id;
+                  const parent = doc.parent_id ? docById.get(doc.parent_id) : null;
+                  const subtitle = [parent && (parent.title || 'Untitled'), doc.updated_at && new Date(doc.updated_at).toLocaleDateString('vi-VN')].filter(Boolean).join(' · ');
+                  return (
+                    <div
+                      key={doc.id}
+                      className={`group relative flex items-start gap-2.5 rounded-xl px-3 py-2.5 transition-colors cursor-pointer select-none ${
+                        active ? 'bg-[var(--primary-light)]' : 'hover:bg-[var(--sidebar-hover)]'
+                      }`}
+                      onClick={() => { if (!isRenaming) setActiveDocId(doc.id); }}
+                      onContextMenu={e => openCtxMenu(e, doc.id)}
+                    >
+                      <FileText size={15} className="mt-0.5 shrink-0 text-[var(--primary)]" />
+                      <span className="min-w-0 flex-1 overflow-hidden">
+                        {isRenaming ? (
+                          <input
+                            ref={renameRef}
+                            value={renameValue}
+                            onChange={e => setRenameValue(e.target.value)}
+                            onBlur={commitRename}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+                              if (e.key === 'Escape') setRenamingId(null);
+                            }}
+                            className="w-full bg-transparent outline-none border-b border-[var(--primary)] text-[13px] font-medium"
+                            onClick={e => e.stopPropagation()}
+                          />
+                        ) : (
+                          <>
+                            <span className="block truncate text-[13px] font-medium leading-snug">{doc.title || 'Untitled'}</span>
+                            {subtitle && (
+                              <span className="block truncate text-[11px] text-[var(--text-tertiary)] mt-0.5">{subtitle}</span>
+                            )}
+                          </>
+                        )}
+                      </span>
+                      {!isRenaming && (
+                        <div className="flex items-center gap-0.5 shrink-0 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={e => { e.stopPropagation(); startRename(doc); }}
+                            className="p-1 rounded-md hover:bg-[var(--border-color)] text-[var(--text-tertiary)]"
+                            title="Rename"
+                          ><PenLine size={11} /></button>
+                          <button
+                            type="button"
+                            onClick={e => { e.stopPropagation(); setDeleteConfirmId(doc.id); }}
+                            className="p-1 rounded-md hover:bg-red-500/10 hover:text-red-500 text-[var(--text-tertiary)]"
+                            title="Delete"
+                          ><Trash2 size={11} /></button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
