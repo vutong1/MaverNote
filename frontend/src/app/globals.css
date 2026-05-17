@@ -771,6 +771,11 @@ body.ceo-panel-open .fixed-header-full {
   cursor: text;
 }
 
+.tiptap:hover {
+  cursor: text;
+  caret-color: black;
+}
+
 /* TipTap v3 uses .is-empty on empty nodes; show placeholder for any
    empty paragraph that has a data-placeholder attribute. */
 .tiptap p.is-empty[data-placeholder]::before {
