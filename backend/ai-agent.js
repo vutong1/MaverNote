@@ -1496,6 +1496,33 @@ async function executeTool(name, rawArgs, context) {
             b.work_for = exactMatch; // normalise casing silently
           }
         }
+        // ── Auto-create project if confirmed and still not found ─────────────
+        let autoCreatedProject = null;
+        if (b.work_for && args.confirmed_work_for) {
+          const reqName = String(b.work_for).trim();
+          const projectRows2 = await queryAll(
+            "SELECT name FROM categories WHERE workspace_id = $1 AND type = 'project' ORDER BY name",
+            [workspaceId]
+          );
+          const stillMissing = !projectRows2.find(r => r.name.toLowerCase() === reqName.toLowerCase());
+          if (stillMissing) {
+            const parentSection = await queryOne(
+              "SELECT id FROM categories WHERE workspace_id = $1 AND type = 'section' ORDER BY sort_order LIMIT 1",
+              [workspaceId]
+            );
+            const pid = parentSection?.id ?? null;
+            const maxCatOrder = pid
+              ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id = $1 AND workspace_id = $2', [pid, workspaceId])
+              : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
+            const catId = uuidv4();
+            await execute(
+              'INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)',
+              [catId, reqName, 'project', pid, maxCatOrder.next, workspaceId]
+            );
+            autoCreatedProject = await queryOne('SELECT * FROM categories WHERE id = $1', [catId]);
+            context.broadcastEntityChange?.(workspaceId, 'category', 'create', catId, autoCreatedProject);
+          }
+        }
         // ────────────────────────────────────────────────────────────────────
 
         const VALID_PRIORITIES = ['Important', 'Normal', 'Low'];
@@ -1566,7 +1593,7 @@ async function executeTool(name, rawArgs, context) {
         await aiAddStorage(context.user_id, estimatedBytes);
         const task = parseTaskRow(await queryOne('SELECT * FROM tasks WHERE id = $1', [id]));
         context.broadcastEntityChange?.(workspaceId, 'task', 'create', id, task);
-        return { ok: true, task };
+        return { ok: true, task, ...(autoCreatedProject ? { project_created: { id: autoCreatedProject.id, name: autoCreatedProject.name } } : {}) };
       }
       case 'update_task': {
         const existing = await queryOne('SELECT * FROM tasks WHERE id = $1', [args.task_id]);
@@ -2333,6 +2360,7 @@ Rules:
   • When create_task returns { needs_clarification: true }, DO NOT create the task yet.
   • Read the instruction field and ask the user exactly that question in the user's language.
   • After the user confirms or picks a project, call create_task again with the confirmed work_for and confirmed_work_for=true to skip re-checking.
+  • If the user wants a brand-new project, pass that new name as work_for with confirmed_work_for=true — the backend will auto-create the project then create the task; if the response includes project_created, mention it to the user.
   • If near_matches are present, present them clearly: "Tìm thấy project gần giống: X. Bạn muốn tạo task vào X (có sẵn) hay tạo project mới tên Y?"
   • Never silently create a task under a non-existent project without user confirmation.
 - INTENT DISTINCTION — critical:
