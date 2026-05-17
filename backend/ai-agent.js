@@ -1121,7 +1121,7 @@ function getTools(toolsDisabled = []) {
       function: {
         name: 'execute_task',
         description:
-          'Find a task by id or title substring, create an execution result document, complete the actual intellectual work required by the task (research, writing, analysis, drafting, etc.), write full Markdown findings to the doc via update_doc, and mark the task Completed via update_task. Returns task details and the new doc id.',
+          'Use when the user says "làm task", "do task", "execute task", "thực hiện task", or similar. Finds a task by id or title substring, creates an execution result document, and returns the doc id + task details with mandatory next_steps. After calling this tool you MUST: generate the full real deliverable (email text, plan, analysis, etc.), call update_doc with the complete content, call update_task to mark Completed, then display the full output inline in your reply.',
         parameters: {
           type: 'object',
           properties: {
@@ -2227,7 +2227,7 @@ async function executeTool(name, rawArgs, context) {
           task,
           execution_doc_id: docId,
           execution_doc_title: docTitle,
-          next_steps: `You have the task details above. Now: (1) Read task.description, task.notes, and any task.documents carefully to understand what needs to be done. ${instructions ? `Additional instructions: ${instructions}. ` : ''}(2) Perform the actual intellectual work (research, draft, analyse, compute, etc.) in your reasoning. (3) Call update_doc with doc_id="${docId}" and your complete, detailed Markdown result. (4) Call update_task with task_id="${task.id}", status="Completed", result="Execution doc: ${docId}". (5) Inform the user the task is done and provide the doc id.`,
+          next_steps: `You have the task details above. MANDATORY STEPS — follow in order:\n(1) Read task.title, task.description, task.notes carefully to understand exactly what needs to be produced.\n${instructions ? `Extra instructions: ${instructions}. ` : ''}(2) Perform the REAL intellectual work now: if the task is to write an email, draft the full email text; if it is to research something, write the full analysis; if it is to create a plan, write the complete plan — produce the actual deliverable, not a summary of what you will do.\n(3) Format your result as complete Markdown. Call update_doc with doc_id="${docId}" and the full Markdown content.\n(4) Call update_task with task_id="${task.id}", status="Completed", result="Execution doc: ${docId}".\n(5) In your final reply to the user: show the FULL generated content (email body, plan, analysis, etc.) inline in the chat — do NOT just say done or give only a doc id. The user must see the actual output. Then mention the doc id as a saved reference.`,
         };
       }
       case 'suggest_task_schedules': {
@@ -2269,7 +2269,16 @@ Rules:
 - New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
 - Doc tools: list_docs (list docs with their ids and current order; use parent_id to scope to a folder), reorder_docs (reorder docs by providing their ids in desired order — call list_docs first to get ids).
 - create_task also accepts parent_task_id to attach a single task as a sub-task of an existing task.
-- execute_task: when you call it, you will receive the task object and an execution_doc_id. Read the task content, perform the real intellectual work in your own reasoning, call update_doc with the full Markdown result, call update_task to mark Completed, then tell the user the task is done and give them the doc id.
+- INTENT DISTINCTION — critical:
+  • "tạo task" / "create task" / "thêm task" = call create_task only. Stop. Do NOT execute.
+  • "làm task" / "do task" / "execute task" / "thực hiện task" / "hoàn thành task" / "làm ... xong report" = EXECUTE FLOW.
+- EXECUTE FLOW for "làm task X" (applies to ALL task types — email, research, plan, analysis, etc.):
+  1. Search for task X. If NOT found → create it first with create_task (status=Todo), then proceed.
+  2. Call execute_task with the task id or title to get the execution_doc_id and task details.
+  3. Generate the REAL deliverable in full: email → full email text; plan → full plan; analysis → full analysis. Never just describe what you will do.
+  4. Call update_doc with the complete Markdown content.
+  5. Call update_task to mark Completed.
+  6. In your reply: display the FULL generated output inline in the chat (not just a doc id). Mention the doc id as a saved reference only after showing the content.
 - After actions, reply briefly in the user's language confirming what you did (task titles, ids if helpful). Use Markdown in replies (headings, lists, bold) when it improves clarity.
 
 UI context (client state is read-only for you; task list filters/sorts are not stored server-side — user changes them in the app):
