@@ -11,6 +11,7 @@ interface TaskDetailModalProps {
   task: Task;
   onClose: () => void;
   onUpdateTask: (id: string, data: Partial<Task>) => void;
+  onOpenDoc?: (docId: string) => void;
 }
 
 const STATUS_STYLES: Record<string, { bg: string; fg?: string }> = {
@@ -105,7 +106,7 @@ function kanbanLocalKey(userId?: string) {
   return userId ? `${userId}:mavernote_kanban_columns` : 'mavernote_kanban_columns';
 }
 
-export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDetailModalProps) {
+export default function TaskDetailModal({ task, onClose, onUpdateTask, onOpenDoc }: TaskDetailModalProps) {
   const { user } = useAuth();
   const uid = user?.id ?? '';
   const { currentWorkspace } = useWorkspace();
@@ -160,7 +161,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   const [linkedDocsLoaded, setLinkedDocsLoaded] = useState(false);
   const [linkedDocsError, setLinkedDocsError] = useState(false);
   const [allDocs, setAllDocs] = useState<Doc[]>([]);
-  const [selectedDocId, setSelectedDocId] = useState('');
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [docLinking, setDocLinking] = useState(false);
 
   // Reset ALL tab/loaded state when switching to a different task (without unmounting)
@@ -200,7 +201,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
     setLinkedDocs([]);
     setLinkedDocsLoaded(false);
     setLinkedDocsError(false);
-    setSelectedDocId('');
+    setSelectedDocIds([]);
     setDocLinking(false);
     
     // Title editing sync
@@ -349,16 +350,16 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
   }, []);
 
   const handleLinkDoc = useCallback(async () => {
-    if (!selectedDocId || docLinking) return;
+    if (selectedDocIds.length === 0 || docLinking) return;
     setDocLinking(true);
     try {
-      await api.taskDocs.linkDoc(task.id, selectedDocId);
+      await api.taskDocs.linkDoc(task.id, selectedDocIds);
       const updated = await api.taskDocs.listForTask(task.id);
       setLinkedDocs(updated);
-      setSelectedDocId('');
+      setSelectedDocIds([]);
     } catch { /* ignore */ }
     setDocLinking(false);
-  }, [docLinking, selectedDocId, task.id]);
+  }, [docLinking, selectedDocIds, task.id]);
 
   const handleAddSubtask = useCallback(async () => {
     if (!subtaskTitle.trim()) return;
@@ -886,27 +887,36 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
                 </h3>
               </div>
 
-              <div className="flex gap-2">
-                <select
-                  value={selectedDocId}
-                  onChange={e => setSelectedDocId(e.target.value)}
-                  className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  <option value="">Choose any document...</option>
+              <div className="space-y-2">
+                <div className="max-h-48 overflow-y-auto rounded-lg border border-[var(--border-color)] bg-[var(--background)]">
+                  {allDocs.filter(d => !linkedDocs.some(link => link.id === d.id)).length === 0 && (
+                    <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No available documents.</div>
+                  )}
                   {allDocs
                     .filter(d => !linkedDocs.some(link => link.id === d.id))
-                    .map(d => (
-                      <option key={d.id} value={d.id}>{d.title || 'Untitled'}</option>
-                    ))}
-                </select>
+                    .map(d => {
+                      const checked = selectedDocIds.includes(d.id);
+                      return (
+                        <label key={d.id} className="flex items-center gap-2 px-3 py-2 text-[13px] cursor-pointer hover:bg-[var(--sidebar-hover)]" style={{ color: 'var(--text-primary)' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setSelectedDocIds(prev => checked ? prev.filter(id => id !== d.id) : [...prev, d.id])}
+                            className="h-4 w-4 accent-[var(--primary)]"
+                          />
+                          <FileText size={13} className="shrink-0 text-[var(--primary)]" />
+                          <span className="min-w-0 flex-1 truncate">{d.title || 'Untitled'}</span>
+                        </label>
+                      );
+                    })}
+                </div>
                 <button
                   type="button"
-                  disabled={!selectedDocId || docLinking}
+                  disabled={selectedDocIds.length === 0 || docLinking}
                   onClick={handleLinkDoc}
                   className="btn-apple-primary text-[12px] px-3 py-2 disabled:opacity-50"
                 >
-                  Link
+                  {docLinking ? 'Linking...' : `Link ${selectedDocIds.length || ''}`}
                 </button>
               </div>
 
@@ -920,13 +930,19 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask }: TaskDet
               <div className="space-y-2">
                 {linkedDocs.map(doc => (
                   <div key={doc.id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg" style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}>
-                    <FileText size={14} className="shrink-0 text-[var(--primary)]" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{doc.title || 'Untitled'}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Linked {doc.linked_at ? new Date(doc.linked_at).toLocaleDateString() : ''}
+                    <button
+                      type="button"
+                      onClick={() => onOpenDoc?.(doc.id)}
+                      className="min-w-0 flex-1 flex items-center gap-3 text-left rounded px-1 py-0.5 hover:bg-[var(--sidebar-hover)] transition-colors"
+                    >
+                      <FileText size={14} className="shrink-0 text-[var(--primary)]" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{doc.title || 'Untitled'}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                          Linked {doc.linked_at ? new Date(doc.linked_at).toLocaleDateString() : ''}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       onClick={async () => {

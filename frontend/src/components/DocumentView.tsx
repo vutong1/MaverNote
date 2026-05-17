@@ -30,6 +30,9 @@ import DocMembersModal from '@/components/DocMembersModal';
 interface DocumentViewProps {
   categoryId: string;
   categoryName: string;
+  activeDocIdOverride?: string | null;
+  onActiveDocHandled?: () => void;
+  onOpenTask?: (taskId: string) => void;
 }
 
 function DocTreeItem({
@@ -110,7 +113,7 @@ function DocTreeItem({
   );
 }
 
-export default function DocumentView({ categoryId, categoryName }: DocumentViewProps) {
+export default function DocumentView({ categoryId, categoryName, activeDocIdOverride, onActiveDocHandled, onOpenTask }: DocumentViewProps) {
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
   const workspaceId = currentWorkspace?.id ?? '';
@@ -135,7 +138,7 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   const [linkedTasksLoaded, setLinkedTasksLoaded] = useState(false);
   const [linkedTasksError, setLinkedTasksError] = useState(false);
   const [workspaceTasks, setWorkspaceTasks] = useState<Task[]>([]);
-  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [taskLinking, setTaskLinking] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeDocIdRef = useRef<string | null>(null);
@@ -155,6 +158,13 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   }, [loadTree]);
 
   useEffect(() => {
+    if (!activeDocIdOverride) return;
+    setActiveDocId(activeDocIdOverride);
+    setActiveDoc(null);
+    onActiveDocHandled?.();
+  }, [activeDocIdOverride, onActiveDocHandled]);
+
+  useEffect(() => {
     if (!activeDocId) {
       setActiveDoc(null);
       setBreadcrumbs([]);
@@ -169,14 +179,14 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
       setLinkedTasksLoaded(false);
       setLinkedTasksError(false);
       setWorkspaceTasks([]);
-      setSelectedTaskId('');
+      setSelectedTaskIds([]);
       return;
     }
     let cancelled = false;
     (async () => {
       setLinkedTasksLoaded(false);
       setLinkedTasksError(false);
-      setSelectedTaskId('');
+      setSelectedTaskIds([]);
       const [doc, crumbs, kids] = await Promise.all([
         api.docs.get(activeDocId),
         api.docs.breadcrumbs(activeDocId),
@@ -209,12 +219,12 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
   }, [activeDocId, workspaceId]);
 
   const handleLinkTask = async () => {
-    if (!activeDocId || !selectedTaskId || taskLinking) return;
+    if (!activeDocId || selectedTaskIds.length === 0 || taskLinking) return;
     setTaskLinking(true);
     try {
-      await api.taskDocs.linkTask(activeDocId, selectedTaskId);
+      await api.taskDocs.linkTask(activeDocId, selectedTaskIds);
       setLinkedTasks(await api.taskDocs.listForDoc(activeDocId));
-      setSelectedTaskId('');
+      setSelectedTaskIds([]);
     } catch (_) {
       setLinkedTasksError(true);
     } finally {
@@ -498,27 +508,38 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
                       Linked tasks ({linkedTasks.length})
                     </h3>
                   </div>
-                  <div className="flex gap-2 mb-3">
-                    <select
-                      value={selectedTaskId}
-                      onChange={e => setSelectedTaskId(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-lg border border-[var(--border-color)] bg-[var(--background)] outline-none focus:ring-2 focus:ring-[var(--primary)]"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      <option value="">Choose any task...</option>
+                  <div className="space-y-2 mb-3">
+                    <div className="max-h-52 overflow-y-auto rounded-lg border border-[var(--border-color)] bg-[var(--background)]">
+                      {workspaceTasks.filter(t => !linkedTasks.some(link => link.id === t.id)).length === 0 && (
+                        <div className="px-3 py-3 text-[12px] text-[var(--text-tertiary)]">No available tasks.</div>
+                      )}
                       {workspaceTasks
                         .filter(t => !linkedTasks.some(link => link.id === t.id))
-                        .map(t => (
-                          <option key={t.id} value={t.id}>#{t.task_number} {t.title}</option>
-                        ))}
-                    </select>
+                        .map(t => {
+                          const checked = selectedTaskIds.includes(t.id);
+                          return (
+                            <label key={t.id} className="flex items-center gap-2 px-3 py-2 text-[13px] cursor-pointer hover:bg-[var(--sidebar-hover)] text-[var(--text-primary)]">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => setSelectedTaskIds(prev => checked ? prev.filter(id => id !== t.id) : [...prev, t.id])}
+                                className="h-4 w-4 accent-[var(--primary)]"
+                              />
+                              <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{t.task_number}</span>
+                              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]">{t.status}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
                     <button
                       type="button"
                       onClick={handleLinkTask}
-                      disabled={!selectedTaskId || taskLinking}
+                      disabled={selectedTaskIds.length === 0 || taskLinking}
                       className="btn-apple-primary text-[12px] px-3 py-2 disabled:opacity-50"
                     >
                       <Link2 size={13} />
+                      <span className="ml-1">{taskLinking ? 'Linking...' : `Link ${selectedTaskIds.length || ''}`}</span>
                     </button>
                   </div>
                   {!linkedTasksLoaded && (
@@ -537,8 +558,14 @@ export default function DocumentView({ categoryId, categoryName }: DocumentViewP
                         className="flex items-center gap-2 w-full px-3 py-2 text-sm text-[var(--text-primary)] rounded-lg"
                         style={{ border: '1px solid var(--border-color)', background: 'var(--card-bg-solid)' }}
                       >
-                        <span className="text-[11px] font-mono text-[var(--text-tertiary)]">#{task.task_number}</span>
-                        <span className="truncate flex-1">{task.title}</span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTask?.(task.id)}
+                          className="min-w-0 flex-1 flex items-center gap-2 text-left rounded px-1 py-0.5 hover:bg-[var(--sidebar-hover)] transition-colors"
+                        >
+                          <span className="text-[11px] font-mono text-[var(--text-tertiary)] shrink-0">#{task.task_number}</span>
+                          <span className="truncate">{task.title}</span>
+                        </button>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]">{task.status}</span>
                         <button
                           type="button"

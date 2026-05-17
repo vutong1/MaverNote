@@ -231,19 +231,19 @@ export const api = {
   taskDocs: {
     listForTask: (taskId: string) =>
       fetchJSON<import('@/types').TaskDocLink[]>(`/tasks/${taskId}/docs`),
-    linkDoc: (taskId: string, docId: string) =>
-      fetchJSON<{ success: boolean; doc: import('@/types').Doc }>(`/tasks/${taskId}/docs`, {
+    linkDoc: (taskId: string, docIds: string | string[]) =>
+      fetchJSON<{ success: boolean; docs: import('@/types').Doc[] }>(`/tasks/${taskId}/docs`, {
         method: 'POST',
-        body: JSON.stringify({ doc_id: docId }),
+        body: JSON.stringify(Array.isArray(docIds) ? { doc_ids: docIds } : { doc_id: docIds }),
       }),
     unlinkDoc: (taskId: string, docId: string) =>
       fetchJSON<{ success: boolean }>(`/tasks/${taskId}/docs/${docId}`, { method: 'DELETE' }),
     listForDoc: (docId: string) =>
       fetchJSON<import('@/types').Task[]>(`/docs/${docId}/tasks`),
-    linkTask: (docId: string, taskId: string) =>
-      fetchJSON<{ success: boolean; task: import('@/types').Task }>(`/docs/${docId}/tasks`, {
+    linkTask: (docId: string, taskIds: string | string[]) =>
+      fetchJSON<{ success: boolean; tasks: import('@/types').Task[] }>(`/docs/${docId}/tasks`, {
         method: 'POST',
-        body: JSON.stringify({ task_id: taskId }),
+        body: JSON.stringify(Array.isArray(taskIds) ? { task_ids: taskIds } : { task_id: taskIds }),
       }),
     unlinkTask: (docId: string, taskId: string) =>
       fetchJSON<{ success: boolean }>(`/docs/${docId}/tasks/${taskId}`, { method: 'DELETE' }),
