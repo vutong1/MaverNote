@@ -2898,19 +2898,34 @@ app.get('/api/tasks/:id/docs', requireAuth, async (req, res) => {
 
 app.post('/api/tasks/:id/docs', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { doc_id } = req.body || {};
-    if (!doc_id) return res.status(400).json({ error: 'doc_id is required' });
-    const { task, doc } = await loadTaskDocPair(req.params.id, doc_id);
+    const rawDocIds = Array.isArray(req.body?.doc_ids) ? req.body.doc_ids : (req.body?.doc_id ? [req.body.doc_id] : []);
+    const docIds = [...new Set(rawDocIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))];
+    if (docIds.length === 0) return res.status(400).json({ error: 'doc_id or doc_ids is required' });
+    if (docIds.length > 200) return res.status(400).json({ error: 'Max 200 documents per request' });
+    const task = await db.queryOne('SELECT id, title, task_number, status, priority, workspace_id FROM tasks WHERE id = $1', [req.params.id]);
+    if (!task) return res.status(404).json({ error: 'Task not found' });
     await assertWorkspaceAccess(req.user.id, task.workspace_id);
-    await db.execute(
-      `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (task_id, doc_id) DO NOTHING`,
-      [task.id, doc.id, task.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+    const docs = await db.queryAll(
+      'SELECT id, title, parent_id, category_id, workspace_id, updated_at FROM docs WHERE id = ANY($1::text[])',
+      [docIds]
     );
+    if (docs.length !== docIds.length) return res.status(404).json({ error: 'One or more documents were not found' });
+    if (docs.some(doc => doc.workspace_id !== task.workspace_id)) {
+      return res.status(400).json({ error: 'All documents must be in the same workspace as the task' });
+    }
+    await db.transaction(async (client) => {
+      for (const doc of docs) {
+        await client.execute(
+          `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (task_id, doc_id) DO NOTHING`,
+          [task.id, doc.id, task.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+        );
+      }
+    });
     broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
-    broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
-    res.json({ success: true, doc });
+    for (const doc of docs) broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
+    res.json({ success: true, docs });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/tasks/:id/docs error:', err);
@@ -2953,19 +2968,34 @@ app.get('/api/docs/:id/tasks', requireAuth, async (req, res) => {
 
 app.post('/api/docs/:id/tasks', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const { task_id } = req.body || {};
-    if (!task_id) return res.status(400).json({ error: 'task_id is required' });
-    const { task, doc } = await loadTaskDocPair(task_id, req.params.id);
-    await assertWorkspaceAccess(req.user.id, task.workspace_id);
-    await db.execute(
-      `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (task_id, doc_id) DO NOTHING`,
-      [task.id, doc.id, task.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+    const rawTaskIds = Array.isArray(req.body?.task_ids) ? req.body.task_ids : (req.body?.task_id ? [req.body.task_id] : []);
+    const taskIds = [...new Set(rawTaskIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))];
+    if (taskIds.length === 0) return res.status(400).json({ error: 'task_id or task_ids is required' });
+    if (taskIds.length > 200) return res.status(400).json({ error: 'Max 200 tasks per request' });
+    const doc = await db.queryOne('SELECT id, title, parent_id, category_id, workspace_id, updated_at FROM docs WHERE id = $1', [req.params.id]);
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+    await assertWorkspaceAccess(req.user.id, doc.workspace_id);
+    const tasks = await db.queryAll(
+      'SELECT id, title, task_number, status, priority, workspace_id FROM tasks WHERE id = ANY($1::text[])',
+      [taskIds]
     );
-    broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
+    if (tasks.length !== taskIds.length) return res.status(404).json({ error: 'One or more tasks were not found' });
+    if (tasks.some(task => task.workspace_id !== doc.workspace_id)) {
+      return res.status(400).json({ error: 'All tasks must be in the same workspace as the document' });
+    }
+    await db.transaction(async (client) => {
+      for (const task of tasks) {
+        await client.execute(
+          `INSERT INTO task_doc_links (task_id, doc_id, workspace_id, created_by)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (task_id, doc_id) DO NOTHING`,
+          [task.id, doc.id, doc.workspace_id, req.user.id === '__api_token__' ? null : req.user.id]
+        );
+      }
+    });
+    for (const task of tasks) broadcastEntityChange(task.workspace_id, 'task', 'update', task.id, { id: task.id });
     broadcastEntityChange(doc.workspace_id, 'doc', 'update', doc.id, { id: doc.id });
-    res.json({ success: true, task: parseTaskRow(task) });
+    res.json({ success: true, tasks: tasks.map(parseTaskRow) });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/docs/:id/tasks error:', err);

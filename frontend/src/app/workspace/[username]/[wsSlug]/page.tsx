@@ -159,6 +159,8 @@ function WorkspaceInner() {
   const [loading, setLoading] = useState(true);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [taskDetailId, setTaskDetailId] = useState<string | null>(null);
+  const [taskDetailOverride, setTaskDetailOverride] = useState<Task | null>(null);
+  const [pendingDocId, setPendingDocId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [manageMembersCategoryId, setManageMembersCategoryId] = useState<string | null>(null);
@@ -371,6 +373,7 @@ function WorkspaceInner() {
     try {
       const updated = await api.tasks.update(id, data);
       setTasks((list) => list.map((t) => (t.id === id ? updated : t)));
+      setTaskDetailOverride((cur) => (cur?.id === id ? updated : cur));
       const statsData = await api.stats(workspaceId);
       setStats(statsData);
       if (prev) {
@@ -474,9 +477,42 @@ function WorkspaceInner() {
   }, []);
 
   const taskDetailTask = useMemo(
-    () => tasks.find((t) => t.id === taskDetailId) ?? null,
-    [tasks, taskDetailId]
+    () => tasks.find((t) => t.id === taskDetailId) ?? (taskDetailOverride?.id === taskDetailId ? taskDetailOverride : null),
+    [tasks, taskDetailId, taskDetailOverride]
   );
+
+  const handleOpenTaskFromLink = useCallback(async (taskId: string) => {
+    const existing = tasks.find((t) => t.id === taskId);
+    if (existing) {
+      setTaskDetailOverride(null);
+      setTaskDetailId(taskId);
+      return;
+    }
+    try {
+      const task = await api.tasks.get(taskId);
+      setTaskDetailOverride(task);
+      setTaskDetailId(taskId);
+    } catch (err) {
+      console.error('Failed to open linked task:', err);
+    }
+  }, [tasks]);
+
+  const handleOpenDocFromLink = useCallback(async (docId: string) => {
+    try {
+      const doc = await api.docs.get(docId);
+      if (doc.category_id) setSelectedCategory(doc.category_id);
+      setPendingDocId(docId);
+      setTaskDetailId(null);
+      setTaskDetailOverride(null);
+      setSidebarOpen(false);
+    } catch (err) {
+      console.error('Failed to open linked document:', err);
+    }
+  }, []);
+
+  const handlePendingDocHandled = useCallback(() => {
+    setPendingDocId(null);
+  }, []);
 
   const handleAddTask = async (data: Partial<Task>) => {
     try {
@@ -1035,7 +1071,13 @@ function WorkspaceInner() {
         )}
 
         {isDocumentCategory && selectedCategory && (
-          <DocumentView categoryId={selectedCategory} categoryName={selectedCatName} />
+          <DocumentView
+            categoryId={selectedCategory}
+            categoryName={selectedCatName}
+            activeDocIdOverride={pendingDocId}
+            onActiveDocHandled={handlePendingDocHandled}
+            onOpenTask={handleOpenTaskFromLink}
+          />
         )}
 
         {isFolderCategory && selectedCategory && selectedCat && (
@@ -1066,8 +1108,12 @@ function WorkspaceInner() {
       {taskDetailTask && (
         <TaskDetailModal
           task={taskDetailTask}
-          onClose={() => setTaskDetailId(null)}
+          onClose={() => {
+            setTaskDetailId(null);
+            setTaskDetailOverride(null);
+          }}
           onUpdateTask={handleUpdateTask}
+          onOpenDoc={handleOpenDocFromLink}
         />
       )}
 
