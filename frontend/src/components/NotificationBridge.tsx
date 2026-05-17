@@ -82,7 +82,7 @@ export default function NotificationBridge() {
 
     const connect = () => {
       if (cancelled) return;
-      if (document.visibilityState === 'hidden') {
+      if (!navigator.onLine || document.visibilityState === 'hidden') {
         scheduleReconnect();
         return;
       }
@@ -114,6 +114,17 @@ export default function NotificationBridge() {
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    // Reconnect immediately when the network is restored after a suspension
+    // (ERR_NETWORK_IO_SUSPENDED). Without this the exponential backoff can keep
+    // the SSE disconnected for up to 30 s even though the network is back.
+    const onOnline = () => {
+      if (cancelled) return;
+      attempt = 0;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (!es || es.readyState === EventSource.CLOSED) connect();
+    };
+    window.addEventListener('online', onOnline);
+
     connect();
 
     // When auth refreshes, reconnect SSE immediately with fresh cookie
@@ -129,6 +140,7 @@ export default function NotificationBridge() {
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener('mavernote:auth-refreshed', onAuthRefreshed);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.removeEventListener('message', onMessage);
