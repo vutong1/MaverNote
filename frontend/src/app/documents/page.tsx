@@ -10,7 +10,7 @@ import { useEntityChangeListener } from '@/lib/use-entity-change';
 import type { Category, Doc } from '@/types';
 import Link from 'next/link';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { ArrowLeft, Copy, Edit3, Eye, FileText, PenLine, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Edit3, Eye, FileText, FolderOpen, PenLine, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 
 interface CtxMenu { docId: string; x: number; y: number; }
 
@@ -182,6 +182,12 @@ function DocumentsInner() {
     for (const cat of categories) map.set(cat.id, cat.name);
     return map;
   }, [categories]);
+
+  const docById = useMemo(() => {
+    const map = new Map<string, Doc>();
+    for (const d of docs) map.set(d.id, d);
+    return map;
+  }, [docs]);
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -362,9 +368,21 @@ function DocumentsInner() {
                   ) : (
                     <span className="block truncate text-[13px] font-medium leading-snug">{doc.title || 'Untitled'}</span>
                   )}
-                  <span className="block truncate text-[11px] text-[var(--text-tertiary)] mt-0.5">
-                    {categoryNameById.get(doc.category_id || '') || 'Uncategorized'}
-                    {doc.updated_at ? ` Â· ${new Date(doc.updated_at).toLocaleDateString('vi-VN')}` : ''}
+                  <span className="flex items-center gap-1 text-[11px] text-[var(--text-tertiary)] mt-0.5 min-w-0">
+                    <FolderOpen size={10} className="shrink-0" />
+                    <span className="truncate">
+                      {(() => {
+                        const cat = categoryNameById.get(doc.category_id || '');
+                        const parent = doc.parent_id ? docById.get(doc.parent_id) : null;
+                        const parts: string[] = [];
+                        if (cat) parts.push(cat);
+                        if (parent) parts.push(parent.title || 'Untitled');
+                        const path = parts.join(' › ') || 'Uncategorized';
+                        return doc.updated_at
+                          ? `${path} · ${new Date(doc.updated_at).toLocaleDateString('vi-VN')}`
+                          : path;
+                      })()}
+                    </span>
                   </span>
                 </span>
                 {!isRenaming && (
