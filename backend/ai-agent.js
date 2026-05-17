@@ -42,6 +42,38 @@ async function aiFreeStorage(userId, bytes) {
 /** Per-document overhead — must match server.js POST /api/docs and DELETE /api/docs/:id accounting. */
 const DOC_STORAGE_OVERHEAD_BYTES = 200;
 
+const AI_DOC_CATEGORY_NAME = 'AI Documents';
+
+async function ensureAiDocumentCategory(workspaceId, preferredCategoryId, context) {
+  if (preferredCategoryId) {
+    const preferred = await queryOne(
+      'SELECT id, type FROM categories WHERE id = $1 AND workspace_id = $2',
+      [preferredCategoryId, workspaceId]
+    );
+    if (!preferred) throw new Error('Category not found or access denied');
+    if (preferred.type === 'document') return preferred.id;
+  }
+
+  const existing = await queryOne(
+    'SELECT id FROM categories WHERE workspace_id = $1 AND type = $2 AND name = $3 AND parent_id IS NULL ORDER BY created_at LIMIT 1',
+    [workspaceId, 'document', AI_DOC_CATEGORY_NAME]
+  );
+  if (existing?.id) return existing.id;
+
+  const id = uuidv4();
+  const maxOrder = await queryOne(
+    'SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL AND workspace_id = $1',
+    [workspaceId]
+  );
+  await execute(
+    'INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)',
+    [id, AI_DOC_CATEGORY_NAME, 'document', null, maxOrder.next, workspaceId]
+  );
+  const category = await queryOne('SELECT * FROM categories WHERE id = $1', [id]);
+  context?.broadcastEntityChange?.(workspaceId, 'category', 'create', id, category);
+  return id;
+}
+
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
 const FINANCE_AI_CURRENCIES = new Set(['USD', 'VND', 'EUR', 'GBP', 'JPY']);
@@ -904,7 +936,7 @@ function getTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'create_doc',
-        description: 'Create a document.',
+        description: 'Create a document. If category_id is omitted or is not a document category, the doc is placed in the workspace AI Documents category so it is visible in the UI.',
         parameters: {
           type: 'object',
           properties: {
@@ -1918,9 +1950,11 @@ async function executeTool(name, rawArgs, context) {
           const parentOk = await queryOne('SELECT id FROM docs WHERE id = $1 AND workspace_id = $2', [parent_id, workspaceId]);
           if (!parentOk) return { error: 'Parent document not found or access denied' };
         }
-        if (args.category_id) {
-          const catOk = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
-          if (!catOk) return { error: 'Category not found or access denied' };
+        let categoryId;
+        try {
+          categoryId = await ensureAiDocumentCategory(workspaceId, args.category_id || null, context);
+        } catch (e) {
+          return { error: e.message || 'Category not found or access denied' };
         }
         const docTitle = args.title || 'Untitled';
         const docContent = args.content || '';
@@ -1932,7 +1966,7 @@ async function executeTool(name, rawArgs, context) {
           : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
         await execute(
           'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [id, docTitle, docContent, parent_id, args.category_id || null, maxOrder.next, workspaceId]
+          [id, docTitle, docContent, parent_id, categoryId, maxOrder.next, workspaceId]
         );
         await aiAddStorage(context.user_id, estimatedBytes);
         const doc = await queryOne('SELECT * FROM docs WHERE id = $1', [id]);
@@ -2181,9 +2215,10 @@ async function executeTool(name, rawArgs, context) {
         const docTitle = `AI Result: ${task.title}`;
         const docOrder = (await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM docs WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId])).next;
         const placeholderContent = `# ${docTitle}\n\n*Execution in progress...*\n`;
+        const docCategoryId = await ensureAiDocumentCategory(workspaceId, task.category_id ?? null, context);
         await execute(
           'INSERT INTO docs (id, title, content, parent_id, category_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [docId, docTitle, placeholderContent, null, task.category_id ?? null, docOrder, workspaceId]
+          [docId, docTitle, placeholderContent, null, docCategoryId, docOrder, workspaceId]
         );
         // Mark task In process immediately
         await execute("UPDATE tasks SET status = $1, result = $2, updated_at = NOW() WHERE id = $3", ['In process', `Execution doc: ${docId}`, task.id]);

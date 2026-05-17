@@ -938,6 +938,22 @@ async function initSchema() {
     { name: 'tasks fts_vector backfill', sql: "UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL" },
     { name: 'tasks deadline_date backfill', sql: `UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY') WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != '' AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'` },
     { name: 'task_assignees backfill', sql: `INSERT INTO task_assignees (task_id, assignee_name, workspace_id) SELECT t.id, TRIM(token), t.workspace_id FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != '' ON CONFLICT DO NOTHING` },
+    { name: 'ai documents category create', sql: `INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id)
+      SELECT 'ai-documents-' || md5(d.workspace_id), 'AI Documents', 'document', NULL,
+             COALESCE((SELECT MAX(c.sort_order) FROM categories c WHERE c.workspace_id = d.workspace_id AND c.parent_id IS NULL), 0) + 1,
+             d.workspace_id
+      FROM (SELECT DISTINCT workspace_id FROM docs WHERE category_id IS NULL AND workspace_id IS NOT NULL AND workspace_id != '') d
+      WHERE NOT EXISTS (
+        SELECT 1 FROM categories c
+        WHERE c.workspace_id = d.workspace_id AND c.type = 'document' AND c.name = 'AI Documents' AND c.parent_id IS NULL
+      )` },
+    { name: 'orphan docs category backfill', sql: `UPDATE docs d SET category_id = c.id, updated_at = NOW()
+      FROM categories c
+      WHERE d.category_id IS NULL
+        AND d.workspace_id = c.workspace_id
+        AND c.type = 'document'
+        AND c.name = 'AI Documents'
+        AND c.parent_id IS NULL` },
   ];
   for (const step of backfillSteps) {
     try {
