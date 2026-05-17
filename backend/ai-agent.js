@@ -634,6 +634,7 @@ function getTools(toolsDisabled = []) {
               description: 'Keys must be custom column UUIDs from context.columnHints',
             },
             parent_task_id: { type: 'string', description: 'ID of the parent task — set this to create a sub-task under an existing task' },
+            confirmed_work_for: { type: 'boolean', description: 'Set true to skip the near-match project check after the user has confirmed the project name' },
           },
           required: ['title'],
         },
@@ -1161,6 +1162,30 @@ function getTools(toolsDisabled = []) {
   return all.filter(t => !disabledSet.has(t.function.name));
 }
 
+// ── Project near-match helpers ──────────────────────────────────────────────
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, (_, i) =>
+    Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+  );
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+  return dp[m][n];
+}
+
+function isProjectNearMatch(requested, existing) {
+  const a = requested.toLowerCase().trim();
+  const b = existing.toLowerCase().trim();
+  if (a === b) return false; // exact — handled separately
+  if (a.includes(b) || b.includes(a)) return true; // substring
+  const dist = levenshtein(a, b);
+  const maxLen = Math.max(a.length, b.length);
+  return dist <= Math.max(2, Math.floor(maxLen * 0.25));
+}
+
 function applyCreateTaskDefaults(body, context) {
   const b = { ...body };
   const hasCat = b.category_id != null && String(b.category_id).trim() !== '';
@@ -1438,6 +1463,41 @@ async function executeTool(name, rawArgs, context) {
         const b = applyCreateTaskDefaults(args, context);
         const title = (b.title || '').trim();
         if (!title) return { error: 'Title is required' };
+
+        // ── Near-match project check (runs unless user already confirmed) ────
+        if (b.work_for && !args.confirmed_work_for) {
+          const reqName = String(b.work_for).trim();
+          const projectRows = await queryAll(
+            "SELECT name FROM categories WHERE workspace_id = $1 AND type = 'project' ORDER BY name",
+            [workspaceId]
+          );
+          const projectNames = projectRows.map(r => r.name);
+          const exactMatch = projectNames.find(n => n.toLowerCase() === reqName.toLowerCase());
+          if (!exactMatch) {
+            const nearMatches = projectNames.filter(n => isProjectNearMatch(reqName, n));
+            if (nearMatches.length > 0) {
+              return {
+                needs_clarification: true,
+                work_for_requested: reqName,
+                near_matches: nearMatches,
+                instruction: `Project "${reqName}" does not exist. Near-match project(s) found: ${nearMatches.map(n => `"${n}"`).join(', ')}. ASK the user: do they want to use one of the existing project(s) or create a brand-new project named "${reqName}"? After the user answers, call create_task again with the chosen work_for and confirmed_work_for=true.`,
+              };
+            } else if (projectNames.length > 0) {
+              return {
+                needs_clarification: true,
+                work_for_requested: reqName,
+                near_matches: [],
+                existing_projects: projectNames.slice(0, 15),
+                instruction: `Project "${reqName}" does not exist and no near-match was found. ASK the user whether to create a new project "${reqName}" or pick one from existing_projects. After the user answers, call create_task again with confirmed_work_for=true.`,
+              };
+            }
+            // workspace has no projects yet — fall through and create freely
+          } else {
+            b.work_for = exactMatch; // normalise casing silently
+          }
+        }
+        // ────────────────────────────────────────────────────────────────────
+
         const VALID_PRIORITIES = ['Important', 'Normal', 'Low'];
         const VALID_STATUSES = ['Completed', 'In process', 'Stalled', 'Todo'];
         if (b.priority && !VALID_PRIORITIES.includes(b.priority)) return { error: `Invalid priority: ${b.priority}` };
@@ -2269,6 +2329,12 @@ Rules:
 - New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
 - Doc tools: list_docs (list docs with their ids and current order; use parent_id to scope to a folder), reorder_docs (reorder docs by providing their ids in desired order — call list_docs first to get ids).
 - create_task also accepts parent_task_id to attach a single task as a sub-task of an existing task.
+- PROJECT NAME VALIDATION — always required before creating a task with work_for:
+  • When create_task returns { needs_clarification: true }, DO NOT create the task yet.
+  • Read the instruction field and ask the user exactly that question in the user's language.
+  • After the user confirms or picks a project, call create_task again with the confirmed work_for and confirmed_work_for=true to skip re-checking.
+  • If near_matches are present, present them clearly: "Tìm thấy project gần giống: X. Bạn muốn tạo task vào X (có sẵn) hay tạo project mới tên Y?"
+  • Never silently create a task under a non-existent project without user confirmation.
 - INTENT DISTINCTION — critical:
   • "tạo task" / "create task" / "thêm task" = call create_task only. Stop. Do NOT execute.
   • "làm task" / "do task" / "execute task" / "thực hiện task" / "hoàn thành task" / "làm ... xong report" = EXECUTE FLOW.
