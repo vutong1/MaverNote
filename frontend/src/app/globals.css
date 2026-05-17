@@ -766,8 +766,21 @@ body.ceo-panel-open .fixed-header-full {
 /* ── Tiptap editor ── */
 .tiptap {
   outline: none;
+  /* Chrome bug: translate="no" on contenteditable hides the mouse cursor.
+     Explicitly setting cursor:text prevents it from going invisible. */
+  cursor: text;
 }
 
+/* TipTap v3 uses .is-empty on empty nodes; show placeholder for any
+   empty paragraph that has a data-placeholder attribute. */
+.tiptap p.is-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-tertiary);
+  pointer-events: none;
+  height: 0;
+}
+/* Legacy selector kept for older TipTap versions */
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
