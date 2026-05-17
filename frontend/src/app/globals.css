@@ -764,16 +764,15 @@ body.ceo-panel-open .fixed-header-full {
 }
 
 /* ── Tiptap editor ── */
-.tiptap {
+.tiptap,
+.tiptap:hover,
+.tiptap:focus,
+.tiptap:focus-within,
+.tiptap:active,
+.tiptap * {
   outline: none;
-  /* Chrome bug: translate="no" on contenteditable hides the mouse cursor.
-     Explicitly setting cursor:text prevents it from going invisible. */
   cursor: text;
-}
-
-.tiptap:hover {
-  cursor: text;
-  caret-color: black;
+  caret-color: #000000;
 }
 
 /* TipTap v3 uses .is-empty on empty nodes; show placeholder for any
