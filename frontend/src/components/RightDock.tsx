@@ -175,20 +175,26 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): Re
   };
 }
 
-function getHandleStyle(edge: DockEdge, _collapsed: boolean): React.CSSProperties {
+function getHandleStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties {
   const base: React.CSSProperties = {
     pointerEvents: 'auto',
-    background: 'color-mix(in srgb, var(--sidebar-bg) 75%, transparent)',
+    background: collapsed
+      ? 'color-mix(in srgb, #3b82f6 85%, transparent)'
+      : 'color-mix(in srgb, var(--sidebar-bg) 75%, transparent)',
     backdropFilter: 'blur(20px) saturate(180%)',
     WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-    border: '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
+    border: collapsed
+      ? '1px solid color-mix(in srgb, #3b82f6 60%, transparent)'
+      : '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
     zIndex: 1,
-    boxShadow: '0 4px 12px -2px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 14%, transparent)',
+    boxShadow: collapsed
+      ? '0 4px 12px -2px rgba(59,130,246,0.4), inset 0 1px 0 color-mix(in srgb, white 20%, transparent)'
+      : '0 4px 12px -2px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 14%, transparent)',
   };
   // Pill-shaped handle floating next to the dock.
   switch (edge) {
@@ -399,8 +405,8 @@ export default function RightDock() {
 
   // Handle pill (drag handle to toggle + right-click for position picker)
   const handleBar = isHoriz
-    ? <div style={{ width: 28, height: 3, borderRadius: 2, background: 'var(--text-tertiary)', opacity: 0.45 }} />
-    : <div style={{ height: 28, width: 3, borderRadius: 2, background: 'var(--text-tertiary)', opacity: 0.45 }} />;
+    ? <div style={{ width: 28, height: 3, borderRadius: 2, background: collapsed ? 'white' : 'var(--text-tertiary)', opacity: collapsed ? 0.85 : 0.45 }} />
+    : <div style={{ height: 28, width: 3, borderRadius: 2, background: collapsed ? 'white' : 'var(--text-tertiary)', opacity: collapsed ? 0.85 : 0.45 }} />;
 
   return (
     <div style={getWrapperStyle(activeEdge)}>
