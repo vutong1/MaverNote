@@ -330,12 +330,12 @@ async function runReminderTick() {
         queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders, assigned_user_ids FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]),
         queryOne('SELECT name FROM workspaces WHERE id = $1', [wsId]),
         emailEnabled
-          ? queryAll("SELECT u.id, u.email_notify FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND u.email_notify != ''", [wsId])
+          ? queryAll("SELECT u.id, COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND (u.email_notify != '' OR u.email != '')", [wsId])
           : Promise.resolve([]),
       ]);
       const wsName = wsRow?.name || '';
-      /** Map<userId, email_notify_address> for fast lookup */
-      const memberEmailMap = new Map(emailMembers.map((m) => [m.id, m.email_notify]));
+      /** Map<userId, notify_email (email_notify fallback to login email)> for fast lookup */
+      const memberEmailMap = new Map(emailMembers.map((m) => [m.id, m.notify_email]));
 
       for (const row of rows) {
         const task = { id: row.id, title: row.title, status: row.status, estimate_deadline: row.estimate_deadline, end_date: row.end_date, end_time: row.end_time, work_for: row.work_for, start_date: row.start_date, start_time: row.start_time };
