@@ -219,11 +219,11 @@ router.post('/register', async (req, res) => {
       [id, emailStr, hash, displayName, userSlug, 'user', 0, storageLimitBytes]
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
-    try { void sendVerificationEmail(user); } catch (e) { console.error('[auth] sendVerificationEmail:', e.message); }
+    sendVerificationEmail(user).catch((e) => console.error('[auth] sendVerificationEmail:', e.message));
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     // Notify admins about new pending user
     try {
-      const admins = await queryAll("SELECT email, email_notify FROM users WHERE role = 'admin' AND email_notify != ''");
+      const admins = await queryAll("SELECT email, email_notify FROM users WHERE role = 'admin' AND COALESCE(NULLIF(email_notify, ''), email, '') != ''");
       const adminUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/admin`;
       for (const admin of admins) {
         void sendEmailEvent('auth.admin_new_user_pending', { to: admin.email_notify || admin.email, template: 'newUserPendingAdmin', data: { userName: displayName, userEmail: emailStr, adminUrl } });
@@ -324,7 +324,12 @@ router.post('/verify-email', async (req, res) => {
 router.post('/resend-verification', requireAuth, async (req, res) => {
   try {
     if (req.user.email_verified) return res.json({ success: true, message: 'Email is already verified.' });
-    await sendVerificationEmail(req.user, 'auth.email_verification_resend');
+    const sent = await sendVerificationEmail(req.user, 'auth.email_verification_resend');
+    if (!sent) {
+      return res.status(503).json({
+        error: 'Email delivery is disabled or not configured. Ask an admin to enable email delivery, then try again.',
+      });
+    }
     res.json({ success: true, message: 'Verification email sent.' });
   } catch (err) { console.error('POST /api/auth/resend-verification error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });

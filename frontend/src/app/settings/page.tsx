@@ -627,7 +627,7 @@ function SettingsInner() {
                     Reminder Queue System
                   </div>
                   <p className="text-sm text-mav-secondary mb-4 leading-relaxed">
-                    The backend strictly guarantees that <strong className="text-mav-primary">Nagging / Persistent Reminders</strong> won't overwhelm your process queue.
+                    The backend strictly guarantees that <strong className="text-mav-primary">Nagging / Persistent Reminders</strong> won&apos;t overwhelm your process queue.
                     It uses deduplication logic. Set the maximum number of times it can buzz you before auto-snoozing below:
                   </p>
                   
@@ -769,7 +769,7 @@ function SettingsInner() {
                     disabled={profileLoading}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-color)] bg-[var(--background)] text-mav-primary outline-none focus:ring-2 focus:ring-[var(--primary)]"
                   />
-                  <p className="text-[11px] text-mav-tertiary mt-1">Used when the backend sends email reminders (requires SMTP env vars).</p>
+                  <p className="text-[11px] text-mav-tertiary mt-1">Used when the backend sends email reminders (requires a configured email provider).</p>
                 </div>
                 <div className="flex gap-2 justify-end pt-2">
                   <button
@@ -826,7 +826,7 @@ function SettingsInner() {
                     <div className="flex justify-center">
                       <Image src={totpSetup.qr_code} alt="2FA QR Code" width={160} height={160} className="border border-[var(--border-color)] rounded-lg" />
                     </div>
-                    <p className="text-[11px] text-mav-tertiary text-center">Can't scan? Enter manually: <code className="font-mono text-[11px] bg-[var(--sidebar-hover)] px-1 rounded">{totpSetup.secret}</code></p>
+                    <p className="text-[11px] text-mav-tertiary text-center">Can&apos;t scan? Enter manually: <code className="font-mono text-[11px] bg-[var(--sidebar-hover)] px-1 rounded">{totpSetup.secret}</code></p>
                     <div className="flex gap-2">
                       <input
                         type="text"
