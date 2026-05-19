@@ -594,11 +594,121 @@ function attachNotificationRoutes(app) {
   });
 }
 
+/**
+ * Daily deadline-approaching email job.
+ *
+ * Design for minimal CPU/RAM:
+ *  - Runs ONCE per day (8 AM VN) — not every minute
+ *  - Single SQL query across ALL workspaces (no per-workspace loop)
+ *  - Bulk dedup check in one IN-clause query
+ *  - No in-memory accumulation beyond the result set
+ *  - Reuses existing reminder_delivery_log for dedup — no extra tables
+ */
+async function runDeadlineApproachingTick() {
+  const settings = await loadSettingsTick();
+  if (settings.email_enabled !== '1') return;
+
+  // Compute today+1 and today+3 in VN timezone as DD/MM/YYYY strings
+  const vnDateFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const toDMY = (ms) => {
+    const parts = vnDateFmt.formatToParts(new Date(ms));
+    const g = (t) => parts.find((p) => p.type === t)?.value ?? '';
+    return `${g('day')}/${g('month')}/${g('year')}`;
+  };
+  const MS_DAY = 86_400_000;
+  const now = Date.now();
+  const date1d = toDMY(now + MS_DAY);
+  const date3d = toDMY(now + 3 * MS_DAY);
+
+  // One query: all incomplete tasks whose effective deadline is 1 or 3 days out
+  const tasks = await queryAll(
+    `SELECT t.id, t.title, t.assigned_user_ids, t.workspace_id, w.name AS workspace_name,
+            COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) AS deadline,
+            CASE WHEN COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1 THEN '1d' ELSE '3d' END AS offset
+     FROM tasks t
+     JOIN workspaces w ON w.id = t.workspace_id
+     WHERE t.status != 'Completed'
+       AND (
+         COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1
+         OR COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $2
+       )`,
+    [date1d, date3d],
+  );
+  if (tasks.length === 0) return;
+
+  // Bulk dedup: which tasks already got an email this cycle?
+  const dedupeKeys = tasks.map((t) => `deadline:${t.offset}:${t.id}:${t.deadline}`);
+  const alreadySentRows = await queryAll(
+    `SELECT dedupe_key FROM reminder_delivery_log WHERE dedupe_key = ANY($1::text[])`,
+    [dedupeKeys],
+  );
+  const sent = new Set(alreadySentRows.map((r) => r.dedupe_key));
+  const pending = tasks.filter((t) => !sent.has(`deadline:${t.offset}:${t.id}:${t.deadline}`));
+  if (pending.length === 0) return;
+
+  // Load emails for all relevant workspaces in one query
+  const wsIds = [...new Set(pending.map((t) => t.workspace_id))];
+  const memberRows = await queryAll(
+    `SELECT wm.workspace_id, u.id AS user_id, u.email_notify
+     FROM workspace_members wm
+     JOIN users u ON u.id = wm.user_id
+     WHERE wm.workspace_id = ANY($1::text[]) AND u.email_notify != ''`,
+    [wsIds],
+  );
+  // workspaceId -> Map<userId, email>
+  const wsEmailMap = new Map();
+  for (const r of memberRows) {
+    if (!wsEmailMap.has(r.workspace_id)) wsEmailMap.set(r.workspace_id, new Map());
+    wsEmailMap.get(r.workspace_id).set(r.user_id, r.email_notify);
+  }
+
+  let sent1d = 0, sent3d = 0;
+  const firedAtMs = Date.now();
+
+  for (const task of pending) {
+    const memberMap = wsEmailMap.get(task.workspace_id);
+    if (!memberMap || memberMap.size === 0) continue;
+
+    const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
+    const recipients = assignedIds.map((id) => memberMap.get(String(id))).filter(Boolean);
+    if (recipients.length === 0) continue;
+
+    const daysLeft = task.offset === '1d' ? 1 : 3;
+    const eventKey = daysLeft === 1 ? 'task.deadline_1d' : 'task.deadline_3d';
+    try {
+      await sendEmailEvent(eventKey, {
+        to: recipients,
+        template: 'taskDeadlineApproaching',
+        data: { taskTitle: task.title, workspaceName: task.workspace_name, deadline: task.deadline, daysLeft },
+      });
+      const dedupeKey = `deadline:${task.offset}:${task.id}:${task.deadline}`;
+      await execute(
+        'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
+        [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
+      );
+      if (daysLeft === 1) sent1d++; else sent3d++;
+    } catch (e) {
+      console.error('[notifications] deadline email error:', e.message);
+    }
+  }
+
+  if (sent1d + sent3d > 0) {
+    console.log(`[notifications] Deadline emails sent — 1d: ${sent1d}, 3d: ${sent3d}`);
+  }
+}
+
 function startReminderScheduler() {
   reminderScheduleJob = schedule.scheduleJob({ rule: '* * * * *', tz: VN_TZ }, async () => {
     try { await runReminderTick(); } catch (e) { console.error('[notifications] tick error:', e); }
   });
 
+  // ── Deadline approach reminders: runs once daily at 08:00 VN time ──────────
+  // Efficient: 1 SQL query for all workspaces; dedup via reminder_delivery_log
+  schedule.scheduleJob({ rule: '0 8 * * *', tz: VN_TZ }, async () => {
+    try { await runDeadlineApproachingTick(); } catch (e) { console.error('[notifications] deadline tick error:', e); }
+  });
   // Prune old delivery log entries every 6 hours
   schedule.scheduleJob({ rule: '0 */6 * * *', tz: VN_TZ }, async () => {
     try {

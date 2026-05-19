@@ -205,6 +205,33 @@ const TEMPLATES = {
   },
 
   /**
+   * Deadline approaching — sent automatically 3 days and 1 day before due date
+   */
+  taskDeadlineApproaching({ taskTitle, workspaceName, deadline, daysLeft }) {
+    const appUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const urgentColor = daysLeft === 1 ? '#ef4444' : '#f59e0b';
+    const urgentLabel = daysLeft === 1 ? '⚡ Due Tomorrow' : '⏳ Due in 3 Days';
+    const subjectTag = daysLeft === 1 ? 'due TOMORROW' : 'due in 3 days';
+    return {
+      subject: `"${taskTitle}" is ${subjectTag}${deadline ? ` (${deadline})` : ''}`,
+      text: `Deadline reminder: "${taskTitle}"${workspaceName ? ` (${workspaceName})` : ''}\nDeadline: ${deadline}\nDays left: ${daysLeft}\n\nOpen MaverNote: ${appUrl}`,
+      html: baseHtml('Deadline Approaching', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Deadline Approaching</p>
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-left:4px solid ${urgentColor};border-radius:8px;padding:16px;margin:0 0 20px">
+          <p style="font-size:15px;font-weight:600;color:#111827;margin:0 0 6px">${esc(taskTitle)}</p>
+          ${workspaceName ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">Workspace: ${esc(workspaceName)}</p>` : ''}
+          <span style="${TAG(urgentColor)}">${urgentLabel}</span>
+          ${deadline ? `<p style="font-size:13px;color:${urgentColor};font-weight:600;margin:8px 0 0">📅 ${esc(deadline)}</p>` : ''}
+        </div>
+        <p style="text-align:center;margin:0 0 16px">
+          <a href="${appUrl}" style="${BTN}">Open MaverNote</a>
+        </p>
+      `),
+      category: 'Reminder',
+    };
+  },
+
+  /**
    * Test email (sent by admin to verify configuration)
    */
   testEmail({ recipientEmail }) {
