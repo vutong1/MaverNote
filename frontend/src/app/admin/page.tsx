@@ -10,7 +10,8 @@ import type { User, AdminStats } from '@/types';
 import {
   ArrowLeft, Users, Shield, ShieldCheck, ShieldX, Trash2, CheckCircle,
   XCircle, Clock, HardDrive, Activity, RefreshCw, Search, ChevronDown,
-  UserPlus, Eye, EyeOff, Settings, BarChart3, Database, Download, Plus, AlertCircle,
+  UserPlus, Eye, EyeOff, Settings, BarChart3, Database, Download, Plus, AlertCircle, CreditCard,
+  Mail,
 } from 'lucide-react';
 
 type BackupFile = { name: string; size: number; created_at: string };
@@ -308,6 +309,12 @@ export default function AdminPage() {
             </button>
             <Link href="/settings" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
               <Settings size={17} />
+            </Link>
+            <Link href="/email-automations" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }} title="Email automations">
+              <Mail size={17} />
+            </Link>
+            <Link href="/billing" className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }} title="Billing">
+              <CreditCard size={17} />
             </Link>
           </div>
         </div>

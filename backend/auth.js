@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const speakeasy = require('speakeasy');
-const { sendEmail } = require('./email');
+const { sendEmailEvent, listEmailEvents, updateEmailEvents } = require('./email-events');
 const qrcode = require('qrcode');
 const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute, transaction, generateSlug, findUniqueUserSlug } = require('./database');
@@ -147,6 +147,33 @@ function sanitizeUser(u) {
   return safe;
 }
 
+function frontendUrl(pathname) {
+  const base = String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+  return `${base}${pathname}`;
+}
+
+async function createEmailVerificationToken(userId, email) {
+  await execute('UPDATE email_verification_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL', [userId]);
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  await execute(
+    'INSERT INTO email_verification_tokens (id, user_id, email, token_hash, expires_at) VALUES ($1,$2,$3,$4,$5)',
+    [uuidv4(), userId, email, tokenHash, expiresAt]
+  );
+  return { rawToken, expiresAt };
+}
+
+async function sendVerificationEmail(user, eventKey = 'auth.email_verification') {
+  const { rawToken } = await createEmailVerificationToken(user.id, user.email);
+  const verifyUrl = frontendUrl(`/verify-email?token=${encodeURIComponent(rawToken)}`);
+  return sendEmailEvent(eventKey, {
+    to: user.email,
+    template: 'emailVerification',
+    data: { userName: user.name || user.email, verifyUrl, expiryHours: 24 },
+  });
+}
+
 /** node-pg returns BIGINT as string; JSON clients need numbers for math/formatting. */
 function coerceAdminUserRow(u) {
   if (!u) return u;
@@ -192,13 +219,14 @@ router.post('/register', async (req, res) => {
       [id, emailStr, hash, displayName, userSlug, 'user', 0, storageLimitBytes]
     );
     const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
+    try { void sendVerificationEmail(user); } catch (e) { console.error('[auth] sendVerificationEmail:', e.message); }
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     // Notify admins about new pending user
     try {
       const admins = await queryAll("SELECT email, email_notify FROM users WHERE role = 'admin' AND email_notify != ''");
       const adminUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/admin`;
       for (const admin of admins) {
-        void sendEmail({ to: admin.email_notify || admin.email, template: 'newUserPendingAdmin', data: { userName: displayName, userEmail: emailStr, adminUrl } });
+        void sendEmailEvent('auth.admin_new_user_pending', { to: admin.email_notify || admin.email, template: 'newUserPendingAdmin', data: { userName: displayName, userEmail: emailStr, adminUrl } });
       }
     } catch (e) { console.error('[auth] Admin notify error:', e.message); }
     res.status(201).json({ user: sanitizeUser(user), message: 'Account created. Awaiting admin approval.' });
@@ -276,6 +304,29 @@ router.get('/me', requireAuth, (req, res) => {
   // Use exp from already-verified token payload (stored by requireAuth) — no re-decode of raw cookie needed.
   const tokenExpiresAt = req.user._tokenExp ?? null;
   res.json({ user: sanitizeUser(req.user), tokenExpiresAt });
+});
+
+router.post('/verify-email', async (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (!token) return res.status(400).json({ error: 'Token is required' });
+    const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
+    const row = await queryOne('SELECT * FROM email_verification_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()', [tokenHash]);
+    if (!row) return res.status(400).json({ error: 'Invalid or expired verification link' });
+    await transaction(async (client) => {
+      await client.execute('UPDATE users SET email_verified = 1, updated_at = NOW() WHERE id = $1', [row.user_id]);
+      await client.execute('UPDATE email_verification_tokens SET used_at = NOW() WHERE id = $1', [row.id]);
+    });
+    res.json({ success: true, message: 'Email verified successfully.' });
+  } catch (err) { console.error('POST /api/auth/verify-email error:', err); res.status(500).json({ error: 'Internal server error' }); }
+});
+
+router.post('/resend-verification', requireAuth, async (req, res) => {
+  try {
+    if (req.user.email_verified) return res.json({ success: true, message: 'Email is already verified.' });
+    await sendVerificationEmail(req.user, 'auth.email_verification_resend');
+    res.json({ success: true, message: 'Verification email sent.' });
+  } catch (err) { console.error('POST /api/auth/resend-verification error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
 // POST /api/auth/refresh
@@ -417,7 +468,7 @@ router.post('/admin/users/:id/approve', requireAuth, requireAdmin, async (req, r
     if (!target) return res.status(404).json({ error: 'User not found' });
     await execute('UPDATE users SET approved = 1, updated_at = NOW() WHERE id = $1', [req.params.id]);
     // Email user that their account was approved
-    void sendEmail({ to: target.email, template: 'accountApproved', data: { userName: target.name || target.email } });
+    void sendEmailEvent('auth.account_approved', { to: target.email, template: 'accountApproved', data: { userName: target.name || target.email } });
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
     res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('POST /api/admin/users/:id/approve error:', err); res.status(500).json({ error: 'Internal server error' }); }
@@ -430,6 +481,14 @@ router.post('/admin/users/:id/revoke', requireAuth, requireAdmin, async (req, re
     if (!target) return res.status(404).json({ error: 'User not found' });
     if (target.role === 'admin') return res.status(400).json({ error: 'Cannot revoke admin access' });
     await execute('UPDATE users SET approved = 0, updated_at = NOW() WHERE id = $1', [req.params.id]);
+    void sendEmailEvent('auth.account_rejected', {
+      to: target.email_notify || target.email,
+      template: 'securityNotice',
+      data: {
+        title: 'Your MaverNote access was revoked',
+        message: 'An administrator revoked your MaverNote account access. Contact your workspace admin if you believe this was a mistake.',
+      },
+    });
     const updated = await queryOne('SELECT id, email, name, role, approved, storage_used_bytes, storage_limit_bytes, last_login_at, created_at, updated_at FROM users WHERE id = $1', [req.params.id]);
     res.json(coerceAdminUserRow(updated));
   } catch (err) { console.error('POST /api/admin/users/:id/revoke error:', err); res.status(500).json({ error: 'Internal server error' }); }
@@ -472,6 +531,27 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
   } catch (err) { console.error('GET /api/admin/stats error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// GET /api/admin/email-events
+router.get('/admin/email-events', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    res.json({ events: await listEmailEvents() });
+  } catch (err) {
+    console.error('GET /api/admin/email-events error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// PUT /api/admin/email-events
+router.put('/admin/email-events', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const updates = Array.isArray(req.body?.events) ? req.body.events : [];
+    res.json({ events: await updateEmailEvents(updates) });
+  } catch (err) {
+    console.error('PUT /api/admin/email-events error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // POST /api/auth/forgot-password
 router.post('/forgot-password', async (req, res) => {
   try {
@@ -487,10 +567,9 @@ router.post('/forgot-password', async (req, res) => {
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     await execute('INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)', [uuidv4(), user.id, tokenHash, expiresAt]);
-    const frontendOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const resetUrl = `${frontendOrigin}/reset-password?token=${rawToken}`;
+    const resetUrl = frontendUrl(`/reset-password?token=${encodeURIComponent(rawToken)}`);
     // Do NOT log rawToken or resetUrl — the token is a bearer credential that can reset the account.
-    void sendEmail({
+    void sendEmailEvent('auth.password_reset_requested', {
       to: user.email,
       template: 'passwordReset',
       data: { userName: user.name || user.email, resetUrl, expiryHours: 1 },
@@ -516,6 +595,19 @@ router.post('/reset-password', async (req, res) => {
       );
       await client.execute('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1', [row.id]);
     });
+    const user = await queryOne('SELECT email, name FROM users WHERE id = $1', [row.user_id]);
+    if (user?.email) {
+      void sendEmailEvent('auth.password_changed', {
+        to: user.email,
+        template: 'securityNotice',
+        data: {
+          title: 'Your MaverNote password was changed',
+          message: 'Your password was changed successfully. If you did not make this change, reset your password immediately and contact an admin.',
+          actionUrl: frontendUrl('/forgot-password'),
+          actionLabel: 'Secure Account',
+        },
+      });
+    }
     res.json({ success: true, message: 'Password updated successfully. Please log in.' });
   } catch (err) { console.error('POST /api/auth/reset-password error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -544,6 +636,16 @@ router.post('/2fa/verify-setup', requireAuth, async (req, res) => {
     const valid = speakeasy.totp.verify({ secret: user.totp_secret, encoding: 'base32', token: String(code).replace(/\s/g, ''), window: 1 });
     if (!valid) return res.status(400).json({ error: 'Invalid TOTP code. Please try again.' });
     await execute('UPDATE users SET totp_enabled = 1, updated_at = NOW() WHERE id = $1', [req.user.id]);
+    void sendEmailEvent('auth.two_factor_changed', {
+      to: req.user.email,
+      template: 'securityNotice',
+      data: {
+        title: 'Two-factor authentication enabled',
+        message: 'Two-factor authentication was enabled for your MaverNote account.',
+        actionUrl: frontendUrl('/settings'),
+        actionLabel: 'Review Settings',
+      },
+    });
     res.json({ success: true, message: '2FA enabled successfully.' });
   } catch (err) { console.error('POST /api/auth/2fa/verify-setup error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -562,6 +664,16 @@ router.post('/2fa/disable', requireAuth, async (req, res) => {
       if (!valid) return res.status(400).json({ error: 'Invalid TOTP code' });
     }
     await execute('UPDATE users SET totp_secret = NULL, totp_enabled = 0, updated_at = NOW() WHERE id = $1', [req.user.id]);
+    void sendEmailEvent('auth.two_factor_changed', {
+      to: user.email,
+      template: 'securityNotice',
+      data: {
+        title: 'Two-factor authentication disabled',
+        message: 'Two-factor authentication was disabled for your MaverNote account. If this was not you, change your password immediately.',
+        actionUrl: frontendUrl('/settings'),
+        actionLabel: 'Review Settings',
+      },
+    });
     res.json({ success: true, message: '2FA disabled.' });
   } catch (err) { console.error('POST /api/auth/2fa/disable error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -624,6 +736,14 @@ router.delete('/me', requireAuth, async (req, res) => {
     if (user.role === 'admin') return res.status(400).json({ error: 'Admins cannot self-delete. Ask another admin to remove this account.' });
     if (!(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({ error: 'Incorrect password' });
     const ownedWorkspaces = await queryAll("SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND role = 'owner'", [req.user.id]);
+    void sendEmailEvent('auth.account_deleted', {
+      to: user.email_notify || user.email,
+      template: 'securityNotice',
+      data: {
+        title: 'Your MaverNote account was deleted',
+        message: 'Your account deletion request was processed. Your personal access has been removed from MaverNote.',
+      },
+    });
     await transaction(async (client) => {
       for (const { workspace_id } of ownedWorkspaces) await client.execute('DELETE FROM workspaces WHERE id = $1', [workspace_id]);
       await client.execute('DELETE FROM workspace_members WHERE user_id = $1', [req.user.id]);

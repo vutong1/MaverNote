@@ -20,23 +20,26 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
-import { createLowlight, common } from 'lowlight';
+import { createLowlight, all } from 'lowlight';
 import { NodeSelection } from '@tiptap/pm/state';
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import katex from 'katex';
+import DOMPurify from 'dompurify';
 import type { Doc as YDoc } from 'yjs';
 import type { NodeViewProps } from '@tiptap/react';
 import { SlashCommandExtension, getSlashSuggestionProps } from './SlashCommandExtension';
 
 // ─── lowlight instance ──────────────────────────────────────────────────────
-const lowlight = createLowlight(common);
+const lowlight = createLowlight(all);
 
 // ─── Markdown / HTML helpers ─────────────────────────────────────────────────
 function looksLikeMarkdown(text: string): boolean {
   if (!text) return false;
-  return /(?:^#{1,6}\s|\*\*|__|\*\s|\-\s|\d+\.\s|\[.+\]\(.+\)|\[.+\]\[.+\]|^\[.+\]:\s*https?:|```|^\s*>|\$\$)/m.test(text);
+  // Detects: headings, bold, italic, strikethrough, underscored, bullet/ordered lists,
+  // links, code fences, blockquotes, math blocks, GFM pipe tables
+  return /(?:^#{1,6}\s|\*\*|~~|__|\*\s|\-\s|\d+\.\s|\[.+\]\(.+\)|\[.+\]\[.+\]|^\[.+\]:\s*https?:|```|^\s*>|\$\$|^\|)/m.test(text);
 }
 
 /**
@@ -95,9 +98,9 @@ function markdownToHtml(text: string): string {
 function ensureHtml(content: string): string {
   if (!content) return '';
   const trimmed = content.trim();
-  if (trimmed.startsWith('<')) return content; // Already stored as HTML — don't re-parse
+  if (trimmed.startsWith('<')) return trimmed; // Already stored as HTML — don't re-parse
   if (looksLikeMarkdown(trimmed)) return markdownToHtml(trimmed);
-  return content;
+  return trimmed;
 }
 // ─── Mermaid node view ────────────────────────────────────────────────────────
 function MermaidNodeView({ node, editor, updateAttributes }: NodeViewProps) {
@@ -356,9 +359,11 @@ function ContextMenuPopup({ pos, editor, onClose, onAddImage, onAddTable }: {
   ];
 
   const itemsRef = useRef(items);
-  itemsRef.current = items;
   const selRef = useRef(selectedIdx);
-  selRef.current = selectedIdx;
+  useEffect(() => {
+    itemsRef.current = items;
+    selRef.current = selectedIdx;
+  }, [items, selectedIdx]);
 
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
@@ -419,7 +424,9 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
   const [showHighlight, setShowHighlight] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const onUpdateRef = useRef(onUpdate);
-  onUpdateRef.current = onUpdate;
+  useEffect(() => {
+    onUpdateRef.current = onUpdate;
+  }, [onUpdate]);
 
   const htmlContent = useMemo(() => ensureHtml(content), [content]);
 
@@ -498,11 +505,62 @@ export default function RichTextEditor({ content, onUpdate = () => {}, editable 
         return false;
       },
       /**
-       * On paste: if the clipboard contains plain text that looks like markdown
-       * (including LLM output with math, mermaid, tables…), convert it to rich HTML
-       * before inserting into the document.
+       * On paste:
+       *  1. If clipboard has rich HTML (e.g. copied from LLM chat UI — tables, headings, code…),
+       *     sanitize with DOMPurify then parse via the schema-aware ProseMirror DOM parser so
+       *     all extension parseHTML rules (Table, CodeBlock, MermaidBlock…) fire correctly.
+       *  2. If clipboard has plain text that looks like Markdown (LLM raw output), convert to
+       *     HTML first then do the same.
        */
       handlePaste: (view, event) => {
+        // ── 1. Rich HTML paste (from rendered LLM UI, Notion, Google Docs, etc.) ───────
+        const clipHtml = event.clipboardData?.getData('text/html');
+        if (clipHtml && /(<table|<h[1-6]|<code|<pre|<blockquote|<ul|<ol|<figure|<mark|<input)/i.test(clipHtml)) {
+          event.preventDefault();
+          const clean = DOMPurify.sanitize(clipHtml, {
+            // FORCE_BODY strips <html>/<head>/<style> wrappers from Google Docs / Notion clipboard
+            FORCE_BODY: true,
+            // Allow all data-* attributes (needed for TipTap node types: data-type, data-source,
+            // data-checked for task list items, etc.)
+            ALLOW_DATA_ATTR: true,
+            ALLOWED_TAGS: [
+              // Block
+              'p', 'br', 'hr', 'div', 'span',
+              'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+              // Lists (including task lists via <input type="checkbox">)
+              'ul', 'ol', 'li', 'input',
+              // Inline marks
+              'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins',
+              'sup', 'sub', 'mark', 'kbd', 'abbr',
+              // Code
+              'code', 'pre',
+              // Tables
+              'table', 'thead', 'tbody', 'tfoot',
+              'tr', 'th', 'td', 'colgroup', 'col', 'caption',
+              // Quotes
+              'blockquote',
+              // Media & links
+              'a', 'img', 'figure', 'figcaption',
+            ],
+            ALLOWED_ATTR: [
+              'href', 'src', 'alt', 'title', 'target', 'rel',
+              'colspan', 'rowspan',
+              'style', 'class',
+              // Ordered list start number
+              'start',
+              // Task list checkboxes
+              'type', 'checked', 'disabled',
+            ],
+          });
+          const wrapperEl = document.createElement('div');
+          wrapperEl.innerHTML = clean;
+          const parser = PMDOMParser.fromSchema(view.state.schema);
+          const slice = parser.parseSlice(wrapperEl, { preserveWhitespace: false });
+          view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+          return true;
+        }
+
+        // ── 2. Plain-text markdown paste (LLM raw output) ────────────────────────────
         const text = event.clipboardData?.getData('text/plain');
         if (!text || !looksLikeMarkdown(text)) return false;
 

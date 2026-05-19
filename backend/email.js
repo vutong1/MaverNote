@@ -27,7 +27,9 @@
  *   email_provider      'mailtrap' | 'smtp'
  *   email_from_name     Display name
  *   email_from_address  From email address
- *   mailtrap_token      Mailtrap Sending API token
+ *   mailtrap_token      Mailtrap API token
+ *   mailtrap_use_sandbox '1' | '0'
+ *   mailtrap_inbox_id   Sandbox inbox ID, required when sandbox is enabled
  *   smtp_host / smtp_port / smtp_user / smtp_pass
  */
 
@@ -100,9 +102,13 @@ const TEMPLATES = {
    */
   workspaceInvite({ inviterName, workspaceName, role, acceptUrl, expiryDays = 14 }) {
     const roleLabel = { owner: 'Owner', admin: 'Admin', member: 'Member', viewer: 'Viewer' }[role] || esc(role);
+    const expiryText = expiryDays ? `\n\nExpires in ${expiryDays} days.` : '';
+    const expiryHtml = expiryDays
+      ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">Expires in <strong>${expiryDays} days</strong>. Sign in with the invited email address to accept.</p>`
+      : `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">You now have access to this workspace.</p>`;
     return {
       subject: `${inviterName || 'Someone'} invited you to "${workspaceName}" on MaverNote`,
-      text: `${inviterName || 'A team member'} invited you to join workspace "${workspaceName}" as ${roleLabel}.\n\nAccept: ${acceptUrl}\n\nExpires in ${expiryDays} days.`,
+      text: `${inviterName || 'A team member'} invited you to join workspace "${workspaceName}" as ${roleLabel}.\n\nOpen: ${acceptUrl}${expiryText}`,
       html: baseHtml('Workspace Invitation', `
         <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">You've been invited!</p>
         <p style="color:#6b7280;margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to collaborate on</p>
@@ -113,7 +119,7 @@ const TEMPLATES = {
         <p style="text-align:center;margin:0 0 20px">
           <a href="${acceptUrl}" style="${BTN}">Accept Invitation</a>
         </p>
-        <p style="font-size:12px;color:#9ca3af;margin:0 0 4px">Expires in <strong>${expiryDays} days</strong>. Sign in with the invited email address to accept.</p>
+        ${expiryHtml}
         <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(acceptUrl)}</p>
       `),
       category: 'Workspace Invite',
@@ -215,18 +221,125 @@ const TEMPLATES = {
       category: 'Test',
     };
   },
+
+  collaborationInvite({ inviterName, targetName, targetType, role, openUrl }) {
+    const typeLabel = targetType || 'item';
+    const roleLabel = role ? String(role) : 'member';
+    return {
+      subject: `${inviterName || 'Someone'} invited you to collaborate on "${targetName}"`,
+      text: `${inviterName || 'A team member'} invited you to collaborate on ${typeLabel} "${targetName}" as ${roleLabel}.\n\nOpen: ${openUrl}`,
+      html: baseHtml('Collaboration Invitation', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">You've been invited to collaborate</p>
+        <p style="color:#6b7280;margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to this ${esc(typeLabel)}:</p>
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin:0 0 20px;text-align:center">
+          <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 6px">${esc(targetName)}</p>
+          <span style="${TAG('#0ea5e9')}">${esc(roleLabel)}</span>
+        </div>
+        <p style="text-align:center;margin:0 0 20px">
+          <a href="${openUrl}" style="${BTN}">Open in MaverNote</a>
+        </p>
+        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(openUrl)}</p>
+      `),
+      category: 'Collaboration',
+    };
+  },
+
+  emailVerification({ userName, verifyUrl, expiryHours = 24 }) {
+    return {
+      subject: 'Verify your MaverNote email',
+      text: `Hi ${userName},\n\nVerify your MaverNote email address:\n${verifyUrl}\n\nThis link expires in ${expiryHours} hours.`,
+      html: baseHtml('Verify Email', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Verify your email</p>
+        <p style="color:#6b7280;margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, confirm this email address to finish setting up MaverNote.</p>
+        <p style="text-align:center;margin:0 0 20px"><a href="${verifyUrl}" style="${BTN}">Verify Email</a></p>
+        <p style="font-size:12px;color:#9ca3af;margin:0 0 4px">This link expires in <strong>${expiryHours} hours</strong>.</p>
+        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(verifyUrl)}</p>
+      `),
+      category: 'Account',
+    };
+  },
+
+  securityNotice({ title, message, actionUrl, actionLabel }) {
+    const action = actionUrl
+      ? `<p style="text-align:center;margin:0 0 16px"><a href="${actionUrl}" style="${BTN}">${esc(actionLabel || 'Open MaverNote')}</a></p>`
+      : '';
+    return {
+      subject: title || 'MaverNote account notice',
+      text: `${title || 'MaverNote account notice'}\n\n${message || ''}${actionUrl ? `\n\n${actionUrl}` : ''}`,
+      html: baseHtml(title || 'Account Notice', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Account notice')}</p>
+        <p style="color:#6b7280;margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
+        ${action}
+      `),
+      category: 'Account',
+    };
+  },
+
+  accessChanged({ title, message, openUrl }) {
+    return {
+      subject: title || 'MaverNote access update',
+      text: `${title || 'MaverNote access update'}\n\n${message || ''}${openUrl ? `\n\nOpen: ${openUrl}` : ''}`,
+      html: baseHtml('Access Update', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Access update')}</p>
+        <p style="color:#6b7280;margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
+        ${openUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${openUrl}" style="${BTN}">Open MaverNote</a></p>` : ''}
+      `),
+      category: 'Collaboration',
+    };
+  },
+
+  taskUpdate({ title, message, taskTitle, workspaceName, openUrl }) {
+    return {
+      subject: title || `Task update: ${taskTitle}`,
+      text: `${title || 'Task update'}\n\n${taskTitle}${workspaceName ? ` (${workspaceName})` : ''}\n${message || ''}${openUrl ? `\n\nOpen: ${openUrl}` : ''}`,
+      html: baseHtml('Task Update', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Task update')}</p>
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-left:4px solid #6366f1;border-radius:8px;padding:16px;margin:0 0 20px">
+          <p style="font-size:15px;font-weight:600;color:#111827;margin:0 0 4px">${esc(taskTitle)}</p>
+          ${workspaceName ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 8px">Workspace: ${esc(workspaceName)}</p>` : ''}
+          <p style="font-size:13px;color:#6b7280;margin:0;line-height:1.5">${esc(message || '')}</p>
+        </div>
+        ${openUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${openUrl}" style="${BTN}">Open Task</a></p>` : ''}
+      `),
+      category: 'Task',
+    };
+  },
+
+  billingNotice({ title, message, amount, planName, actionUrl }) {
+    return {
+      subject: title || 'MaverNote billing update',
+      text: `${title || 'Billing update'}\n\n${message || ''}${planName ? `\nPlan: ${planName}` : ''}${amount ? `\nAmount: ${amount}` : ''}${actionUrl ? `\n\n${actionUrl}` : ''}`,
+      html: baseHtml('Billing Update', `
+        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Billing update')}</p>
+        <p style="color:#6b7280;margin:0 0 16px;line-height:1.6">${esc(message || '')}</p>
+        ${(planName || amount) ? `
+          <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin:0 0 20px">
+            ${planName ? `<p style="margin:0 0 6px;color:#111827;font-weight:700">${esc(planName)}</p>` : ''}
+            ${amount ? `<p style="margin:0;color:#6b7280;font-size:13px">${esc(amount)}</p>` : ''}
+          </div>
+        ` : ''}
+        ${actionUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${actionUrl}" style="${BTN}">Manage Billing</a></p>` : ''}
+      `),
+      category: 'Billing',
+    };
+  },
 };
 
 // ─── Provider implementations ─────────────────────────────────────────────────
 
 class MailtrapProvider {
-  constructor({ token, fromEmail, fromName }) {
+  constructor({ token, fromEmail, fromName, useSandbox, inboxId }) {
     this._token = token;
     this.fromEmail = fromEmail || 'hello@demomailtrap.co';
     this.fromName = fromName || 'MaverNote';
+    this.useSandbox = Boolean(useSandbox);
+    this.inboxId = inboxId ? String(inboxId).trim() : '';
   }
 
   async send({ to, subject, text, html, category }) {
+    if (this.useSandbox && !this.inboxId) {
+      throw new Error('Mailtrap sandbox selected but no inbox ID configured');
+    }
     const toList = Array.isArray(to) ? to : [to];
     const body = JSON.stringify({
       from: { email: this.fromEmail, name: this.fromName },
@@ -237,18 +350,22 @@ class MailtrapProvider {
       category: category || 'Transactional',
     });
 
-    const res = await fetch('https://send.api.mailtrap.io/api/send', {
+    const url = this.useSandbox
+      ? `https://sandbox.api.mailtrap.io/api/send/${encodeURIComponent(this.inboxId)}`
+      : 'https://send.api.mailtrap.io/api/send';
+    const headers = this.useSandbox
+      ? { 'Content-Type': 'application/json', 'Api-Token': this._token }
+      : { 'Content-Type': 'application/json', Authorization: `Bearer ${this._token}` };
+
+    const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this._token}`,
-      },
+      headers,
       body,
     });
 
     if (!res.ok) {
       const msg = await res.text().catch(() => `HTTP ${res.status}`);
-      throw new Error(`Mailtrap API ${res.status}: ${msg}`);
+      throw new Error(`Mailtrap ${this.useSandbox ? 'Sandbox' : 'Sending'} API ${res.status}: ${msg}`);
     }
   }
 }
@@ -282,7 +399,8 @@ class SMTPProvider {
 
 const SETTINGS_KEYS = [
   'email_enabled', 'email_provider', 'email_from_name', 'email_from_address',
-  'mailtrap_token', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass',
+  'mailtrap_token', 'mailtrap_use_sandbox', 'mailtrap_inbox_id',
+  'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass',
 ];
 
 async function loadEmailSettings() {
@@ -292,12 +410,16 @@ async function loadEmailSettings() {
       [SETTINGS_KEYS]
     );
     const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    const envEnabled = String(process.env.EMAIL_ENABLED || '').trim();
+    const envSandbox = String(process.env.MAILTRAP_USE_SANDBOX || '').trim();
     return {
-      enabled: m.email_enabled === '1',
-      provider: m.email_provider || 'mailtrap',
-      fromName: m.email_from_name || 'MaverNote',
-      fromAddress: m.email_from_address || 'hello@demomailtrap.co',
-      mailtrapToken: m.mailtrap_token || process.env.MAILTRAP_TOKEN || '',
+      enabled: m.email_enabled ? m.email_enabled === '1' : ['1', 'true', 'yes'].includes(envEnabled.toLowerCase()),
+      provider: m.email_provider || process.env.EMAIL_PROVIDER || 'mailtrap',
+      fromName: m.email_from_name || process.env.EMAIL_FROM_NAME || 'MaverNote',
+      fromAddress: m.email_from_address || process.env.EMAIL_FROM_ADDRESS || 'hello@demomailtrap.co',
+      mailtrapToken: m.mailtrap_token || process.env.MAILTRAP_API_KEY || process.env.MAILTRAP_TOKEN || '',
+      mailtrapUseSandbox: m.mailtrap_use_sandbox ? m.mailtrap_use_sandbox === '1' : ['1', 'true', 'yes'].includes(envSandbox.toLowerCase()),
+      mailtrapInboxId: m.mailtrap_inbox_id || process.env.MAILTRAP_INBOX_ID || '',
       smtpHost: m.smtp_host || process.env.SMTP_HOST || '',
       smtpPort: m.smtp_port || process.env.SMTP_PORT || '587',
       smtpUser: m.smtp_user || process.env.SMTP_USER || '',
@@ -308,6 +430,7 @@ async function loadEmailSettings() {
     return {
       enabled: false, provider: 'mailtrap', fromName: 'MaverNote',
       fromAddress: 'hello@demomailtrap.co', mailtrapToken: '',
+      mailtrapUseSandbox: false, mailtrapInboxId: '',
       smtpHost: '', smtpPort: '587', smtpUser: '', smtpPass: '',
     };
   }
@@ -325,6 +448,8 @@ function buildProvider(settings) {
       token: settings.mailtrapToken,
       fromEmail: settings.fromAddress,
       fromName: settings.fromName,
+      useSandbox: settings.mailtrapUseSandbox,
+      inboxId: settings.mailtrapInboxId,
     });
   }
 
@@ -351,6 +476,8 @@ const SETTINGS_COERCE = {
   email_from_name:    (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : null),
   email_from_address: (v) => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 320) : null),
   mailtrap_token:     (v) => (typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, 500) : null),
+  mailtrap_use_sandbox: (v) => (v ? '1' : '0'),
+  mailtrap_inbox_id:  (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, 50) : null),
   smtp_host:          (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : null),
   smtp_port:          (v) => { const n = parseInt(String(v), 10); return n > 0 && n < 65536 ? String(n) : null; },
   smtp_user:          (v) => (typeof v === 'string' ? v.trim().slice(0, 500) : null),

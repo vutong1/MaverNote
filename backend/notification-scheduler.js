@@ -5,7 +5,8 @@ const { v4: uuidv4 } = require('uuid');
 const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
 const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
-const { sendEmail, loadEmailSettings, saveEmailSettings } = require('./email');
+const { loadEmailSettings, saveEmailSettings } = require('./email');
+const { sendEmailEvent } = require('./email-events');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -355,7 +356,10 @@ async function runReminderTick() {
                 .map((id) => memberEmailMap.get(String(id)))
                 .filter(Boolean);
               if (recipients.length > 0) {
-                void sendEmail({
+                const eventKey = task.estimate_deadline && Date.parse(task.estimate_deadline) < Date.now()
+                  ? 'task.overdue'
+                  : 'task.due_soon';
+                void sendEmailEvent(eventKey, {
                   to: recipients,
                   template: 'taskReminder',
                   data: { taskTitle: task.title, workspaceName: wsName, deadline: task.estimate_deadline || task.end_date || '' },
@@ -454,6 +458,8 @@ function attachNotificationRoutes(app) {
         emailFromName: emailSettings.fromName,
         emailFromAddress: emailSettings.fromAddress,
         mailtrapTokenSet: Boolean(emailSettings.mailtrapToken),
+        mailtrapUseSandbox: Boolean(emailSettings.mailtrapUseSandbox),
+        mailtrapInboxId: emailSettings.mailtrapInboxId,
         smtpHost: emailSettings.smtpHost,
         smtpPort: emailSettings.smtpPort,
         smtpUser: emailSettings.smtpUser,
@@ -477,7 +483,11 @@ function attachNotificationRoutes(app) {
         await setSetting('max_nag_loops', String(Math.max(1, Math.min(100, Math.round(n)))));
       }
       // Save email settings (provider, token, SMTP config, etc.)
-      const emailFields = ['email_enabled','email_provider','email_from_name','email_from_address','mailtrap_token','smtp_host','smtp_port','smtp_user','smtp_pass'];
+      const emailFields = [
+        'email_enabled','email_provider','email_from_name','email_from_address',
+        'mailtrap_token','mailtrap_use_sandbox','mailtrap_inbox_id',
+        'smtp_host','smtp_port','smtp_user','smtp_pass'
+      ];
       const emailBody = {};
       for (const k of emailFields) { if (k in emailUpdates) emailBody[k] = emailUpdates[k]; }
       if (Object.keys(emailBody).length > 0) await saveEmailSettings(emailBody);
@@ -491,6 +501,8 @@ function attachNotificationRoutes(app) {
         emailEnabled: emailSettings.enabled, emailProvider: emailSettings.provider,
         emailFromName: emailSettings.fromName, emailFromAddress: emailSettings.fromAddress,
         mailtrapTokenSet: Boolean(emailSettings.mailtrapToken),
+        mailtrapUseSandbox: Boolean(emailSettings.mailtrapUseSandbox),
+        mailtrapInboxId: emailSettings.mailtrapInboxId,
         smtpHost: emailSettings.smtpHost, smtpPort: emailSettings.smtpPort,
         smtpUser: emailSettings.smtpUser, smtpPassSet: Boolean(emailSettings.smtpPass),
       });
@@ -537,7 +549,8 @@ function attachNotificationRoutes(app) {
         emailEnabled: emailSettings.enabled,
         emailProvider: emailSettings.provider,
         emailProviderReady: Boolean(emailSettings.enabled && (
-          emailSettings.provider === 'mailtrap' ? emailSettings.mailtrapToken :
+          emailSettings.provider === 'mailtrap'
+            ? (emailSettings.mailtrapToken && (!emailSettings.mailtrapUseSandbox || emailSettings.mailtrapInboxId)) :
           emailSettings.provider === 'smtp' ? (emailSettings.smtpHost && emailSettings.smtpUser && emailSettings.smtpPass) : false
         )),
       });

@@ -3,7 +3,7 @@
  * Accept via link token (must sign in with the same email) or auto-claim on register/login.
  */
 const crypto = require('crypto');
-const { sendEmail } = require('./email');
+const { sendEmailEvent } = require('./email-events');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./database');
 
@@ -121,11 +121,12 @@ async function acceptInviteWithToken(rawToken, userId, userEmailNormalized) {
   return { ok: true, workspace_id: inv.workspace_id };
 }
 
-function sendInviteEmail(toEmail, workspaceName, acceptUrl, inviterName, role) {
-  return sendEmail({
+function sendInviteEmail(toEmail, workspaceName, acceptUrl, inviterName, role, expiryDays = INVITE_TTL_DAYS, eventKey) {
+  const key = eventKey || (expiryDays ? 'workspace.invite_pending_user' : 'workspace.invite_existing_user');
+  return sendEmailEvent(key, {
     to: toEmail,
     template: 'workspaceInvite',
-    data: { inviterName: inviterName || 'A team member', workspaceName, role: role || 'member', acceptUrl, expiryDays: INVITE_TTL_DAYS },
+    data: { inviterName: inviterName || 'A team member', workspaceName, role: role || 'member', acceptUrl, expiryDays },
   });
 }
 

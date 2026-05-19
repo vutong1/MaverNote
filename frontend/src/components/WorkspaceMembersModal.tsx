@@ -25,6 +25,7 @@ export default function WorkspaceMembersModal({
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
   const [pendingLink, setPendingLink] = useState('');
+  const [pendingEmailSent, setPendingEmailSent] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const load = useCallback(async () => {
@@ -46,6 +47,7 @@ export default function WorkspaceMembersModal({
     setInviting(true);
     setInviteError('');
     setPendingLink('');
+    setPendingEmailSent(false);
     try {
       const result: WorkspaceInviteMemberResult = await api.workspaces.inviteMember(
         workspaceId,
@@ -54,8 +56,13 @@ export default function WorkspaceMembersModal({
       );
       if ('pending_invite' in result && result.pending_invite) {
         setPendingLink(result.accept_url ?? '');
+        setPendingEmailSent(Boolean(result.email_sent));
         setInviteEmail('');
         return;
+      }
+      if ('success' in result && result.success) {
+        setPendingLink(result.workspace_url ?? '');
+        setPendingEmailSent(Boolean(result.email_sent));
       }
       setInviteEmail('');
       await load();
@@ -148,7 +155,7 @@ export default function WorkspaceMembersModal({
                 <input
                   type="email"
                   value={inviteEmail}
-                  onChange={e => { setInviteEmail(e.target.value); setInviteError(''); setPendingLink(''); }}
+                  onChange={e => { setInviteEmail(e.target.value); setInviteError(''); setPendingLink(''); setPendingEmailSent(false); }}
                   onKeyDown={e => { if (e.key === 'Enter') handleInvite(); }}
                   placeholder="Email address..."
                   className="flex-1 min-w-0 px-3 py-2.5 text-[13px] rounded-xl border outline-none focus:ring-2 focus:ring-[var(--primary)]"
@@ -182,7 +189,9 @@ export default function WorkspaceMembersModal({
                   style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)' }}
                 >
                   <p className="text-[12px] mb-2" style={{ color: 'var(--text-secondary)' }}>
-                    This email isn&apos;t registered yet. Share this invite link:
+                    {pendingEmailSent
+                      ? 'Invitation email sent. You can also copy this link:'
+                      : 'Email delivery failed or is not configured. Copy this link instead:'}
                   </p>
                   <div className="flex items-center gap-2 rounded-lg border px-2 py-1.5" style={{ borderColor: 'var(--border-color)' }}>
                     <input
