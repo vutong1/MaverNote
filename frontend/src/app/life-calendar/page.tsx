@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Task } from '@/types';
+import NavWordmark from '@/components/NavWordmark';
 import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, ZoomIn, ZoomOut } from 'lucide-react';
 
 // ── Config ───────────────────────────────────────────────────────────────────
@@ -339,9 +340,10 @@ export default function LifeCalendarPage() {
     >
       {/* Header */}
       <div
-        className="fixed-header-full fixed top-0 left-0 right-0 z-40 flex items-center gap-2 sm:gap-3 px-2 sm:px-6 shrink-0 border-b border-[var(--border-color)]"
+        className="fixed-header-full fixed top-0 left-0 right-0 z-40 relative flex items-center gap-2 sm:gap-3 px-2 sm:px-6 shrink-0 border-b border-[var(--border-color)]"
         style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)', height: isMobile ? 48 : 56 }}
       >
+        <NavWordmark />
         <button
           type="button"
           onClick={() => router.back()}

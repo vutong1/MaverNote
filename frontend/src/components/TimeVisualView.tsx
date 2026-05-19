@@ -20,6 +20,7 @@ import { Task } from '@/types';
 import { api } from '@/lib/api';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
+import NavWordmark from '@/components/NavWordmark';
 
 /* ───────────── helpers ───────────── */
 
@@ -537,13 +538,14 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
       
       {/* Header and Day Navigation */}
       <header
-        className="shrink-0 border-b border-[var(--border-color)] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 flex-wrap"
+        className="shrink-0 border-b border-[var(--border-color)] px-4 sm:px-5 py-3 relative flex items-center justify-between gap-3 flex-wrap"
         style={{
           background: 'var(--header-bg)',
           backdropFilter: 'var(--vibrancy)',
           WebkitBackdropFilter: 'var(--vibrancy)',
         }}
       >
+        <NavWordmark />
         <div className="flex items-center gap-3">
           <Link
             href={getWorkspaceUrl(currentWorkspace)}

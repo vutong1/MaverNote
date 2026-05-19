@@ -16,6 +16,7 @@ import type {
   FlashcardDeck, Flashcard, StudyResearchSession, StudyResearchMessage, StudyStats,
 } from '@/types';
 import ChatMarkdown from '@/components/ChatMarkdown';
+import NavWordmark from '@/components/NavWordmark';
 
 type Tab = 'subjects' | 'quiz' | 'flashcards' | 'research' | 'stats';
 
@@ -72,7 +73,8 @@ export default function StudyPage() {
     <div className="min-h-screen bg-[#0f0f0f] text-white">
       {/* Header */}
       <div className="sticky top-0 z-20 bg-[#0f0f0f]/95 backdrop-blur border-b border-white/5">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
+        <div className="relative max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
+          <NavWordmark />
           <div className="w-9 h-9 rounded-xl bg-purple-600/20 flex items-center justify-center">
             <GraduationCap className="w-5 h-5 text-purple-400" />
           </div>

@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import type { AssetRecord, AssetValuation, AssetCategory, AssetStatus, AssetSummary } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
+import NavWordmark from '@/components/NavWordmark';
 import {
   Plus, X, Pencil, Trash2, ChevronLeft,
   TrendingUp, TrendingDown, Minus,
@@ -298,7 +299,8 @@ export default function AssetsManagementPage() {
       <div className="min-h-screen flex flex-col" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
 
         {/* Header */}
-        <header className="flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}>
+        <header className="relative flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}>
+          <NavWordmark />
           <button onClick={() => router.back()} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--text-secondary)' }}
             onMouseEnter={e => (e.currentTarget.style.background = 'var(--sidebar-hover)')}
             onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
