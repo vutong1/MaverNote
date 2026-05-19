@@ -371,12 +371,12 @@ class MailtrapProvider {
 }
 
 class SMTPProvider {
-  constructor({ host, port, user, pass, fromEmail, fromName }) {
+  constructor({ host, port, user, pass, fromEmail, fromName, secure }) {
     const portNum = parseInt(String(port || '587'), 10);
     this._transport = nodemailer.createTransport({
       host,
       port: portNum,
-      secure: portNum === 465,
+      secure: typeof secure === 'boolean' ? secure : portNum === 465,
       auth: { user, pass },
     });
     this.fromEmail = fromEmail || user;
@@ -400,7 +400,7 @@ class SMTPProvider {
 const SETTINGS_KEYS = [
   'email_enabled', 'email_provider', 'email_from_name', 'email_from_address',
   'mailtrap_token', 'mailtrap_use_sandbox', 'mailtrap_inbox_id',
-  'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass',
+  'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_secure',
 ];
 
 async function loadEmailSettings() {
@@ -412,11 +412,12 @@ async function loadEmailSettings() {
     const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     const envEnabled = String(process.env.EMAIL_ENABLED || '').trim();
     const envSandbox = String(process.env.MAILTRAP_USE_SANDBOX || '').trim();
+    const envSmtpSecure = String(process.env.SMTP_SECURE || '').trim();
     return {
       enabled: m.email_enabled ? m.email_enabled === '1' : ['1', 'true', 'yes'].includes(envEnabled.toLowerCase()),
       provider: m.email_provider || process.env.EMAIL_PROVIDER || 'mailtrap',
       fromName: m.email_from_name || process.env.EMAIL_FROM_NAME || 'MaverNote',
-      fromAddress: m.email_from_address || process.env.EMAIL_FROM_ADDRESS || 'hello@demomailtrap.co',
+      fromAddress: m.email_from_address || process.env.EMAIL_FROM_ADDRESS || process.env.SMTP_FROM || 'hello@demomailtrap.co',
       mailtrapToken: m.mailtrap_token || process.env.MAILTRAP_API_KEY || process.env.MAILTRAP_TOKEN || '',
       mailtrapUseSandbox: m.mailtrap_use_sandbox ? m.mailtrap_use_sandbox === '1' : ['1', 'true', 'yes'].includes(envSandbox.toLowerCase()),
       mailtrapInboxId: m.mailtrap_inbox_id || process.env.MAILTRAP_INBOX_ID || '',
@@ -424,6 +425,7 @@ async function loadEmailSettings() {
       smtpPort: m.smtp_port || process.env.SMTP_PORT || '587',
       smtpUser: m.smtp_user || process.env.SMTP_USER || '',
       smtpPass: m.smtp_pass || process.env.SMTP_PASS || '',
+      smtpSecure: m.smtp_secure ? m.smtp_secure === '1' : (envSmtpSecure ? ['1', 'true', 'yes'].includes(envSmtpSecure.toLowerCase()) : undefined),
     };
   } catch (e) {
     console.error('[email] loadEmailSettings error:', e.message);
@@ -462,6 +464,7 @@ function buildProvider(settings) {
       host: settings.smtpHost, port: settings.smtpPort,
       user: settings.smtpUser, pass: settings.smtpPass,
       fromEmail: settings.fromAddress, fromName: settings.fromName,
+      secure: settings.smtpSecure,
     });
   }
 
@@ -482,6 +485,7 @@ const SETTINGS_COERCE = {
   smtp_port:          (v) => { const n = parseInt(String(v), 10); return n > 0 && n < 65536 ? String(n) : null; },
   smtp_user:          (v) => (typeof v === 'string' ? v.trim().slice(0, 500) : null),
   smtp_pass:          (v) => (typeof v === 'string' && v.length > 0 ? v.slice(0, 500) : null),
+  smtp_secure:        (v) => (v ? '1' : '0'),
 };
 
 /**
@@ -512,6 +516,14 @@ async function saveEmailSettings(updates) {
  * @returns {Promise<boolean>}             true on success, false on disabled/error
  */
 async function sendEmail({ to, template, data }) {
+  const recipients = (Array.isArray(to) ? to : [to])
+    .map((value) => String(value || '').trim())
+    .filter(Boolean);
+  if (recipients.length === 0) {
+    console.warn(`[email] Skipping "${template}" because no recipient address was provided`);
+    return false;
+  }
+
   let settings;
   try {
     settings = await loadEmailSettings();
@@ -523,7 +535,7 @@ async function sendEmail({ to, template, data }) {
   const provider = buildProvider(settings);
   if (!provider) {
     if (!settings.enabled) {
-      const toStr = Array.isArray(to) ? to.join(', ') : to;
+      const toStr = recipients.join(', ');
       console.log(`[email][disabled] Skipping "${template}" → ${toStr}`);
     }
     return false;
@@ -536,9 +548,10 @@ async function sendEmail({ to, template, data }) {
   }
 
   const { subject, text, html, category } = tmplFn(data);
-  const toStr = Array.isArray(to) ? to.join(', ') : to;
+  const toForProvider = recipients.length === 1 ? recipients[0] : recipients;
+  const toStr = recipients.join(', ');
   try {
-    await provider.send({ to, subject, text, html, category });
+    await provider.send({ to: toForProvider, subject, text, html, category });
     console.log(`[email] ✓ "${template}" → ${toStr}`);
     return true;
   } catch (e) {
