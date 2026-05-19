@@ -654,10 +654,12 @@ async function runDeadlineApproachingTick() {
   if (tasks.length === 0) return;
 
   // Bulk dedup: which tasks already got an email this cycle?
-  const dedupeKeys = tasks.map((t) => `deadline:${t.days_key}:${t.id}:${t.deadline}`);
+  // Query by task_id (leading column of UNIQUE index) + reminder_id for an index scan,
+  // then filter the exact dedupe_key in JS — avoids a full seq scan.
+  const taskIds = tasks.map((t) => t.id);
   const alreadySentRows = await queryAll(
-    `SELECT dedupe_key FROM reminder_delivery_log WHERE dedupe_key = ANY($1::text[])`,
-    [dedupeKeys],
+    `SELECT dedupe_key FROM reminder_delivery_log WHERE task_id = ANY($1::text[]) AND reminder_id = 'deadline_notif'`,
+    [taskIds],
   );
   const sent = new Set(alreadySentRows.map((r) => r.dedupe_key));
   const pending = tasks.filter((t) => !sent.has(`deadline:${t.days_key}:${t.id}:${t.deadline}`));
