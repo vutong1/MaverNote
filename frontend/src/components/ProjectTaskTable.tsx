@@ -47,7 +47,7 @@ import {
 
 interface ProjectTaskTableProps {
   tasks: Task[];
-  onUpdateTask: (id: string, data: Partial<Task>) => void;
+  onUpdateTask: (id: string, data: Partial<Task>) => void | Promise<void>;
   onDeleteTask: (id: string) => void;
   onBulkDeleteTasks?: (ids: string[]) => void;
   columns: ColumnConfig[];
@@ -2026,12 +2026,22 @@ function ReminderProjectCell({
   onSaveReminders,
 }: {
   reminders: Reminder[];
-  onSaveReminders: (reminders: Reminder[]) => void;
+  onSaveReminders: (reminders: Reminder[]) => void | Promise<void>;
 }) {
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const draftRef = useRef<Reminder[]>(reminders);
+  const savingRef = useRef(false);
   const [popover, setPopover] = useState<{ x: number; y: number } | null>(null);
+  const [draftReminders, setDraftReminders] = useState<Reminder[]>(reminders);
   const [customAmount, setCustomAmount] = useState('2');
   const [customUnit, setCustomUnit] = useState<'minutes' | 'hours' | 'days' | 'weeks'>('hours');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    draftRef.current = reminders;
+    setDraftReminders(reminders);
+  }, [reminders]);
 
   // Close popover on outside click / escape / scroll
   useEffect(() => {
@@ -2078,29 +2088,56 @@ function ReminderProjectCell({
   ];
 
   const relativeMinutes = (r: Reminder) => (r.type === 'relative' ? Number(r.offsetMinutes ?? 0) : null);
-  const hasOffset = (minutes: number) => reminders.some((r) => relativeMinutes(r) === minutes && !r.isDismissed);
+  const hasOffset = (minutes: number) => draftReminders.some((r) => relativeMinutes(r) === minutes && !r.isDismissed);
 
-  const addRelativeReminder = (minutes: number) => {
-    if (!Number.isFinite(minutes) || minutes <= 0 || hasOffset(minutes)) return;
-    onSaveReminders([
-      ...reminders,
-      { id: crypto.randomUUID(), type: 'relative', offsetMinutes: minutes },
+  const persistReminders = async (next: Reminder[]) => {
+    if (savingRef.current) return;
+    const previous = draftRef.current;
+    savingRef.current = true;
+    draftRef.current = next;
+    setDraftReminders(next);
+    setSaving(true);
+    setSaveError('');
+    try {
+      await onSaveReminders(next);
+    } catch (err) {
+      draftRef.current = previous;
+      setDraftReminders(previous);
+      setSaveError(err instanceof Error ? err.message : 'Failed to save reminders');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const addRelativeReminder = async (minutes: number) => {
+    if (savingRef.current || !Number.isFinite(minutes) || minutes <= 0) return;
+    const current = draftRef.current;
+    if (current.some((r) => relativeMinutes(r) === minutes && !r.isDismissed)) return;
+    await persistReminders([
+      ...current,
+      { id: crypto.randomUUID(), type: 'relative' as const, offsetMinutes: minutes },
     ]);
   };
 
-  const removeReminder = (id: string) => {
-    onSaveReminders(reminders.filter((r) => r.id !== id));
+  const handleAddRelativeReminder = (minutes: number) => {
+    void addRelativeReminder(minutes);
+  };
+
+  const removeReminder = async (id: string) => {
+    if (savingRef.current) return;
+    await persistReminders(draftRef.current.filter((r) => r.id !== id));
   };
 
   const addCustomReminder = () => {
     const amount = Math.max(1, Math.floor(Number(customAmount) || 0));
     if (!amount) return;
     const multiplier = customUnit === 'weeks' ? 10080 : customUnit === 'days' ? 1440 : customUnit === 'hours' ? 60 : 1;
-    addRelativeReminder(amount * multiplier);
+    handleAddRelativeReminder(amount * multiplier);
   };
 
-  const labelText = reminders.length > 0
-    ? `${reminders.length} reminder${reminders.length !== 1 ? 's' : ''}`
+  const labelText = draftReminders.length > 0
+    ? `${draftReminders.length} reminder${draftReminders.length !== 1 ? 's' : ''}`
     : 'Add';
 
   return (
@@ -2108,7 +2145,7 @@ function ReminderProjectCell({
       <div
         ref={anchorRef}
         className={`editable-cell text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
-          reminders.length > 0
+          draftReminders.length > 0
             ? 'text-[var(--primary)] font-medium'
             : 'text-[var(--text-tertiary)] hover:text-[var(--primary)]'
         }`}
@@ -2117,7 +2154,7 @@ function ReminderProjectCell({
         tabIndex={0}
         aria-haspopup="menu"
         aria-expanded={popover != null}
-        aria-label={reminders.length > 0 ? labelText : 'Add reminder'}
+        aria-label={draftReminders.length > 0 ? labelText : 'Add reminder'}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -2167,9 +2204,10 @@ function ReminderProjectCell({
                     key={opt.minutes}
                     type="button"
                     role="menuitem"
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--sidebar-hover)]"
+                    disabled={saving}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--sidebar-hover)] disabled:cursor-not-allowed disabled:opacity-60"
                     style={{ color: selected ? 'var(--primary)' : 'var(--text-primary)' }}
-                    onClick={() => addRelativeReminder(opt.minutes)}
+                    onClick={() => handleAddRelativeReminder(opt.minutes)}
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <Clock size={12} className="shrink-0" style={{ color: selected ? 'var(--primary)' : 'var(--text-tertiary)' }} />
@@ -2191,6 +2229,7 @@ function ReminderProjectCell({
                   className="h-8 w-16 rounded-md border bg-[var(--background)] px-2 text-xs outline-none focus:ring-1 focus:ring-[var(--primary)]"
                   style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
                   aria-label="Custom reminder amount"
+                  disabled={saving}
                 />
                 <select
                   value={customUnit}
@@ -2198,6 +2237,7 @@ function ReminderProjectCell({
                   className="h-8 min-w-0 flex-1 rounded-md border bg-[var(--background)] px-2 text-xs outline-none focus:ring-1 focus:ring-[var(--primary)]"
                   style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
                   aria-label="Custom reminder unit"
+                  disabled={saving}
                 >
                   <option value="minutes">phút trước</option>
                   <option value="hours">tiếng trước</option>
@@ -2206,17 +2246,23 @@ function ReminderProjectCell({
                 </select>
                 <button
                   type="button"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--primary)] text-white hover:opacity-90"
+                  disabled={saving}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--primary)] text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={addCustomReminder}
                   aria-label="Add custom reminder"
                 >
                   <Plus size={14} />
                 </button>
               </div>
+              {(saving || saveError) && (
+                <div className="mt-1.5 text-[11px]" style={{ color: saveError ? 'var(--danger)' : 'var(--text-tertiary)' }}>
+                  {saveError || 'Saving...'}
+                </div>
+              )}
             </div>
           </div>
           <ul className="max-h-[260px] overflow-auto py-1">
-            {reminders.map((r) => {
+            {draftReminders.map((r) => {
               const { title, detail } = formatReminderSummary(r);
               return (
                 <li
@@ -2233,8 +2279,9 @@ function ReminderProjectCell({
                   </div>
                   <button
                     type="button"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-red-50 hover:text-red-500"
-                    onClick={() => removeReminder(r.id)}
+                    disabled={saving}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-red-50 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => { void removeReminder(r.id); }}
                     aria-label="Remove reminder"
                   >
                     <Trash2 size={12} />

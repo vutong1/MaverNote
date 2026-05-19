@@ -2,7 +2,16 @@ import { ColumnConfig } from '@/types';
 import { api } from './api';
 
 const STORAGE_KEY = 'mavernote-column-layouts-v1';
+const PENDING_STORAGE_KEY = 'mavernote-column-layouts-v1-pending';
 const SETTINGS_KEY = 'task_table_columns';
+
+function workspaceStorageKey(workspaceId: string): string {
+  return `${STORAGE_KEY}:${workspaceId}`;
+}
+
+function workspacePendingKey(workspaceId: string): string {
+  return `${PENDING_STORAGE_KEY}:${workspaceId}`;
+}
 
 export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'task_number', label: '# No', width: 40, visible: true, resizable: false },
@@ -15,6 +24,7 @@ export const NATIVE_TASK_FIELDS: ColumnConfig[] = [
   { key: 'work_for', label: 'Work for', width: 150, visible: true, resizable: true },
   { key: 'assignees', label: 'Assignees', width: 160, visible: true, resizable: true },
   { key: 'notes', label: 'Notes', width: 140, visible: true, resizable: true },
+  { key: 'reminders', label: 'Reminders', width: 140, visible: true, resizable: true },
   { key: 'overdue', label: 'Overdue', width: 90, visible: true, resizable: true },
   { key: 'documents', label: 'Documents', width: 120, visible: true, resizable: true },
   { key: 'result', label: 'Result', width: 120, visible: true, resizable: true },
@@ -59,9 +69,9 @@ export function migrateColumns(cols: ColumnConfig[]): ColumnConfig[] {
 
     result.push(finalCol);
   }
-  // Ensure start_datetime and end_datetime are present (auto-added if missing from old layouts)
+  // Ensure newly-added native fields are present in stale saved layouts.
   for (const native of NATIVE_TASK_FIELDS) {
-    if ((native.key === 'start_datetime' || native.key === 'end_datetime') && !seen.has(native.key)) {
+    if ((native.key === 'start_datetime' || native.key === 'end_datetime' || native.key === 'reminders') && !seen.has(native.key)) {
       result.push({ ...native });
     }
   }
@@ -99,6 +109,35 @@ export function getLayoutForScope(scope: string): ColumnConfig[] {
   return layouts[scope] ?? [...NATIVE_TASK_FIELDS];
 }
 
+function loadLayoutsForWorkspace(workspaceId: string): LayoutMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(workspaceStorageKey(workspaceId));
+    if (raw) return JSON.parse(raw) as LayoutMap;
+  } catch { /* ignore */ }
+  return {};
+}
+
+function saveLayoutsForWorkspace(workspaceId: string, layouts: LayoutMap) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(workspaceStorageKey(workspaceId), JSON.stringify(layouts));
+  } catch { /* ignore */ }
+}
+
+function hasPendingLayouts(workspaceId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem(workspacePendingKey(workspaceId)) === '1';
+}
+
+function markPendingLayouts(workspaceId: string, pending: boolean) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (pending) localStorage.setItem(workspacePendingKey(workspaceId), '1');
+    else localStorage.removeItem(workspacePendingKey(workspaceId));
+  } catch { /* ignore */ }
+}
+
 export function setLayoutForScope(scope: string, columns: ColumnConfig[]) {
   const layouts = loadLayouts();
   layouts[scope] = columns;
@@ -109,31 +148,46 @@ export function setLayoutForScope(scope: string, columns: ColumnConfig[]) {
 // Database-synced column layout functions
 // ═════════════════════════════════════════════════════════════════════════════
 
-// In-memory cache to prevent read-modify-write races on rapid column saves
-let _cachedLayouts: LayoutMap | null = null;
+// In-memory cache to prevent read-modify-write races on rapid column saves.
+// Keyed by workspace to avoid leaking layouts across workspaces.
+const _cachedLayoutsByWorkspace: Record<string, LayoutMap> = {};
 
 export async function loadLayoutsFromApi(workspaceId: string): Promise<LayoutMap> {
+  const local = loadLayoutsForWorkspace(workspaceId);
+  if (hasPendingLayouts(workspaceId) && Object.keys(local).length > 0) {
+    try {
+      await api.workspaces.setSetting(workspaceId, SETTINGS_KEY, local);
+      markPendingLayouts(workspaceId, false);
+      _cachedLayoutsByWorkspace[workspaceId] = local;
+      return local;
+    } catch {
+      _cachedLayoutsByWorkspace[workspaceId] = local;
+      return local;
+    }
+  }
+
   try {
     const value = await api.workspaces.getSetting(workspaceId, SETTINGS_KEY);
     if (value && typeof value === 'object') {
       // Also update localStorage as cache
-      saveLayouts(value as LayoutMap);
-      _cachedLayouts = value as LayoutMap;
-      return _cachedLayouts;
+      saveLayoutsForWorkspace(workspaceId, value as LayoutMap);
+      _cachedLayoutsByWorkspace[workspaceId] = value as LayoutMap;
+      return _cachedLayoutsByWorkspace[workspaceId];
     }
   } catch {
     // Fall back to localStorage
   }
-  const local = loadLayouts();
-  _cachedLayouts = local;
+  _cachedLayoutsByWorkspace[workspaceId] = local;
   return local;
 }
 
 export async function saveLayoutsToApi(workspaceId: string, layouts: LayoutMap): Promise<void> {
   try {
     await api.workspaces.setSetting(workspaceId, SETTINGS_KEY, layouts);
+    markPendingLayouts(workspaceId, false);
   } catch {
-    // Ignore API errors - localStorage is the fallback
+    markPendingLayouts(workspaceId, true);
+    throw new Error('Column layout saved locally, but database sync failed');
   }
 }
 
@@ -145,12 +199,14 @@ export async function getLayoutForScopeApi(workspaceId: string, scope: string): 
 
 export async function setLayoutForScopeApi(workspaceId: string, scope: string, columns: ColumnConfig[]): Promise<void> {
   // Use cached layouts to avoid read-modify-write race on rapid saves
-  const layouts: LayoutMap = _cachedLayouts ? { ..._cachedLayouts } : loadLayouts();
+  const layouts: LayoutMap = _cachedLayoutsByWorkspace[workspaceId]
+    ? { ..._cachedLayoutsByWorkspace[workspaceId] }
+    : loadLayoutsForWorkspace(workspaceId);
   layouts[scope] = columns;
-  _cachedLayouts = layouts;
-  // Save to both API and localStorage
+  _cachedLayoutsByWorkspace[workspaceId] = layouts;
+  // Save locally first so transient API failures cannot lose the user's layout.
+  saveLayoutsForWorkspace(workspaceId, layouts);
   await saveLayoutsToApi(workspaceId, layouts);
-  saveLayouts(layouts);
 }
 
 /**
