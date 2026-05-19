@@ -20,7 +20,6 @@ import { Task } from '@/types';
 import { api } from '@/lib/api';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import NavWordmark from '@/components/NavWordmark';
 
 /* ───────────── helpers ───────────── */
 
@@ -545,7 +544,6 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
           WebkitBackdropFilter: 'var(--vibrancy)',
         }}
       >
-        <NavWordmark className="hidden lg:flex" />
         <div className="flex items-center gap-3">
           <Link
             href={getWorkspaceUrl(currentWorkspace)}
