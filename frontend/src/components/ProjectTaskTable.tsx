@@ -2596,10 +2596,10 @@ export default function ProjectTaskTable({
     const scopeTasks =
       selectedIds.size > 0
         ? tasks.filter((t) => selectedIds.has(t.id))
-        : tasks.filter((t) => t.status !== 'Completed');
+        : tasks;
     const ids = scopeTasks.map((t) => t.id);
     if (ids.length === 0) {
-      setAiTimeError('No tasks to suggest — select at least one task or have uncompleted tasks in the table.');
+      setAiTimeError('No tasks to suggest — add tasks to this table first.');
       return;
     }
     setAiTimeLoading(true);

@@ -1089,7 +1089,7 @@ function getTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'bulk_import_tasks',
-        description: 'Create multiple tasks at once from an array. Each item follows the same schema as create_task.',
+        description: 'Create multiple tasks at once from an array. Validates project names per item — items with ambiguous/unknown work_for are returned in needs_clarification instead of failing the whole batch. Re-call with confirmed_work_for=true on those items after the user confirms. Use this (not repeated create_task) whenever the user asks to create 2+ tasks in one message.',
         parameters: {
           type: 'object',
           properties: {
@@ -1102,6 +1102,7 @@ function getTools(toolsDisabled = []) {
                   priority: { type: 'string', enum: ['Important', 'Normal', 'Low'] },
                   status: { type: 'string', enum: ['Completed', 'In process', 'Stalled', 'Todo'] },
                   work_for: { type: 'string' },
+                  confirmed_work_for: { type: 'boolean', description: 'Set true after user confirms the project name to skip re-validation and auto-create project if missing.' },
                   category_id: { type: 'string' },
                   estimate_deadline: { type: 'string', description: 'DD/MM/YYYY' },
                   notes: { type: 'string' },
@@ -2240,45 +2241,125 @@ async function executeTool(name, rawArgs, context) {
         const { tasks: inputTasks } = args;
         if (!Array.isArray(inputTasks) || inputTasks.length === 0) return { error: 'tasks array required' };
         const validInputs = inputTasks.filter(t => t && t.title);
-        const bulkBytes = Buffer.byteLength(JSON.stringify(validInputs), 'utf8');
+        if (validInputs.length === 0) return { error: 'No valid tasks (each needs a title)' };
+
+        // Load all project names once for batch validation
+        const projectRows = await queryAll(
+          "SELECT id, name FROM categories WHERE workspace_id = $1 AND type = 'project' ORDER BY name",
+          [workspaceId]
+        );
+        const knownProjects = projectRows.map(r => r.name);
+
+        const toCreate = [];
+        const needsClarification = [];
+        const autoCreatedProjectNames = new Set();
+
+        for (const t of validInputs) {
+          const item = applyCreateTaskDefaults(t, context);
+          if (!item.work_for) {
+            toCreate.push({ ...t, ...item });
+            continue;
+          }
+          const reqName = String(item.work_for).trim();
+          if (t.confirmed_work_for) {
+            // User already confirmed — auto-create project if still missing
+            const allProjects = [...knownProjects, ...autoCreatedProjectNames];
+            const exact = allProjects.find(n => n.toLowerCase() === reqName.toLowerCase());
+            if (!exact) {
+              autoCreatedProjectNames.add(reqName);
+            } else {
+              item.work_for = exact;
+            }
+            toCreate.push({ ...t, ...item });
+          } else {
+            // Validate project name
+            const allProjects = [...knownProjects, ...autoCreatedProjectNames];
+            const exactMatch = allProjects.find(n => n.toLowerCase() === reqName.toLowerCase());
+            if (exactMatch) {
+              item.work_for = exactMatch;
+              toCreate.push({ ...t, ...item });
+            } else {
+              const nearMatches = allProjects.filter(n => isProjectNearMatch(reqName, n));
+              if (nearMatches.length > 0) {
+                needsClarification.push({ title: t.title, work_for_requested: reqName, near_matches: nearMatches });
+              } else if (knownProjects.length > 0) {
+                needsClarification.push({ title: t.title, work_for_requested: reqName, near_matches: [], existing_projects: knownProjects.slice(0, 15) });
+              } else {
+                // No projects at all — allow free creation
+                toCreate.push({ ...t, ...item });
+              }
+            }
+          }
+        }
+
+        // Auto-create any new confirmed projects (deduplicated)
+        const createdProjects = [];
+        for (const pName of autoCreatedProjectNames) {
+          const parentSection = await queryOne(
+            "SELECT id FROM categories WHERE workspace_id = $1 AND type = 'section' ORDER BY sort_order LIMIT 1",
+            [workspaceId]
+          );
+          const pid = parentSection?.id ?? null;
+          const maxCatOrder = pid
+            ? await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id = $1 AND workspace_id = $2', [pid, workspaceId])
+            : await queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM categories WHERE parent_id IS NULL AND workspace_id = $1', [workspaceId]);
+          const catId = uuidv4();
+          await execute(
+            'INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id) VALUES ($1, $2, $3, $4, $5, $6)',
+            [catId, pName, 'project', pid, maxCatOrder.next, workspaceId]
+          );
+          const newCat = await queryOne('SELECT * FROM categories WHERE id = $1', [catId]);
+          context.broadcastEntityChange?.(workspaceId, 'category', 'create', catId, newCat);
+          createdProjects.push(pName);
+        }
+
+        const bulkBytes = Buffer.byteLength(JSON.stringify(toCreate), 'utf8');
         const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
         if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
         const created = [];
-        await transaction(async (client) => {
-          await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
-          const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
-          const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
-          let offset = 0;
-          for (const t of inputTasks) {
-            if (!t.title) continue;
-            const id = uuidv4();
-            const defaults = applyCreateTaskDefaults(t, context);
-            await client.execute(
-              `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
-              [
-                id, baseNum + offset, String(t.title).slice(0, 500),
-                defaults.priority ?? 'Normal', defaults.status ?? 'Todo',
-                t.time_to_do ?? '', defaults.work_for ?? '', t.assignees ?? '',
-                t.notes ?? '', t.estimate_deadline ?? '', t.end_date ?? '',
-                t.overdue ?? 'Normal', t.documents ?? '', t.result ?? '',
-                t.external_links ?? '', t.description ?? '', defaults.category_id ?? null,
-                baseOrder + offset,
-                t.custom_fields ? JSON.stringify(t.custom_fields) : '{}',
-                defaults.start_date ?? '', defaults.start_time ?? '', t.end_time ?? '',
-                t.start_datetime ?? (defaults.start_date ? defaults.start_date + ' ' + (defaults.start_time || '00:00') : ''),
-                t.end_datetime ?? (t.end_date ? t.end_date + ' ' + (t.end_time || '00:00') : ''),
-                t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : '[]',
-                workspaceId,
-              ]
-            );
-            created.push({ id, title: t.title });
-            offset++;
-          }
-        });
-        await aiAddStorage(context.user_id, bulkBytes);
-        context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', {});
-        return { created: created.length, tasks: created };
+        if (toCreate.length > 0) {
+          await transaction(async (client) => {
+            await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
+            const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+            const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
+            let offset = 0;
+            for (const t of toCreate) {
+              if (!t.title) continue;
+              const id = uuidv4();
+              await client.execute(
+                `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
+                [
+                  id, baseNum + offset, String(t.title).slice(0, 500),
+                  t.priority ?? 'Normal', t.status ?? 'Todo',
+                  t.time_to_do ?? '', t.work_for ?? '', t.assignees ?? '',
+                  t.notes ?? '', t.estimate_deadline ?? '', t.end_date ?? '',
+                  t.overdue ?? 'Normal', t.documents ?? '', t.result ?? '',
+                  t.external_links ?? '', t.description ?? '', t.category_id ?? null,
+                  baseOrder + offset,
+                  t.custom_fields ? JSON.stringify(t.custom_fields) : '{}',
+                  t.start_date ?? '', t.start_time ?? '', t.end_time ?? '',
+                  t.start_datetime ?? (t.start_date ? t.start_date + ' ' + (t.start_time || '00:00') : ''),
+                  t.end_datetime ?? (t.end_date ? t.end_date + ' ' + (t.end_time || '00:00') : ''),
+                  t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : '[]',
+                  workspaceId,
+                ]
+              );
+              created.push({ id, title: t.title, work_for: t.work_for || '' });
+              offset++;
+            }
+          });
+          await aiAddStorage(context.user_id, bulkBytes);
+          context.broadcastEntityChange?.(workspaceId, 'task', 'bulk', 'batch', {});
+        }
+
+        const result = { created: created.length, tasks: created };
+        if (createdProjects.length > 0) result.auto_created_projects = createdProjects;
+        if (needsClarification.length > 0) {
+          result.needs_clarification = needsClarification;
+          result.instruction = `${created.length} task(s) created successfully. ${needsClarification.length} task(s) need project name clarification (listed in needs_clarification). For each: show the user the near_matches and ask which project to use OR whether to create a new one. Then call bulk_import_tasks again with only those tasks and confirmed_work_for=true set on each.`;
+        }
+        return result;
       }
       case 'execute_task': {
         const { task_id_or_title, instructions } = args;
@@ -2353,7 +2434,8 @@ Rules:
 - If the user does not specify a field, omit it or leave it empty — do not invent data.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
-- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
+- New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call — use this instead of repeated create_task when the user provides 2+ tasks), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
+- MULTI-TASK CREATION — when the user asks to create 2 or more tasks in one message (numbered list, bullet points, or multiple "tạo task" / "create task" instructions): call bulk_import_tasks ONCE with ALL tasks. Do NOT call create_task multiple times. bulk_import_tasks validates every project name, creates what it can immediately, and returns needs_clarification for any ambiguous project names. If needs_clarification is returned: ask the user ONE combined question listing all ambiguous project names and their near_matches, wait for the user's answer, then call bulk_import_tasks again with ONLY those items and confirmed_work_for=true on each. This guarantees all tasks are recorded without missing any.
 - Doc tools: list_docs (list docs with their ids and current order; use parent_id to scope to a folder), reorder_docs (reorder docs by providing their ids in desired order — call list_docs first to get ids).
 - create_task also accepts parent_task_id to attach a single task as a sub-task of an existing task.
 - PROJECT NAME VALIDATION — always required before creating a task with work_for:
@@ -2698,10 +2780,13 @@ async function _runAiChatInner(history, context) {
         content: msg.content || null,
         tool_calls: msg.tool_calls,
       });
-      for (const tc of msg.tool_calls) {
-        const fn = tc.function;
-        const result = await executeTool(fn.name, fn.arguments, ctx);
-        let resultStr = JSON.stringify(result);
+      // Execute all tool calls in parallel for throughput
+      const toolResults = await Promise.all(
+        msg.tool_calls.map(tc => executeTool(tc.function.name, tc.function.arguments, ctx))
+      );
+      for (let i = 0; i < msg.tool_calls.length; i++) {
+        const tc = msg.tool_calls[i];
+        let resultStr = JSON.stringify(toolResults[i]);
         if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
         apiMessages.push({
           role: 'tool',
@@ -2831,8 +2916,13 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
     if (mode === 'tool') {
       const calls = Object.values(toolCallsMap);
       apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
-      for (const tc of calls) {
-        const result = await executeTool(tc.function.name, tc.function.arguments, ctx);
+      // Execute all tool calls in parallel for throughput
+      const streamToolResults = await Promise.all(
+        calls.map(tc => executeTool(tc.function.name, tc.function.arguments, ctx))
+      );
+      for (let i = 0; i < calls.length; i++) {
+        const tc = calls[i];
+        const result = streamToolResults[i];
         emitFinanceUiIfNeeded(result, onStreamEvent);
         let resultStr = JSON.stringify(result);
         if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
