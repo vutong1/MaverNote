@@ -88,7 +88,16 @@ export default function Header({
         WebkitBackdropFilter: 'var(--vibrancy)',
       }}
     >
-      <div className="flex items-center justify-between px-5 py-3">
+      <div className="relative flex items-center justify-between px-5 py-3">
+        {/* Absolutely-centered wordmark — never shifts left/right content */}
+        <div className="pointer-events-none absolute inset-x-0 flex justify-center">
+          <span
+            className="text-[11px] font-black tracking-[0.2em] uppercase select-none"
+            style={{ color: 'var(--text-tertiary)' }}
+          >
+            MAVERNOTE
+          </span>
+        </div>
         <div className="flex items-center gap-3">
           {onToggleSidebar && (
             <button
