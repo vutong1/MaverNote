@@ -158,8 +158,25 @@ function parseVnDatetime(value) {
   const s = String(value || '').trim();
   const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
   if (!m) return { date: '', time: '' };
-  const date = `${String(m[1]).padStart(2, '0')}/${String(m[2]).padStart(2, '0')}/${m[3]}`;
-  const time = m[4] ? `${String(m[4]).padStart(2, '0')}:${m[5]}` : '';
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const dateCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dateCheck.getUTCFullYear() !== year ||
+    dateCheck.getUTCMonth() !== month - 1 ||
+    dateCheck.getUTCDate() !== day
+  ) {
+    return { date: '', time: '' };
+  }
+  const date = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+  let time = '';
+  if (m[4]) {
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return { date: '', time: '' };
+    time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
   return { date, time };
 }
 
@@ -2364,10 +2381,35 @@ async function executeTool(name, rawArgs, context) {
 
         const toCreate = [];
         const needsClarification = [];
+        const failed = [];
         const autoCreatedProjectNames = new Set();
+        const VALID_PRIORITIES_BULK = ['Important', 'Normal', 'Low'];
+        const VALID_STATUSES_BULK = ['Completed', 'In process', 'Stalled', 'Todo'];
 
         for (const t of validInputs) {
           const item = applyCreateTaskDefaults(t, context);
+          if (item.priority && !VALID_PRIORITIES_BULK.includes(item.priority)) {
+            failed.push({ title: t.title, error: `Invalid priority: ${item.priority}` });
+            continue;
+          }
+          if (item.status && !VALID_STATUSES_BULK.includes(item.status)) {
+            failed.push({ title: t.title, error: `Invalid status: ${item.status}` });
+            continue;
+          }
+          if (item.category_id) {
+            const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [item.category_id, workspaceId]);
+            if (!catCheck) {
+              failed.push({ title: t.title, error: `Category ${item.category_id} not found` });
+              continue;
+            }
+          }
+          if (item.parent_task_id) {
+            const parentCheck = await queryOne('SELECT id FROM tasks WHERE id = $1 AND workspace_id = $2', [item.parent_task_id, workspaceId]);
+            if (!parentCheck) {
+              failed.push({ title: t.title, error: `Parent task ${item.parent_task_id} not found` });
+              continue;
+            }
+          }
           if (!item.work_for) {
             toCreate.push({ ...t, ...item });
             continue;
@@ -2440,8 +2482,8 @@ async function executeTool(name, rawArgs, context) {
               const id = uuidv4();
               const scheduled = normalizeTaskScheduleFields(t);
               await client.execute(
-                `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
+                `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
                 [
                   id, baseNum + offset, String(scheduled.title).slice(0, 500),
                   scheduled.priority ?? 'Normal', scheduled.status ?? 'Todo',
@@ -2456,6 +2498,7 @@ async function executeTool(name, rawArgs, context) {
                   scheduled.end_datetime ?? '',
                   scheduled.reminders ? JSON.stringify(normalizeRemindersForStore(scheduled.reminders)) : '[]',
                   workspaceId,
+                  scheduled.parent_task_id || null,
                 ]
               );
               created.push({ id, title: scheduled.title, work_for: scheduled.work_for || '' });
@@ -2468,9 +2511,10 @@ async function executeTool(name, rawArgs, context) {
 
         const result = { created: created.length, tasks: created };
         if (createdProjects.length > 0) result.auto_created_projects = createdProjects;
+        if (failed.length > 0) result.failed = failed;
         if (needsClarification.length > 0) {
           result.needs_clarification = needsClarification;
-          result.instruction = `${created.length} task(s) created successfully. ${needsClarification.length} task(s) need project name clarification (listed in needs_clarification). For each: show the user the near_matches and ask which project to use OR whether to create a new one. Then call bulk_import_tasks again with only those tasks and confirmed_work_for=true set on each.`;
+          result.instruction = `${created.length} task(s) created successfully. ${needsClarification.length} task(s) need project name clarification (listed in needs_clarification). ${failed.length} task(s) failed validation. For each clarification: show the user the near_matches and ask which project to use OR whether to create a new one. Then call bulk_import_tasks again with only those tasks and confirmed_work_for=true set on each.`;
         }
         return result;
       }
