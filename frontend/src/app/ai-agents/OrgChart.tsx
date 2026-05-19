@@ -65,7 +65,7 @@ function getLayoutedElements(nodes: Node[], edges: Edge[], direction = 'TB') {
   });
   
   const layoutedNodes: Node[] = [];
-  let currentY = 50;
+  const currentY = 50;
   
   const traverse = (nodeId: string, depth: number, xOffset: number) => {
     const node = nodes.find(n => n.id === nodeId);
