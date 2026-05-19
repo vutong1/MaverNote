@@ -74,6 +74,26 @@ async function createPendingInvite({ workspaceId, emailNormalized, role, invited
   return { id, rawToken, expiresAt };
 }
 
+async function renewPendingInvite({ workspaceId, emailNormalized, role, invitedByUserId }) {
+  const existing = await db.queryOne(
+    `SELECT id FROM workspace_invites
+     WHERE workspace_id = $1 AND email_normalized = $2 AND accepted_at IS NULL AND expires_at > NOW()`,
+    [workspaceId, emailNormalized]
+  );
+  if (!existing) return null;
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await db.execute(
+    `UPDATE workspace_invites
+     SET role = $1, token_hash = $2, invited_by = $3, expires_at = $4
+     WHERE id = $5`,
+    [role, tokenHash, invitedByUserId, expiresAt, existing.id]
+  );
+  return { id: existing.id, rawToken, expiresAt };
+}
+
 async function getInvitePreview(rawToken) {
   const tokenHash = hashToken(rawToken);
   const inv = await db.queryOne(
@@ -133,6 +153,7 @@ function sendInviteEmail(toEmail, workspaceName, acceptUrl, inviterName, role, e
 module.exports = {
   claimWorkspaceInvitesForUser,
   createPendingInvite,
+  renewPendingInvite,
   getInvitePreview,
   acceptInviteWithToken,
   sendInviteEmail,

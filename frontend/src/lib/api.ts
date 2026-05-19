@@ -18,6 +18,7 @@ export type WorkspaceInviteMemberResult =
       expires_at: string;
       accept_url: string;
       email_sent?: boolean;
+      resent?: boolean;
       ttl_days: number;
       message: string;
     };

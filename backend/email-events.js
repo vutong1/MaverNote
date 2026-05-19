@@ -20,7 +20,7 @@ const EMAIL_EVENTS = [
 
   { key: 'workspace.invite_pending_user', category: 'Workspace Collaboration', label: 'Workspace invite: new user', description: 'Invite an email address that does not have an account yet.', defaultEnabled: true, implemented: true },
   { key: 'workspace.invite_existing_user', category: 'Workspace Collaboration', label: 'Workspace invite: existing user', description: 'Notify an existing user that they were added to a workspace.', defaultEnabled: true, implemented: true },
-  { key: 'workspace.invite_reminder', category: 'Workspace Collaboration', label: 'Workspace invite reminder', description: 'Remind invited users who have not accepted yet.', defaultEnabled: true, implemented: false },
+  { key: 'workspace.invite_reminder', category: 'Workspace Collaboration', label: 'Workspace invite reminder', description: 'Remind invited users who have not accepted yet.', defaultEnabled: true, implemented: true },
   { key: 'workspace.invite_expired', category: 'Workspace Collaboration', label: 'Workspace invite expired', description: 'Notify invitees or admins when an invite expires.', defaultEnabled: false, implemented: false },
   { key: 'workspace.invite_revoked', category: 'Workspace Collaboration', label: 'Workspace invite revoked', description: 'Notify people when an invitation is cancelled.', defaultEnabled: true, implemented: false },
   { key: 'workspace.member_joined', category: 'Workspace Collaboration', label: 'Workspace member joined', description: 'Notify workspace admins when a new member joins.', defaultEnabled: false, implemented: false },

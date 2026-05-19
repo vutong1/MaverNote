@@ -900,7 +900,37 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
         });
       } catch (e) {
         if (e.code === 'PENDING_EXISTS') {
-          return res.status(409).json({ error: 'An invite is already pending for this email' });
+          const renewed = await workspaceInvites.renewPendingInvite({
+            workspaceId: req.params.id,
+            emailNormalized: emailNorm,
+            role: newRole,
+            invitedByUserId: req.user.id,
+          });
+          if (!renewed) {
+            return res.status(409).json({ error: 'An invite is already pending for this email' });
+          }
+          const acceptUrl = `${frontend}/invite/workspace?token=${encodeURIComponent(renewed.rawToken)}`;
+          const emailSent = await workspaceInvites.sendInviteEmail(
+            emailNorm,
+            workspaceName,
+            acceptUrl,
+            inviterName,
+            newRole,
+            workspaceInvites.INVITE_TTL_DAYS,
+            'workspace.invite_reminder'
+          );
+          return res.status(202).json({
+            pending_invite: true,
+            invite_id: renewed.id,
+            expires_at: renewed.expiresAt,
+            accept_url: acceptUrl,
+            email_sent: emailSent,
+            resent: true,
+            ttl_days: workspaceInvites.INVITE_TTL_DAYS,
+            message: emailSent
+              ? 'An invite was already pending, so we refreshed it and resent the email. You can also copy the invite link.'
+              : 'An invite was already pending, so we refreshed the invite link. Email delivery is not configured or failed.',
+          });
         }
         throw e;
       }
