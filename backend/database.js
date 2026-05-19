@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS users (
   approved INTEGER NOT NULL DEFAULT 0, storage_used_bytes BIGINT NOT NULL DEFAULT 0,
   storage_limit_bytes BIGINT NOT NULL DEFAULT 1073741824,
   timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh', email_notify TEXT NOT NULL DEFAULT '',
+  email_verified INTEGER NOT NULL DEFAULT 0,
   totp_secret TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0,
   token_version INTEGER NOT NULL DEFAULT 0,
   last_login_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -158,6 +159,12 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL,
   used_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -255,6 +262,32 @@ CREATE TABLE IF NOT EXISTS notifications (
   title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
   entity_type TEXT, entity_id TEXT, read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS billing_plans (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  amount_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+  interval TEXT NOT NULL DEFAULT 'month' CHECK(interval IN ('month','year')),
+  workspace_limit INTEGER NOT NULL DEFAULT 1, storage_limit_bytes BIGINT NOT NULL DEFAULT 1073741824,
+  features JSONB NOT NULL DEFAULT '[]'::jsonb, active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS billing_subscriptions (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL REFERENCES billing_plans(id), status TEXT NOT NULL DEFAULT 'inactive',
+  current_period_start TIMESTAMPTZ, current_period_end TIMESTAMPTZ,
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(workspace_id)
+);
+CREATE TABLE IF NOT EXISTS billing_payments (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  subscription_id TEXT REFERENCES billing_subscriptions(id) ON DELETE SET NULL,
+  user_id TEXT NOT NULL DEFAULT '', plan_id TEXT NOT NULL REFERENCES billing_plans(id),
+  amount_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+  status TEXT NOT NULL DEFAULT 'pending', merchant_reference TEXT NOT NULL UNIQUE,
+  windcave_session_id TEXT, windcave_session_url TEXT, windcave_hpp_url TEXT,
+  windcave_transaction_id TEXT, raw_response JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS doc_yjs_state (
   doc_id TEXT PRIMARY KEY REFERENCES docs(id) ON DELETE CASCADE,
@@ -480,6 +513,11 @@ CREATE INDEX IF NOT EXISTS idx_saved_views_user ON saved_views(user_id);
 CREATE INDEX IF NOT EXISTS idx_sprints_ws ON sprints(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_ws ON notifications(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_evt_token ON email_verification_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS idx_evt_user ON email_verification_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_billing_subscriptions_workspace ON billing_subscriptions(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_billing_payments_workspace ON billing_payments(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_billing_payments_session ON billing_payments(windcave_session_id);
 CREATE INDEX IF NOT EXISTS idx_rdl_fired_at ON reminder_delivery_log(fired_at_ms);
 CREATE INDEX IF NOT EXISTS idx_prt_expires ON password_reset_tokens(expires_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_workspace_number ON tasks(workspace_id, task_number) WHERE task_number IS NOT NULL;
@@ -926,6 +964,7 @@ async function initSchema() {
     await pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notify TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
     `);
   } catch (err) {

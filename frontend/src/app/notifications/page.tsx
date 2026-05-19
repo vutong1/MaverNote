@@ -27,9 +27,19 @@ const SSE_DISPLAY_ORIGIN = API_ORIGIN || (typeof window !== 'undefined' ? window
 type TabId = 'tasks' | 'overview' | 'email' | 'webhook' | 'log';
 
 type NotifSettings = Awaited<ReturnType<typeof api.settings.notifications.get>>;
+type DraftNotifSettings = Partial<NotifSettings> & {
+  webhookSecret?: string;
+  mailtrapToken?: string;
+  smtpPass?: string;
+};
+type NotifSettingsPayload = Parameters<typeof api.settings.notifications.put>[0];
 type Overview = Awaited<ReturnType<typeof api.notifications.overview>>;
 type DeliveryLog = Awaited<ReturnType<typeof api.notifications.deliveryLog>>;
 type ReminderTasks = Awaited<ReturnType<typeof api.notifications.reminderTasks>>;
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
 
 function formatTime(ms: number) {
   try {
@@ -77,7 +87,7 @@ function PageContent() {
   const [logRows, setLogRows] = useState<DeliveryLog['rows']>([]);
   const [tasks, setTasks] = useState<ReminderTasks['tasks']>([]);
 
-  const [dirtySettings, setDirtySettings] = useState<Partial<NotifSettings>>({});
+  const [dirtySettings, setDirtySettings] = useState<DraftNotifSettings>({});
   const [saving, setSaving] = useState(false);
 
   const [testWebhookRes, setTestWebhookRes] = useState<string | null>(null);
@@ -108,8 +118,10 @@ function PageContent() {
         const t = await api.notifications.reminderTasks({ limit: 100 });
         setTasks(t.tasks);
       }
-    } catch (error: any) {
-      if (error.name !== 'AbortError') setErr(error.message || 'Failed to load');
+    } catch (error: unknown) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setErr(getErrorMessage(error, 'Failed to load'));
+      }
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -121,7 +133,7 @@ function PageContent() {
     return () => ctrl.abort();
   }, [loadAll]);
 
-  const updateSetting = (key: keyof NotifSettings, val: any) => {
+  const updateSetting = <K extends keyof DraftNotifSettings>(key: K, val: DraftNotifSettings[K]) => {
     setDirtySettings(p => ({ ...p, [key]: val }));
   };
 
@@ -130,7 +142,7 @@ function PageContent() {
     if (!isAdmin) return;
     setSaving(true); setErr(null);
     try {
-      const payload: Record<string, any> = {};
+      const payload: NotifSettingsPayload = {};
       if ('webhookUrl' in dirtySettings) payload.webhookUrl = dirtySettings.webhookUrl;
       if ('webhookSecret' in dirtySettings) payload.webhookSecret = dirtySettings.webhookSecret;
       if ('maxNagLoops' in dirtySettings) payload.maxNagLoops = Number(dirtySettings.maxNagLoops);
@@ -138,18 +150,20 @@ function PageContent() {
       if ('emailProvider' in dirtySettings) payload.email_provider = dirtySettings.emailProvider;
       if ('emailFromName' in dirtySettings) payload.email_from_name = dirtySettings.emailFromName;
       if ('emailFromAddress' in dirtySettings) payload.email_from_address = dirtySettings.emailFromAddress;
-      if ('mailtrapToken' in dirtySettings) payload.mailtrap_token = (dirtySettings as any).mailtrapToken;
-      if ('smtpHost' in dirtySettings) payload.smtpHost = dirtySettings.smtpHost;
-      if ('smtpPort' in dirtySettings) payload.smtpPort = dirtySettings.smtpPort;
-      if ('smtpUser' in dirtySettings) payload.smtpUser = dirtySettings.smtpUser;
-      if ('smtpPass' in dirtySettings) payload.smtpPass = (dirtySettings as any).smtpPass;
+      if ('mailtrapToken' in dirtySettings) payload.mailtrap_token = dirtySettings.mailtrapToken;
+      if ('mailtrapUseSandbox' in dirtySettings) payload.mailtrap_use_sandbox = dirtySettings.mailtrapUseSandbox;
+      if ('mailtrapInboxId' in dirtySettings) payload.mailtrap_inbox_id = dirtySettings.mailtrapInboxId;
+      if ('smtpHost' in dirtySettings) payload.smtp_host = dirtySettings.smtpHost;
+      if ('smtpPort' in dirtySettings) payload.smtp_port = dirtySettings.smtpPort;
+      if ('smtpUser' in dirtySettings) payload.smtp_user = dirtySettings.smtpUser;
+      if ('smtpPass' in dirtySettings) payload.smtp_pass = dirtySettings.smtpPass;
 
       const s = await api.settings.notifications.put(payload);
       setSettings(s);
       setDirtySettings({});
       void loadAll();
-    } catch (error: any) {
-      setErr(error.message || 'Save failed');
+    } catch (error: unknown) {
+      setErr(getErrorMessage(error, 'Save failed'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +175,7 @@ function PageContent() {
       setTestWebhookRes('Testing...');
       await api.notifications.testWebhook();
       setTestWebhookRes('✓ Test event dispatched to webhook queue');
-    } catch (e: any) { setTestWebhookRes('✗ ' + (e.message || 'Failed')); }
+    } catch (e: unknown) { setTestWebhookRes('✗ ' + getErrorMessage(e, 'Failed')); }
   };
 
   const handleTestEmail = async () => {
@@ -170,7 +184,7 @@ function PageContent() {
       setTestEmailRes('Sending test email...');
       const res = await api.profileSettings.testEmail();
       setTestEmailRes(`✓ Test email queued to ${res.to}`);
-    } catch (e: any) { setTestEmailRes('✗ ' + (e.message || 'Failed')); }
+    } catch (e: unknown) { setTestEmailRes('✗ ' + getErrorMessage(e, 'Failed')); }
   };
 
   const handleClearLog = async () => {
@@ -178,7 +192,7 @@ function PageContent() {
     try {
       await api.notifications.clearQueue();
       void loadAll();
-    } catch (e: any) { alert(e.message || 'Clear failed'); }
+    } catch (e: unknown) { alert(getErrorMessage(e, 'Clear failed')); }
   };
 
   return (
@@ -343,17 +357,78 @@ function PageContent() {
                         <label className="block text-xs font-semibold text-mav-secondary mb-1">Provider</label>
                         <select className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
                           value={'emailProvider' in dirtySettings ? dirtySettings.emailProvider : settings.emailProvider}
-                          onChange={e => updateSetting('emailProvider', e.target.value)}>
+                          onChange={e => updateSetting('emailProvider', e.target.value as NotifSettings['emailProvider'])}>
                           <option value="mailtrap">Mailtrap</option>
                           <option value="smtp">SMTP</option>
                         </select>
                       </div>
                       <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-mav-secondary mb-1">From Name</label>
+                        <input type="text" placeholder="MaverNote" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                          value={'emailFromName' in dirtySettings ? dirtySettings.emailFromName : settings.emailFromName}
+                          onChange={e => updateSetting('emailFromName', e.target.value)} />
+                      </div>
+                      <div className="sm:col-span-2">
                         <label className="block text-xs font-semibold text-mav-secondary mb-1">From Address</label>
-                        <input type="email" placeholder="e.g. reminders@maver.app" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                        <input type="email" placeholder="e.g. no-reply@your-domain.com" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
                           value={'emailFromAddress' in dirtySettings ? dirtySettings.emailFromAddress : settings.emailFromAddress}
                           onChange={e => updateSetting('emailFromAddress', e.target.value)} />
                       </div>
+                      {('emailProvider' in dirtySettings ? dirtySettings.emailProvider : settings.emailProvider) === 'mailtrap' && (
+                        <>
+                          <div className="sm:col-span-2">
+                            <label className="block text-xs font-semibold text-mav-secondary mb-1">Mailtrap API Token</label>
+                            <input type="password" placeholder={settings.mailtrapTokenSet ? 'Token saved - enter a new one to replace' : 'Paste Mailtrap API token'} className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                              value={'mailtrapToken' in dirtySettings ? String(dirtySettings.mailtrapToken ?? '') : ''}
+                              onChange={e => updateSetting('mailtrapToken', e.target.value)} />
+                          </div>
+                          <div className="sm:col-span-2 rounded-lg border border-[var(--border-color)] bg-[var(--background)] p-3">
+                            <label className="flex items-center gap-3 cursor-pointer">
+                              <input type="checkbox" className="form-checkbox text-[var(--primary)] rounded border-[var(--border-color)] focus:ring-[var(--primary)] focus:ring-offset-0 bg-[var(--card-bg-solid)]"
+                                checked={'mailtrapUseSandbox' in dirtySettings ? Boolean(dirtySettings.mailtrapUseSandbox) : settings.mailtrapUseSandbox}
+                                onChange={e => updateSetting('mailtrapUseSandbox', e.target.checked)} />
+                              <span className="text-sm font-semibold">Use Mailtrap Sandbox</span>
+                            </label>
+                            <p className="text-xs text-mav-tertiary mt-2">Sandbox captures emails in Mailtrap instead of delivering them to real recipients.</p>
+                          </div>
+                          {('mailtrapUseSandbox' in dirtySettings ? dirtySettings.mailtrapUseSandbox : settings.mailtrapUseSandbox) && (
+                            <div className="sm:col-span-2">
+                              <label className="block text-xs font-semibold text-mav-secondary mb-1">Sandbox Inbox ID</label>
+                              <input type="text" inputMode="numeric" placeholder="e.g. 2564102" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                                value={'mailtrapInboxId' in dirtySettings ? dirtySettings.mailtrapInboxId : settings.mailtrapInboxId}
+                                onChange={e => updateSetting('mailtrapInboxId', e.target.value)} />
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {('emailProvider' in dirtySettings ? dirtySettings.emailProvider : settings.emailProvider) === 'smtp' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-semibold text-mav-secondary mb-1">SMTP Host</label>
+                            <input type="text" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                              value={'smtpHost' in dirtySettings ? dirtySettings.smtpHost : settings.smtpHost}
+                              onChange={e => updateSetting('smtpHost', e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-mav-secondary mb-1">SMTP Port</label>
+                            <input type="text" inputMode="numeric" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                              value={'smtpPort' in dirtySettings ? dirtySettings.smtpPort : settings.smtpPort}
+                              onChange={e => updateSetting('smtpPort', e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-mav-secondary mb-1">SMTP User</label>
+                            <input type="text" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                              value={'smtpUser' in dirtySettings ? dirtySettings.smtpUser : settings.smtpUser}
+                              onChange={e => updateSetting('smtpUser', e.target.value)} />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-mav-secondary mb-1">SMTP Password</label>
+                            <input type="password" placeholder={settings.smtpPassSet ? 'Password saved - enter a new one to replace' : ''} className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                              value={'smtpPass' in dirtySettings ? String(dirtySettings.smtpPass ?? '') : ''}
+                              onChange={e => updateSetting('smtpPass', e.target.value)} />
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

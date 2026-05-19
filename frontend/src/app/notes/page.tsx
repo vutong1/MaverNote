@@ -17,7 +17,9 @@ import { useEntityChangeListener } from '@/lib/use-entity-change';
 // ── Toast ──────────────────────────────────────────────────────────────────────
 function Toast({ msg, onDone }: { msg: string; onDone: () => void }) {
   const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
   useEffect(() => {
     const t = setTimeout(() => onDoneRef.current(), 3000);
     return () => clearTimeout(t);
@@ -664,7 +666,8 @@ function PageListItem({
 
   // Auto-expand when this item becomes selected and has sub-pages
   useEffect(() => {
-    if (isSelected && hasSubPages) setSubExpanded(true);
+    if (!isSelected || !hasSubPages) return;
+    queueMicrotask(() => setSubExpanded(true));
   }, [isSelected, hasSubPages]);
 
   useEffect(() => {
@@ -846,16 +849,18 @@ function NotesPage() {
   const showToast = useCallback((msg: string) => setToast(msg), []);
 
   const extractDocHeadings = useCallback((html: string) => {
-    if (!html || typeof document === 'undefined') { setDocHeadings([]); return; }
-    const div = document.createElement('div');
-    div.innerHTML = html;
+    if (!html) { setDocHeadings([]); return; }
+    // Use regex to avoid setting innerHTML on a detached node (safer, no onerror side-effects)
     const items: { level: 1 | 2 | 3; text: string; idx: number }[] = [];
     let i = 0;
-    div.querySelectorAll('h1, h2, h3').forEach(el => {
-      const level = parseInt(el.tagName[1]) as 1 | 2 | 3;
-      const text = el.textContent?.trim() || '';
+    const re = /<h([123])[^>]*>([\s\S]*?)<\/h\1>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) !== null) {
+      const level = parseInt(m[1], 10) as 1 | 2 | 3;
+      // Strip any inner HTML tags (e.g. <strong>, <em>) to get plain text
+      const text = m[2].replace(/<[^>]+>/g, '').trim();
       if (text) items.push({ level, text, idx: i++ });
-    });
+    }
     setDocHeadings(items);
   }, []);
 

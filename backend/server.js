@@ -45,6 +45,7 @@ const {
   nodeRow: studyNodeRow,
 } = require('./study-ai-tools');
 const { authRouter, requireAuth, requireAdmin } = require('./auth');
+const { attachBillingRoutes } = require('./billing');
 
 function restrictApiTokenToAdminRoutes(req, res, next) {
   if (req.user?.id !== '__api_token__') return next();
@@ -61,6 +62,62 @@ const cache = require('./cache');
 const rateLimitStore = require('./rate-limit-store');
 const { logPoolConfigOnce } = require('./storage-pool');
 const workspaceInvites = require('./workspace-invites');
+const { sendEmailEvent } = require('./email-events');
+
+function appUrl(pathname) {
+  return `${String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '')}${pathname}`;
+}
+
+async function getWorkspaceOpenUrl(workspaceId) {
+  const ws = await db.queryOne(
+    `SELECT w.name, w.slug, u.slug AS owner_slug
+     FROM workspaces w
+     LEFT JOIN users u ON u.id = w.created_by
+     WHERE w.id = $1`,
+    [workspaceId]
+  );
+  const path = ws?.slug && ws?.owner_slug
+    ? `/workspace/${encodeURIComponent(ws.owner_slug)}/${encodeURIComponent(ws.slug)}`
+    : '/workspaces';
+  return { workspace: ws, url: appUrl(path) };
+}
+
+function normalizeIdArray(value) {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+async function sendTaskEmailToUsers(eventKey, userIds, task, title, message) {
+  const ids = Array.from(new Set((userIds || []).map(String).filter(Boolean)));
+  if (ids.length === 0) return;
+  const users = await db.queryAll(
+    'SELECT id, email, email_notify FROM users WHERE id = ANY($1::text[])',
+    [ids]
+  );
+  if (users.length === 0) return;
+  const { workspace, url } = await getWorkspaceOpenUrl(task.workspace_id);
+  const recipients = users.map(u => u.email_notify || u.email).filter(Boolean);
+  if (recipients.length === 0) return;
+  void sendEmailEvent(eventKey, {
+    to: recipients,
+    template: 'taskUpdate',
+    data: {
+      title,
+      message,
+      taskTitle: task.title || 'Task',
+      workspaceName: workspace?.name || '',
+      openUrl: url,
+    },
+  });
+}
 
 // Warn prominently if JWT_SECRET is missing in non-production (auth.js refuses default secret in production)
 if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
@@ -250,6 +307,7 @@ app.use(express.json({ limit: '2mb' }));
     }
 
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+      if (req.path === '/api/billing/windcave/notify') return next();
       const cookieToken = existing; // must match what was in the *request* (not what we just set)
       const headerToken = req.headers[_CSRF_HEADER];
       if (!cookieToken || !headerToken || cookieToken !== headerToken || !_verifyCsrfToken(cookieToken)) {
@@ -358,6 +416,7 @@ function isPublicPath(path) {
   if (path === '/notifications/stream') return true; // SSE — EventSource can't send headers
   if (path === '/health') return true;             // Docker health check (req.path under /api is /health)
   if (path === '/workspaces/invites/preview' || path.startsWith('/workspaces/invites/preview')) return true;
+  if (path === '/billing/windcave/notify') return true;
   if (path.startsWith('/notes/public/')) return true; // public note share links
   return false;
 }
@@ -392,6 +451,7 @@ app.use('/api', authRouter); // admin routes at /api/admin/*
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 attachNotificationRoutes(app);
+attachBillingRoutes(app, requireAuth);
 console.log('[boot] /api/notifications/* and reminder settings routes attached');
 
 attachTelegramConnectorRoutes(app);
@@ -801,7 +861,22 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Only workspace owners can assign the owner role' });
     }
     const emailNorm = String(email).trim().toLowerCase();
-    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [emailNorm]);
+    const wsRow = await db.queryOne(
+      `SELECT w.name, w.slug, u.slug AS owner_slug
+       FROM workspaces w
+       LEFT JOIN users u ON u.id = w.created_by
+       WHERE w.id = $1`,
+      [req.params.id]
+    );
+    const inviter = await db.queryOne('SELECT name, email FROM users WHERE id = $1', [req.user.id]);
+    const frontend = String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+    const workspacePath = wsRow?.slug && wsRow?.owner_slug
+      ? `/workspace/${encodeURIComponent(wsRow.owner_slug)}/${encodeURIComponent(wsRow.slug)}`
+      : '/workspaces';
+    const workspaceUrl = `${frontend}${workspacePath}`;
+    const workspaceName = wsRow?.name || 'Workspace';
+    const inviterName = inviter?.name || inviter?.email;
+    const invitee = await db.queryOne('SELECT id, email, email_notify FROM users WHERE email = $1', [emailNorm]);
     if (!invitee) {
       try {
         const { rawToken, expiresAt, id: inviteId } = await workspaceInvites.createPendingInvite({
@@ -810,19 +885,18 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
           role: newRole,
           invitedByUserId: req.user.id,
         });
-        const wsRow = await db.queryOne('SELECT name FROM workspaces WHERE id = $1', [req.params.id]);
-        const inviter = await db.queryOne('SELECT name, email FROM users WHERE id = $1', [req.user.id]);
-        const frontend = process.env.FRONTEND_URL || 'http://localhost:3000';
-        const acceptUrl = `${String(frontend).replace(/\/$/, '')}/invite/workspace?token=${encodeURIComponent(rawToken)}`;
-        void workspaceInvites.sendInviteEmail(emailNorm, wsRow?.name || 'Workspace', acceptUrl, inviter?.name || inviter?.email, newRole);
+        const acceptUrl = `${frontend}/invite/workspace?token=${encodeURIComponent(rawToken)}`;
+        const emailSent = await workspaceInvites.sendInviteEmail(emailNorm, workspaceName, acceptUrl, inviterName, newRole);
         return res.status(202).json({
           pending_invite: true,
           invite_id: inviteId,
           expires_at: expiresAt,
           accept_url: acceptUrl,
+          email_sent: emailSent,
           ttl_days: workspaceInvites.INVITE_TTL_DAYS,
-          message:
-            'No account for this email yet — an invite link was created. Share the link; if SMTP is configured, an email was sent.',
+          message: emailSent
+            ? 'No account for this email yet. An invite email was sent. You can also share the invite link.'
+            : 'No account for this email yet. An invite link was created, but email delivery is not configured or failed.',
         });
       } catch (e) {
         if (e.code === 'PENDING_EXISTS') {
@@ -834,7 +908,9 @@ app.post('/api/workspaces/:id/members', requireAuth, async (req, res) => {
     const existing = await db.queryOne('SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, invitee.id]);
     if (existing) return res.status(409).json({ error: 'User is already a member of this workspace' });
     await db.execute("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)", [req.params.id, invitee.id, newRole]);
-    res.json({ success: true, user_id: invitee.id, role: newRole });
+    const recipientEmail = invitee.email_notify || invitee.email || emailNorm;
+    const emailSent = await workspaceInvites.sendInviteEmail(recipientEmail, workspaceName, workspaceUrl, inviterName, newRole, null);
+    res.json({ success: true, user_id: invitee.id, role: newRole, email_sent: emailSent, workspace_url: workspaceUrl });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/workspaces/:id/members error:', err);
@@ -870,6 +946,19 @@ app.put('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) => 
       }
     }
     await db.execute('UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3', [newRole, req.params.id, req.params.userId]);
+    const user = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.params.userId]);
+    if (user) {
+      const { workspace, url } = await getWorkspaceOpenUrl(req.params.id);
+      void sendEmailEvent('workspace.role_changed', {
+        to: user.email_notify || user.email,
+        template: 'accessChanged',
+        data: {
+          title: 'Your workspace role changed',
+          message: `Your role in "${workspace?.name || 'Workspace'}" is now ${newRole}.`,
+          openUrl: url,
+        },
+      });
+    }
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -905,6 +994,18 @@ app.delete('/api/workspaces/:id/members/:userId', requireAuth, async (req, res) 
       }
     }
     await db.execute('DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    const removedUser = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.params.userId]);
+    if (removedUser) {
+      const { workspace } = await getWorkspaceOpenUrl(req.params.id);
+      void sendEmailEvent('workspace.member_removed', {
+        to: removedUser.email_notify || removedUser.email,
+        template: 'accessChanged',
+        data: {
+          title: 'Workspace access removed',
+          message: `Your access to "${workspace?.name || 'Workspace'}" was removed.`,
+        },
+      });
+    }
     // Deactivate any project syncs this user created that touch the workspace they just lost access to.
     // Tasks already cloned stay in place on both sides (#5); they just stop mirroring.
     await db.execute(`
@@ -955,11 +1056,35 @@ app.post('/api/categories/:id/members', requireAuth, writeLimiter, async (req, r
     if (!['admin', 'member', 'viewer'].includes(newRole)) {
       return res.status(400).json({ error: 'Invalid role. Must be admin, member, or viewer.' });
     }
-    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
+    const invitee = await db.queryOne('SELECT id, email, email_notify FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
     if (!invitee) return res.status(404).json({ error: 'User not found with that email' });
     const existing = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, invitee.id]);
     if (existing) return res.status(409).json({ error: 'User is already a member of this project' });
     await db.execute('INSERT INTO category_members (category_id, user_id, role) VALUES ($1, $2, $3)', [req.params.id, invitee.id, newRole]);
+    const cat = await db.queryOne(
+      `SELECT c.name, w.slug AS workspace_slug, u.slug AS owner_slug
+       FROM categories c
+       INNER JOIN workspaces w ON w.id = c.workspace_id
+       LEFT JOIN users u ON u.id = w.created_by
+       WHERE c.id = $1`,
+      [req.params.id]
+    );
+    const inviter = await db.queryOne('SELECT name, email FROM users WHERE id = $1', [req.user.id]);
+    const frontend = String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+    const openUrl = cat?.workspace_slug && cat?.owner_slug
+      ? `${frontend}/workspace/${encodeURIComponent(cat.owner_slug)}/${encodeURIComponent(cat.workspace_slug)}`
+      : `${frontend}/workspaces`;
+    void sendEmailEvent('project.invite', {
+      to: invitee.email_notify || invitee.email,
+      template: 'collaborationInvite',
+      data: {
+        inviterName: inviter?.name || inviter?.email,
+        targetName: cat?.name || 'Project',
+        targetType: 'project',
+        role: newRole,
+        openUrl,
+      },
+    });
     res.json({ success: true, user_id: invitee.id, role: newRole });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -984,6 +1109,20 @@ app.put('/api/categories/:id/members/:userId', requireAuth, writeLimiter, async 
     const target = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     if (!target) return res.status(404).json({ error: 'Member not found' });
     await db.execute('UPDATE category_members SET role = $1 WHERE category_id = $2 AND user_id = $3', [newRole, req.params.id, req.params.userId]);
+    const user = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.params.userId]);
+    const cat = await db.queryOne('SELECT name, workspace_id FROM categories WHERE id = $1', [req.params.id]);
+    if (user) {
+      const { url } = await getWorkspaceOpenUrl(cat?.workspace_id);
+      void sendEmailEvent('project.role_changed', {
+        to: user.email_notify || user.email,
+        template: 'accessChanged',
+        data: {
+          title: 'Your project role changed',
+          message: `Your role in "${cat?.name || 'Project'}" is now ${newRole}.`,
+          openUrl: url,
+        },
+      });
+    }
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1007,6 +1146,18 @@ app.delete('/api/categories/:id/members/:userId', requireAuth, writeLimiter, asy
     const target = await db.queryOne('SELECT role FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
     if (!target) return res.status(404).json({ error: 'Member not found' });
     await db.execute('DELETE FROM category_members WHERE category_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    const user = await db.queryOne('SELECT email, email_notify FROM users WHERE id = $1', [req.params.userId]);
+    const cat = await db.queryOne('SELECT name FROM categories WHERE id = $1', [req.params.id]);
+    if (user) {
+      void sendEmailEvent('project.member_removed', {
+        to: user.email_notify || user.email,
+        template: 'accessChanged',
+        data: {
+          title: 'Project access removed',
+          message: `Your access to "${cat?.name || 'Project'}" was removed.`,
+        },
+      });
+    }
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -1569,6 +1720,15 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
     await logActivity(workspace_id, req.user.id, user?.name || req.user.email || '', 'create', 'task', id, title.trim());
     const parsed = parseTaskRow(task);
     broadcastEntityChange(workspace_id, 'task', 'create', id, parsed);
+    if (assignedIds.length > 0) {
+      await sendTaskEmailToUsers(
+        'task.assigned',
+        assignedIds,
+        task,
+        'You were assigned a task',
+        `${user?.name || req.user.email || 'Someone'} assigned this task to you.`
+      );
+    }
     // Propagate to synced projects in other workspaces (best-effort, non-blocking for response)
     mirrorTaskCreate(id).catch(e => console.error('[sync] mirrorTaskCreate error:', e));
     res.json(parsed);
@@ -1591,7 +1751,7 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
 
 app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
   try {
-    const existing = await db.queryOne('SELECT id, workspace_id, start_date, start_time, end_date, end_time, start_datetime, end_datetime FROM tasks WHERE id = $1', [req.params.id]);
+    const existing = await db.queryOne('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Task not found' });
     await assertWorkspaceAccess(req.user.id, existing.workspace_id);
 
@@ -1694,6 +1854,55 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     await logActivity(existing.workspace_id, req.user.id, userU?.name || req.user.email || '', 'update', 'task', req.params.id, task.title);
     const parsed = parseTaskRow(task);
     broadcastEntityChange(existing.workspace_id, 'task', 'update', req.params.id, parsed);
+    const beforeAssigned = normalizeIdArray(existing.assigned_user_ids);
+    const afterAssigned = normalizeIdArray(task.assigned_user_ids);
+    const newlyAssigned = afterAssigned.filter(id => !beforeAssigned.includes(id));
+    const newlyUnassigned = beforeAssigned.filter(id => !afterAssigned.includes(id));
+    if (newlyAssigned.length > 0) {
+      await sendTaskEmailToUsers(
+        'task.assigned',
+        newlyAssigned,
+        task,
+        'You were assigned a task',
+        `${userU?.name || req.user.email || 'Someone'} assigned this task to you.`
+      );
+    }
+    if (newlyUnassigned.length > 0) {
+      await sendTaskEmailToUsers(
+        'task.unassigned',
+        newlyUnassigned,
+        task,
+        'You were unassigned from a task',
+        `You were removed from this task.`
+      );
+    }
+    if (req.body.estimate_deadline !== undefined && req.body.estimate_deadline !== existing.estimate_deadline) {
+      await sendTaskEmailToUsers(
+        'task.deadline_changed',
+        afterAssigned,
+        task,
+        'Task deadline changed',
+        `The deadline changed from "${existing.estimate_deadline || 'none'}" to "${task.estimate_deadline || 'none'}".`
+      );
+    }
+    if (req.body.status !== undefined && req.body.status !== existing.status) {
+      await sendTaskEmailToUsers(
+        'task.status_changed',
+        afterAssigned,
+        task,
+        'Task status changed',
+        `The status changed from "${existing.status || 'none'}" to "${task.status || 'none'}".`
+      );
+    }
+    if (req.body.priority !== undefined && req.body.priority !== existing.priority && task.priority === 'Important') {
+      await sendTaskEmailToUsers(
+        'task.priority_important',
+        afterAssigned,
+        task,
+        'Task marked important',
+        'This task was marked as Important.'
+      );
+    }
     mirrorTaskUpdate(req.params.id, req.body, task.updated_at).catch(e => console.error('[sync] mirrorTaskUpdate error:', e));
     res.json(parsed);
   } catch (err) {
@@ -2598,9 +2807,16 @@ app.post('/api/docs/:id/members', requireAuth, writeLimiter, async (req, res) =>
     const { email, role } = req.body;
     if (!email) return res.status(400).json({ error: 'email is required' });
     if (!['editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'role must be editor or viewer' });
-    const invitee = await db.queryOne('SELECT id FROM users WHERE email = $1', [email.toLowerCase().trim()]);
+    const invitee = await db.queryOne('SELECT id, email, email_notify FROM users WHERE email = $1', [email.toLowerCase().trim()]);
     if (!invitee) return res.status(404).json({ error: 'User not found' });
-    const doc = await db.queryOne('SELECT workspace_id FROM docs WHERE id = $1', [req.params.id]);
+    const doc = await db.queryOne(
+      `SELECT d.workspace_id, d.title, w.slug AS workspace_slug, u.slug AS owner_slug
+       FROM docs d
+       INNER JOIN workspaces w ON w.id = d.workspace_id
+       LEFT JOIN users u ON u.id = w.created_by
+       WHERE d.id = $1`,
+      [req.params.id]
+    );
     // Check invitee is not already a workspace member (they already have full access)
     const alreadyWsMember = await db.queryOne(
       'SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2',
@@ -2615,6 +2831,22 @@ app.post('/api/docs/:id/members', requireAuth, writeLimiter, async (req, res) =>
       'SELECT dm.doc_id, dm.user_id, dm.role, dm.joined_at, u.name, u.email FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id WHERE dm.doc_id = $1 AND dm.user_id = $2',
       [req.params.id, invitee.id]
     );
+    const inviter = await db.queryOne('SELECT name, email FROM users WHERE id = $1', [req.user.id]);
+    const frontend = String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+    const openUrl = doc?.workspace_slug && doc?.owner_slug
+      ? `${frontend}/workspace/${encodeURIComponent(doc.owner_slug)}/${encodeURIComponent(doc.workspace_slug)}`
+      : `${frontend}/documents`;
+    void sendEmailEvent('doc.invite', {
+      to: invitee.email_notify || invitee.email,
+      template: 'collaborationInvite',
+      data: {
+        inviterName: inviter?.name || inviter?.email,
+        targetName: doc?.title || 'Document',
+        targetType: 'document',
+        role,
+        openUrl,
+      },
+    });
     res.json(member);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2640,6 +2872,17 @@ app.put('/api/docs/:id/members/:userId', requireAuth, writeLimiter, async (req, 
       'SELECT dm.doc_id, dm.user_id, dm.role, dm.joined_at, u.name, u.email FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id WHERE dm.doc_id = $1 AND dm.user_id = $2',
       [req.params.id, req.params.userId]
     );
+    const doc = await db.queryOne('SELECT title, workspace_id FROM docs WHERE id = $1', [req.params.id]);
+    const { url } = await getWorkspaceOpenUrl(doc?.workspace_id);
+    void sendEmailEvent('doc.role_changed', {
+      to: member.email,
+      template: 'accessChanged',
+      data: {
+        title: 'Your document role changed',
+        message: `Your role in "${doc?.title || 'Document'}" is now ${role}.`,
+        openUrl: url,
+      },
+    });
     res.json(member);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -2657,7 +2900,22 @@ app.delete('/api/docs/:id/members/:userId', requireAuth, writeLimiter, async (re
         return res.status(403).json({ error: 'Only editors can remove members' });
       }
     }
+    const target = await db.queryOne(
+      'SELECT dm.user_id, u.email, u.email_notify FROM doc_members dm INNER JOIN users u ON u.id = dm.user_id WHERE dm.doc_id = $1 AND dm.user_id = $2',
+      [req.params.id, req.params.userId]
+    );
     await db.execute('DELETE FROM doc_members WHERE doc_id = $1 AND user_id = $2', [req.params.id, req.params.userId]);
+    const doc = await db.queryOne('SELECT title FROM docs WHERE id = $1', [req.params.id]);
+    if (target) {
+      void sendEmailEvent('doc.member_removed', {
+        to: target.email_notify || target.email,
+        template: 'accessChanged',
+        data: {
+          title: 'Document access removed',
+          message: `Your access to "${doc?.title || 'Document'}" was removed.`,
+        },
+      });
+    }
     res.json({ success: true });
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });

@@ -11,12 +11,13 @@ const API_BASE = API_ORIGIN ? `${API_ORIGIN}/api` : '/api';
 
 /** Result of POST /workspaces/:id/members — 200 adds member immediately; 202 creates a pending email invite. */
 export type WorkspaceInviteMemberResult =
-  | { success: true; user_id: string; role: string }
+  | { success: true; user_id: string; role: string; email_sent?: boolean; workspace_url?: string }
   | {
       pending_invite: true;
       invite_id: string;
       expires_at: string;
       accept_url: string;
+      email_sent?: boolean;
       ttl_days: number;
       message: string;
     };
@@ -26,6 +27,53 @@ export type WorkspaceInvitePreview = {
   workspace_name: string;
   email_hint: string;
   expires_at: string;
+};
+
+export type EmailEventSetting = {
+  key: string;
+  category: string;
+  label: string;
+  description: string;
+  defaultEnabled: boolean;
+  implemented: boolean;
+  enabled: boolean;
+};
+
+export type BillingPlan = {
+  id: string;
+  name: string;
+  description: string;
+  amount_cents: number;
+  currency: string;
+  interval: 'month' | 'year';
+  features: string[] | string;
+  active: number;
+};
+
+export type BillingSubscription = {
+  id: string;
+  workspace_id: string;
+  plan_id: string;
+  status: string;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: number;
+  plan_name?: string;
+  amount_cents?: number;
+  currency?: string;
+  interval?: string;
+};
+
+export type BillingPayment = {
+  id: string;
+  workspace_id: string;
+  plan_id: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  merchant_reference: string;
+  windcave_session_id?: string;
+  created_at: string;
 };
 
 /** Read the CSRF token set by the server (Double Submit Cookie pattern). */
@@ -313,6 +361,8 @@ export const api = {
           emailFromName: string;
           emailFromAddress: string;
           mailtrapTokenSet: boolean;
+          mailtrapUseSandbox: boolean;
+          mailtrapInboxId: string;
           smtpHost: string;
           smtpPort: string;
           smtpUser: string;
@@ -329,6 +379,8 @@ export const api = {
         email_from_name?: string;
         email_from_address?: string;
         mailtrap_token?: string;
+        mailtrap_use_sandbox?: boolean;
+        mailtrap_inbox_id?: string;
         smtp_host?: string;
         smtp_port?: string;
         smtp_user?: string;
@@ -343,6 +395,8 @@ export const api = {
           emailFromName: string;
           emailFromAddress: string;
           mailtrapTokenSet: boolean;
+          mailtrapUseSandbox: boolean;
+          mailtrapInboxId: string;
           smtpHost: string;
           smtpPort: string;
           smtpUser: string;
@@ -559,6 +613,14 @@ export const api = {
       fetchJSON<{ success: boolean; message: string }>('/auth/reset-password', {
         method: 'POST', body: JSON.stringify({ token, password }),
       }),
+    verifyEmail: (token: string) =>
+      fetchJSON<{ success: boolean; message: string }>('/auth/verify-email', {
+        method: 'POST', body: JSON.stringify({ token }),
+      }),
+    resendVerification: () =>
+      fetchJSON<{ success: boolean; message: string }>('/auth/resend-verification', {
+        method: 'POST', body: '{}',
+      }),
     totp: {
       setup: () => fetchJSON<import('@/types').TotpSetupResponse>('/auth/2fa/setup', { method: 'POST', body: '{}' }),
       verifySetup: (code: string) =>
@@ -593,6 +655,11 @@ export const api = {
     revokeUser: (id: string) =>
       fetchJSON<import('@/types').User>(`/admin/users/${id}/revoke`, { method: 'POST', body: '{}' }),
     stats: () => fetchJSON<import('@/types').AdminStats>('/admin/stats'),
+    emailEvents: () => fetchJSON<{ events: EmailEventSetting[] }>('/admin/email-events'),
+    updateEmailEvents: (events: Array<{ key: string; enabled: boolean }>) =>
+      fetchJSON<{ events: EmailEventSetting[] }>('/admin/email-events', {
+        method: 'PUT', body: JSON.stringify({ events }),
+      }),
   },
 
   system: {
@@ -600,6 +667,26 @@ export const api = {
     createBackup: () => fetchJSON<{ success: boolean; backup: { name: string; size: number; created_at: string } }>('/system/backup', { method: 'POST', body: '{}' }),
     deleteBackup: (filename: string) => fetchJSON<{ success: boolean }>(`/system/backup/file/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
     backupDownloadUrl: (filename: string) => `${API_BASE}/system/backup/file/${encodeURIComponent(filename)}`,
+  },
+
+  billing: {
+    plans: () => fetchJSON<{ plans: BillingPlan[] }>('/billing/plans'),
+    subscription: (workspaceId: string) =>
+      fetchJSON<{ subscription: BillingSubscription | null; payments: BillingPayment[]; windcaveConfigured: boolean }>(
+        `/billing/subscription?workspace_id=${encodeURIComponent(workspaceId)}`
+      ),
+    checkout: (workspaceId: string, planId: string) =>
+      fetchJSON<{ checkout_url: string; session_id?: string; free?: boolean }>('/billing/checkout', {
+        method: 'POST', body: JSON.stringify({ workspace_id: workspaceId, plan_id: planId }),
+      }),
+    finalize: (sessionId: string) =>
+      fetchJSON<{ payment: BillingPayment }>('/billing/finalize', {
+        method: 'POST', body: JSON.stringify({ session_id: sessionId }),
+      }),
+    cancel: (workspaceId: string) =>
+      fetchJSON<{ success: boolean }>('/billing/cancel', {
+        method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }),
+      }),
   },
 
   comments: {
@@ -756,9 +843,9 @@ export const api = {
 
   userSettings: {
     get: () =>
-      fetchJSON<any>('/user/settings'),
-    update: (data: any) =>
-      fetchJSON<any>('/user/settings', {
+      fetchJSON<Record<string, unknown>>('/user/settings'),
+    update: (data: Record<string, unknown>) =>
+      fetchJSON<Record<string, unknown>>('/user/settings', {
         method: 'PUT', body: JSON.stringify(data),
       }),
   },

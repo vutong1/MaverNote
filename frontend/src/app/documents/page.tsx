@@ -46,8 +46,8 @@ const RichTextEditor = lazy(() => import('@/components/RichTextEditor'));
 
 // â”€â”€ Delete confirmation modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function DeleteModal({
-  title, onConfirm, onCancel,
-}: { title: string; onConfirm: () => void; onCancel: () => void }) {
+  title, heading = 'Delete document?', onConfirm, onCancel,
+}: { title: string; heading?: string; onConfirm: () => void; onCancel: () => void }) {
   return createPortal(
     <div
       style={{
@@ -68,7 +68,7 @@ function DeleteModal({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
           <Trash2 size={18} style={{ color: 'var(--danger)', flexShrink: 0 }} />
-          <span style={{ fontSize: 15, fontWeight: 600 }}>Delete document?</span>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{heading}</span>
         </div>
         <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 }}>
           <strong>&ldquo;{title || 'Untitled'}&rdquo;</strong> will be permanently deleted. This cannot be undone.
@@ -113,9 +113,14 @@ function DocumentsInner() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  const [renamingCatId, setRenamingCatId] = useState<string | null>(null);
+  const [renamingCatValue, setRenamingCatValue] = useState('');
+  const [catCtxMenu, setCatCtxMenu] = useState<{ key: string; catId: string; label: string; x: number; y: number } | null>(null);
+  const [deleteCatConfirmId, setDeleteCatConfirmId] = useState<string | null>(null);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
+  const renamingCatRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -164,6 +169,9 @@ function DocumentsInner() {
   useEffect(() => {
     if (renamingId) setTimeout(() => renameRef.current?.select(), 30);
   }, [renamingId]);
+  useEffect(() => {
+    if (renamingCatId) setTimeout(() => renamingCatRef.current?.select(), 30);
+  }, [renamingCatId]);
 
   // Close context menu on outside click / Escape
   useEffect(() => {
@@ -176,6 +184,16 @@ function DocumentsInner() {
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [ctxMenu]);
+  useEffect(() => {
+    if (!catCtxMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('[data-cat-ctx-menu]')) setCatCtxMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setCatCtxMenu(null); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [catCtxMenu]);
 
   // â”€â”€ Derived â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const categoryNameById = useMemo(() => {
@@ -299,6 +317,71 @@ function DocumentsInner() {
   }
 
   // â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  function openCatCtxMenu(e: React.MouseEvent, key: string, label: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const x = Math.min(e.clientX, window.innerWidth - 200);
+    const y = Math.min(e.clientY, window.innerHeight - 160);
+    setCatCtxMenu({ key, catId: key, label, x, y });
+  }
+
+  function startRenameCat(catId: string, label: string) {
+    setCatCtxMenu(null);
+    setRenamingCatId(catId);
+    setRenamingCatValue(label);
+  }
+
+  async function commitRenameCat() {
+    if (!renamingCatId) return;
+    const id = renamingCatId;
+    setRenamingCatId(null);
+    const trimmed = renamingCatValue.trim();
+    if (!trimmed) return;
+    if (id === '__uncategorized__') {
+      const newCat = await api.categories.create({ workspace_id: workspaceId, name: trimmed });
+      setCategories(prev => [...prev, newCat]);
+      const ids = docs.filter(d => !d.category_id).map(d => d.id);
+      await Promise.all(ids.map(docId => api.docs.update(docId, { category_id: newCat.id })));
+      setDocs(prev => prev.map(d => !d.category_id ? { ...d, category_id: newCat.id } : d));
+    } else {
+      const updated = await api.categories.update(id, { name: trimmed });
+      setCategories(prev => prev.map(c => c.id === id ? { ...c, name: updated.name } : c));
+    }
+  }
+
+  async function handleCreateDocInCategory(categoryId: string) {
+    setCatCtxMenu(null);
+    if (!workspaceId || creating) return;
+    const realCatId = categoryId === '__uncategorized__' ? undefined : categoryId;
+    setCreating(true);
+    try {
+      const doc = await api.docs.create({
+        workspace_id: workspaceId,
+        title: 'Untitled',
+        content: '',
+        ...(realCatId ? { category_id: realCatId } : {}),
+      });
+      setDocs(prev => [doc, ...prev]);
+      setActiveDocId(doc.id);
+      setEditing(true);
+    } finally { setCreating(false); }
+  }
+
+  async function handleDeleteCategory(catId: string) {
+    setDeleteCatConfirmId(null);
+    if (catId === '__uncategorized__') {
+      const toDelete = docs.filter(d => !d.category_id);
+      await Promise.all(toDelete.map(d => api.docs.delete(d.id)));
+      const deletedIds = new Set(toDelete.map(d => d.id));
+      setDocs(prev => prev.filter(d => !deletedIds.has(d.id)));
+      if (activeDocId && deletedIds.has(activeDocId)) setActiveDocId(null);
+    } else {
+      await api.categories.delete(catId);
+      setCategories(prev => prev.filter(c => c.id !== catId));
+      setDocs(prev => prev.map(d => d.category_id === catId ? { ...d, category_id: null } : d));
+    }
+  }
+
   const ctxDoc = ctxMenu ? docs.find(d => d.id === ctxMenu.docId) : null;
   const deleteTarget = deleteConfirmId ? docs.find(d => d.id === deleteConfirmId) : null;
 
@@ -363,16 +446,46 @@ function DocumentsInner() {
             return (
               <div key={key} className="mb-1">
                 <div
-                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer select-none hover:bg-[var(--sidebar-hover)] transition-colors"
+                  className="group/cat flex items-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer select-none hover:bg-[var(--sidebar-hover)] transition-colors"
                   onClick={() => toggleSection(key)}
+                  onContextMenu={e => openCatCtxMenu(e, key, label)}
                 >
                   <ChevronRight
                     size={13}
                     className={`shrink-0 text-[var(--text-tertiary)] transition-transform duration-150 ${!collapsed ? 'rotate-90' : ''}`}
                   />
-                  <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
-                    {label}
-                  </span>
+                  {renamingCatId === key ? (
+                    <input
+                      ref={renamingCatRef}
+                      value={renamingCatValue}
+                      onChange={e => setRenamingCatValue(e.target.value)}
+                      onBlur={() => void commitRenameCat()}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') { e.preventDefault(); void commitRenameCat(); }
+                        if (e.key === 'Escape') setRenamingCatId(null);
+                      }}
+                      className="min-w-0 flex-1 bg-transparent outline-none border-b border-[var(--primary)] text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]"
+                      onClick={e => e.stopPropagation()}
+                    />
+                  ) : (
+                    <span
+                      className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]"
+                      onDoubleClick={e => {
+                        e.stopPropagation();
+                        startRenameCat(key, label);
+                      }}
+                    >
+                      {label}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={e => { e.stopPropagation(); void handleCreateDocInCategory(key); }}
+                    className="p-0.5 rounded hover:bg-[var(--border-color)] text-[var(--text-tertiary)] opacity-0 group-hover/cat:opacity-100 transition-opacity shrink-0"
+                    title={`Add document to ${label}`}
+                  >
+                    <Plus size={11} />
+                  </button>
                   <span className="text-[10px] text-[var(--text-tertiary)] shrink-0">{sectionDocs.length}</span>
                 </div>
                 {!collapsed && sectionDocs.map(doc => {
@@ -561,7 +674,35 @@ function DocumentsInner() {
         document.body
       )}
 
-      {/* â”€â”€ Delete confirm modal â”€â”€ */}
+      {/* ── Category context menu ── */}
+      {mounted && catCtxMenu && createPortal(
+        <div
+          data-cat-ctx-menu=""
+          style={{
+            position: 'fixed',
+            top: catCtxMenu.y,
+            left: catCtxMenu.x,
+            zIndex: 9999,
+            minWidth: 186,
+            background: 'var(--card-bg)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 12,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.10)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            padding: '5px',
+            animation: 'ctx-pop 0.12s cubic-bezier(0.34,1.56,0.64,1)',
+          }}
+        >
+          <CtxItem icon={<PenLine size={13} />} label="Rename" onClick={() => startRenameCat(catCtxMenu.catId, catCtxMenu.label)} />
+          <CtxItem icon={<Plus size={13} />} label="Add Document" onClick={() => void handleCreateDocInCategory(catCtxMenu.catId)} />
+          <div style={{ height: 1, background: 'var(--border-color)', margin: '4px 0' }} />
+          <CtxItem icon={<Trash2 size={13} />} label="Delete Category" danger onClick={() => { setCatCtxMenu(null); setDeleteCatConfirmId(catCtxMenu.catId); }} />
+        </div>,
+        document.body
+      )}
+
+      {/* ── Delete confirm modal ── */}
       {mounted && deleteConfirmId && deleteTarget && (
         <DeleteModal
           title={deleteTarget.title}
@@ -569,6 +710,28 @@ function DocumentsInner() {
           onCancel={() => setDeleteConfirmId(null)}
         />
       )}
+      {mounted && deleteCatConfirmId && (() => {
+        if (deleteCatConfirmId === '__uncategorized__') {
+          const count = docs.filter(d => !d.category_id).length;
+          return (
+            <DeleteModal
+              heading="Delete Uncategorized?"
+              title={`All ${count} document${count !== 1 ? 's' : ''} inside will be permanently deleted`}
+              onConfirm={() => void handleDeleteCategory(deleteCatConfirmId)}
+              onCancel={() => setDeleteCatConfirmId(null)}
+            />
+          );
+        }
+        const cat = categories.find(c => c.id === deleteCatConfirmId);
+        return cat ? (
+          <DeleteModal
+            heading="Delete category?"
+            title={cat.name}
+            onConfirm={() => void handleDeleteCategory(deleteCatConfirmId)}
+            onCancel={() => setDeleteCatConfirmId(null)}
+          />
+        ) : null;
+      })()}
     </div>
   );
 }

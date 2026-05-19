@@ -56,6 +56,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
   const [wsInviting, setWsInviting] = useState(false);
   const [wsInviteError, setWsInviteError] = useState('');
   const [wsPendingLink, setWsPendingLink] = useState('');
+  const [wsPendingEmailSent, setWsPendingEmailSent] = useState(false);
   const [wsCopiedLink, setWsCopiedLink] = useState(false);
   const [wsMembers, setWsMembers] = useState<WorkspaceMember[]>([]);
   const [wsMembersLoaded, setWsMembersLoaded] = useState(false);
@@ -137,6 +138,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
     setWsInviting(true);
     setWsInviteError('');
     setWsPendingLink('');
+    setWsPendingEmailSent(false);
     try {
       const result: WorkspaceInviteMemberResult = await api.workspaces.inviteMember(
         workspaceId,
@@ -145,8 +147,13 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
       );
       if ('pending_invite' in result && result.pending_invite) {
         setWsPendingLink(result.accept_url ?? '');
+        setWsPendingEmailSent(Boolean(result.email_sent));
         setWsInviteEmail('');
         return;
+      }
+      if ('success' in result && result.success) {
+        setWsPendingLink(result.workspace_url ?? '');
+        setWsPendingEmailSent(Boolean(result.email_sent));
       }
       setWsInviteEmail('');
       const data = await api.workspaces.listMembers(workspaceId);
@@ -276,7 +283,7 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                   <input
                     type="email"
                     value={wsInviteEmail}
-                    onChange={e => { setWsInviteEmail(e.target.value); setWsInviteError(''); setWsPendingLink(''); }}
+                    onChange={e => { setWsInviteEmail(e.target.value); setWsInviteError(''); setWsPendingLink(''); setWsPendingEmailSent(false); }}
                     onKeyDown={e => { if (e.key === 'Enter') handleWsInvite(); }}
                     placeholder="Add people by email..."
                     className="flex-1 min-w-0 px-3 py-2.5 text-[13px] rounded-xl border outline-none focus:ring-2 focus:ring-[var(--primary)]"
@@ -307,7 +314,9 @@ export default function ShareModal({ open, onClose, categoryId, categoryName }: 
                 {wsPendingLink && (
                   <div className="mt-2 p-3 rounded-xl border" style={{ background: 'var(--input-bg)', borderColor: 'var(--border-color)' }}>
                     <p className="text-[12px] mb-2" style={{ color: 'var(--text-secondary)' }}>
-                      This email isn&apos;t registered yet. Share this invite link:
+                      {wsPendingEmailSent
+                        ? 'Invitation email sent. You can also copy this link:'
+                        : 'Email delivery failed or is not configured. Copy this link instead:'}
                     </p>
                     <div className="flex items-center gap-1 rounded-lg border px-2 py-1.5" style={{ borderColor: 'var(--border-color)' }}>
                       <input
