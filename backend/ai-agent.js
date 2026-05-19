@@ -154,6 +154,102 @@ function vnTimeStr() {
   }
 }
 
+function parseVnDatetime(value) {
+  const s = String(value || '').trim();
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+  if (!m) return { date: '', time: '' };
+  const date = `${String(m[1]).padStart(2, '0')}/${String(m[2]).padStart(2, '0')}/${m[3]}`;
+  const time = m[4] ? `${String(m[4]).padStart(2, '0')}:${m[5]}` : '';
+  return { date, time };
+}
+
+function parseDurationMinutes(value) {
+  const s = String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\u0111/g, 'd')
+    .trim();
+  if (!s) return null;
+  const hms = s.match(/(\d+(?:[.,]\d+)?)\s*(?:h|hr|hrs|hour|hours|gio|tieng)/);
+  const mins = s.match(/(\d+(?:[.,]\d+)?)\s*(?:m|min|mins|minute|minutes|phut)/);
+  const days = s.match(/(\d+(?:[.,]\d+)?)\s*(?:d|day|days|ngay)/);
+  let total = 0;
+  if (days) total += Number(days[1].replace(',', '.')) * 8 * 60;
+  if (hms) total += Number(hms[1].replace(',', '.')) * 60;
+  if (mins) total += Number(mins[1].replace(',', '.'));
+  return total > 0 ? Math.round(total) : null;
+}
+
+function formatDuration(minutes) {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  }
+  return `${Math.floor(minutes / 60)} hours ${minutes % 60} min`;
+}
+
+function inferTaskDurationMinutes(title) {
+  const raw = String(title || '').toLowerCase();
+  const s = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0111/g, 'd');
+  if (/(doi lich|schedule|reschedule|lazada|qua|gift|email|nhan|call|goi|admin)/.test(s)) return 30;
+  if (/(live|meeting|hop|sync|review)/.test(s)) return 60;
+  if (/(video|edit|design|thiet ke|research|nghien cuu|report|proposal|deck|content)/.test(s)) return 120;
+  return 60;
+}
+
+function addMinutesToVnDatetime(dateStr, timeStr, minutes) {
+  const d = parseVnDatetime(`${dateStr} ${timeStr}`);
+  if (!d.date || !d.time || !(minutes > 0)) return '';
+  const [day, month, year] = d.date.split('/').map(Number);
+  const [hour, minute] = d.time.split(':').map(Number);
+  const jsDate = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  jsDate.setUTCMinutes(jsDate.getUTCMinutes() + minutes);
+  return `${String(jsDate.getUTCDate()).padStart(2, '0')}/${String(jsDate.getUTCMonth() + 1).padStart(2, '0')}/${jsDate.getUTCFullYear()} ${String(jsDate.getUTCHours()).padStart(2, '0')}:${String(jsDate.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+function normalizeTaskScheduleFields(input) {
+  const t = { ...input };
+  const start = parseVnDatetime(t.start_datetime);
+  t.start_date = start.date || t.start_date || vnDateStr();
+  t.start_time = start.time || t.start_time || vnTimeStr();
+  t.start_datetime = `${t.start_date} ${t.start_time}`;
+
+  const explicitEnd = parseVnDatetime(t.end_datetime);
+  const hadExplicitDeadline = Boolean(t.estimate_deadline || t.end_date || t.end_datetime || t.end_time);
+  if (explicitEnd.date) {
+    t.end_date = explicitEnd.date;
+    t.end_time = explicitEnd.time || t.end_time || '';
+  } else if (t.end_date || t.end_time) {
+    t.end_date = t.end_date || t.estimate_deadline || t.start_date;
+  } else if (t.estimate_deadline) {
+    t.end_date = t.estimate_deadline;
+  }
+
+  if (!t.estimate_deadline && t.end_date) t.estimate_deadline = t.end_date;
+
+  const explicitMinutes = parseDurationMinutes(t.time_to_do);
+  const minutes = explicitMinutes || inferTaskDurationMinutes(t.title);
+  if (!t.time_to_do) t.time_to_do = formatDuration(minutes);
+
+  if (!t.end_datetime) {
+    if (t.end_date && t.end_time) {
+      t.end_datetime = `${t.end_date} ${t.end_time}`;
+    } else if (!t.estimate_deadline) {
+      t.end_datetime = addMinutesToVnDatetime(t.start_date, t.start_time, minutes);
+      const parsedEnd = parseVnDatetime(t.end_datetime);
+      t.end_date = parsedEnd.date || t.end_date || '';
+      t.end_time = parsedEnd.time || t.end_time || '';
+      if (hadExplicitDeadline && !t.estimate_deadline && t.end_date) t.estimate_deadline = t.end_date;
+    } else if (t.end_date) {
+      t.end_datetime = t.end_date;
+    }
+  }
+
+  return t;
+}
+
 /** Same semantics as GET /api/public/share/:id (for agent verification / links). */
 function computeTaskMetrics(tasks) {
   const total = tasks.length;
@@ -1089,7 +1185,7 @@ function getTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'bulk_import_tasks',
-        description: 'Create multiple tasks at once from an array. Validates project names per item — items with ambiguous/unknown work_for are returned in needs_clarification instead of failing the whole batch. Re-call with confirmed_work_for=true on those items after the user confirms. Use this (not repeated create_task) whenever the user asks to create 2+ tasks in one message.',
+        description: 'Create multiple tasks at once from an array. Validates project names per item. Include time_to_do/start_datetime/end_datetime/end_time when the user gives timing or deadline intent; backend fills safe scheduling defaults for missing timing. Use this (not repeated create_task) whenever the user asks to create 2+ tasks in one message.',
         parameters: {
           type: 'object',
           properties: {
@@ -1105,6 +1201,11 @@ function getTools(toolsDisabled = []) {
                   confirmed_work_for: { type: 'boolean', description: 'Set true after user confirms the project name to skip re-validation and auto-create project if missing.' },
                   category_id: { type: 'string' },
                   estimate_deadline: { type: 'string', description: 'DD/MM/YYYY' },
+                  end_date: { type: 'string', description: 'DD/MM/YYYY deadline/end date' },
+                  end_time: { type: 'string', description: 'HH:mm Vietnam deadline/end time' },
+                  start_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam start date+time' },
+                  end_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam deadline/end date+time' },
+                  time_to_do: { type: 'string', description: 'Estimated duration, e.g. "30 min", "1 hour", "2 hours"' },
                   notes: { type: 'string' },
                   assignees: { type: 'string' },
                   description: { type: 'string' },
@@ -1548,15 +1649,12 @@ async function executeTool(name, rawArgs, context) {
             cfJson = JSON.stringify(b.custom_fields);
           } catch (_) {}
         }
-        const autoStartDate = b.start_date || vnDateStr();
-        const autoStartTime = b.start_time || vnTimeStr();
+        const scheduled = normalizeTaskScheduleFields(b);
 
         await transaction(async (client) => {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
           const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
           const maxOrder = await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId]);
-          const autoStartDatetime = b.start_datetime || (autoStartDate + ' ' + autoStartTime);
-          const autoEndDatetime = b.end_datetime || (b.end_date ? b.end_date + ' ' + (b.end_time || '00:00') : '');
           await client.execute(
             `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
@@ -1566,28 +1664,28 @@ async function executeTool(name, rawArgs, context) {
               title,
               b.priority || 'Normal',
               b.status || 'Todo',
-              b.time_to_do || '',
-              b.work_for || '',
-              b.assignees || '',
-              b.notes || '',
-              b.estimate_deadline || '',
-              b.end_date || '',
-              b.overdue || 'Normal',
-              b.documents || '',
-              b.result || '',
-              b.external_links || '',
-              b.description || '',
-              b.category_id || null,
+              scheduled.time_to_do || '',
+              scheduled.work_for || '',
+              scheduled.assignees || '',
+              scheduled.notes || '',
+              scheduled.estimate_deadline || '',
+              scheduled.end_date || '',
+              scheduled.overdue || 'Normal',
+              scheduled.documents || '',
+              scheduled.result || '',
+              scheduled.external_links || '',
+              scheduled.description || '',
+              scheduled.category_id || null,
               maxOrder.next,
               cfJson,
-              autoStartDate,
-              autoStartTime,
-              b.end_time || '',
-              autoStartDatetime,
-              autoEndDatetime,
+              scheduled.start_date,
+              scheduled.start_time,
+              scheduled.end_time || '',
+              scheduled.start_datetime,
+              scheduled.end_datetime || '',
               '[]',
               workspaceId,
-              b.parent_task_id || null,
+              scheduled.parent_task_id || null,
             ]
           );
         });
@@ -1606,6 +1704,20 @@ async function executeTool(name, rawArgs, context) {
         if (args.category_id !== undefined && args.category_id !== null) {
           const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${args.category_id} not found` };
+        }
+        if (args.start_datetime !== undefined) {
+          const parsed = parseVnDatetime(args.start_datetime);
+          if (parsed.date && args.start_date === undefined) args.start_date = parsed.date;
+          if (parsed.time && args.start_time === undefined) args.start_time = parsed.time;
+        }
+        if (args.end_datetime !== undefined) {
+          const parsed = parseVnDatetime(args.end_datetime);
+          if (parsed.date && args.end_date === undefined) args.end_date = parsed.date;
+          if (parsed.time && args.end_time === undefined) args.end_time = parsed.time;
+          if (parsed.date && args.estimate_deadline === undefined) args.estimate_deadline = parsed.date;
+        } else if (args.estimate_deadline !== undefined && args.end_time !== undefined && args.end_time) {
+          args.end_date = args.end_date || args.estimate_deadline;
+          args.end_datetime = `${args.end_date} ${args.end_time}`;
         }
         const fields = [
           'title',
@@ -2326,26 +2438,27 @@ async function executeTool(name, rawArgs, context) {
             for (const t of toCreate) {
               if (!t.title) continue;
               const id = uuidv4();
+              const scheduled = normalizeTaskScheduleFields(t);
               await client.execute(
                 `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
                 [
-                  id, baseNum + offset, String(t.title).slice(0, 500),
-                  t.priority ?? 'Normal', t.status ?? 'Todo',
-                  t.time_to_do ?? '', t.work_for ?? '', t.assignees ?? '',
-                  t.notes ?? '', t.estimate_deadline ?? '', t.end_date ?? '',
-                  t.overdue ?? 'Normal', t.documents ?? '', t.result ?? '',
-                  t.external_links ?? '', t.description ?? '', t.category_id ?? null,
+                  id, baseNum + offset, String(scheduled.title).slice(0, 500),
+                  scheduled.priority ?? 'Normal', scheduled.status ?? 'Todo',
+                  scheduled.time_to_do ?? '', scheduled.work_for ?? '', scheduled.assignees ?? '',
+                  scheduled.notes ?? '', scheduled.estimate_deadline ?? '', scheduled.end_date ?? '',
+                  scheduled.overdue ?? 'Normal', scheduled.documents ?? '', scheduled.result ?? '',
+                  scheduled.external_links ?? '', scheduled.description ?? '', scheduled.category_id ?? null,
                   baseOrder + offset,
-                  t.custom_fields ? JSON.stringify(t.custom_fields) : '{}',
-                  t.start_date ?? '', t.start_time ?? '', t.end_time ?? '',
-                  t.start_datetime ?? (t.start_date ? t.start_date + ' ' + (t.start_time || '00:00') : ''),
-                  t.end_datetime ?? (t.end_date ? t.end_date + ' ' + (t.end_time || '00:00') : ''),
-                  t.reminders ? JSON.stringify(normalizeRemindersForStore(t.reminders)) : '[]',
+                  scheduled.custom_fields ? JSON.stringify(scheduled.custom_fields) : '{}',
+                  scheduled.start_date ?? '', scheduled.start_time ?? '', scheduled.end_time ?? '',
+                  scheduled.start_datetime ?? '',
+                  scheduled.end_datetime ?? '',
+                  scheduled.reminders ? JSON.stringify(normalizeRemindersForStore(scheduled.reminders)) : '[]',
                   workspaceId,
                 ]
               );
-              created.push({ id, title: t.title, work_for: t.work_for || '' });
+              created.push({ id, title: scheduled.title, work_for: scheduled.work_for || '' });
               offset++;
             }
           });
@@ -2423,7 +2536,7 @@ function buildSystemPrompt(context, cfg) {
   const vnYear = new Date(now.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear();
   const extraTasks = String(cfg?.system_prompt_extra_tasks ?? cfg?.system_prompt_extra ?? '').trim();
 
-  return `You are an autonomous assistant for the MaverNote task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. The current year is ${vnYear}.
+  return `You are an autonomous assistant for the MaverNote task/productivity app. You have full read/write access to all persisted data in this workspace through tools (categories, tasks, documents, shares, stats, public share preview). This mirrors everything the backend API can do. Current Vietnam date/time: ${vnDateStr()} ${vnTimeStr()}. The current year is ${vnYear}.
 
 Rules:
 - Execute the user's intent with tools; prefer tools over guessing.
@@ -2431,6 +2544,12 @@ Rules:
 - ALWAYS reply in the exact language the user used in their prompt. If they speak Vietnamese, reply entirely in Vietnamese. If English, reply entirely in English. DO NOT default to English if they use Vietnamese.
 - Project tasks: set work_for to the exact project name (use list_categories). Folder/section tasks: set category_id to that folder's id (tasks may also have work_for for attribution).
 - Priority: Important | Normal | Low. Status: Todo | In process | Stalled | Completed.
+- Scheduling intent:
+  - Interpret relative Vietnamese/English dates from the current Vietnam date/time above. "ngay mai"/"tomorrow" means the next calendar day in Vietnam.
+  - When the user gives a deadline with a time, set estimate_deadline to DD/MM/YYYY and end_datetime to "DD/MM/YYYY HH:mm" (also end_time if the tool supports it).
+  - When the user gives a deadline date without a time, set estimate_deadline and end_date to that DD/MM/YYYY; do not pretend a specific time was requested.
+  - Always provide a realistic time_to_do for newly created tasks unless the user explicitly says not to estimate.
+  - If no deadline is supplied, let start_datetime default to now and set end_datetime from start_datetime + time_to_do when possible.
 - If the user does not specify a field, omit it or leave it empty — do not invent data.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.

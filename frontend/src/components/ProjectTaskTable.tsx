@@ -3,7 +3,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Task, ColumnConfig, ColumnDataType, DropdownOption, Reminder, AssignableUser } from '@/types';
-import ReminderEditor from '@/components/ReminderEditor';
 import type { LucideIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import {
@@ -2024,13 +2023,15 @@ function formatReminderSummary(r: Reminder): { title: string; detail: string } {
 
 function ReminderProjectCell({
   reminders,
-  onOpenEditor,
+  onSaveReminders,
 }: {
   reminders: Reminder[];
-  onOpenEditor: (e: React.MouseEvent) => void;
+  onSaveReminders: (reminders: Reminder[]) => void;
 }) {
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const [popover, setPopover] = useState<{ x: number; y: number } | null>(null);
+  const [customAmount, setCustomAmount] = useState('2');
+  const [customUnit, setCustomUnit] = useState<'minutes' | 'hours' | 'days' | 'weeks'>('hours');
 
   // Close popover on outside click / escape / scroll
   useEffect(() => {
@@ -2053,51 +2054,87 @@ function ReminderProjectCell({
     };
   }, [popover]);
 
-  const hasReminders = !!reminders && reminders.length > 0;
-
-  // Empty → keep legacy behaviour (click opens editor to add a new one).
-  if (!hasReminders) {
-    return (
-      <div
-        className="editable-cell text-xs flex items-center gap-1.5 cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--primary)] transition-colors"
-        onClick={onOpenEditor}
-        role="button"
-      >
-        <Bell size={12} />
-        <span>Add</span>
-      </div>
-    );
-  }
-
-  const openPopover = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const width = 280;
-    const estHeight = 80 + reminders.length * 46;
+  const openPopoverFromElement = (element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const width = 300;
+    const estHeight = 410;
     const x = Math.min(rect.left, (typeof window !== 'undefined' ? window.innerWidth : 1024) - width - 8);
     const y = Math.min(rect.bottom + 4, (typeof window !== 'undefined' ? window.innerHeight : 768) - estHeight - 8);
     setPopover({ x, y });
   };
 
+  const openPopover = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    openPopoverFromElement(e.currentTarget as HTMLElement);
+  };
+
+  const presetOptions = [
+    { label: 'Trước 10 phút', minutes: 10 },
+    { label: 'Trước 30 phút', minutes: 30 },
+    { label: 'Trước 1 tiếng', minutes: 60 },
+    { label: 'Trước 3 tiếng', minutes: 180 },
+    { label: 'Trước 1 ngày', minutes: 1440 },
+    { label: 'Trước 1 tuần', minutes: 10080 },
+  ];
+
+  const relativeMinutes = (r: Reminder) => (r.type === 'relative' ? Number(r.offsetMinutes ?? 0) : null);
+  const hasOffset = (minutes: number) => reminders.some((r) => relativeMinutes(r) === minutes && !r.isDismissed);
+
+  const addRelativeReminder = (minutes: number) => {
+    if (!Number.isFinite(minutes) || minutes <= 0 || hasOffset(minutes)) return;
+    onSaveReminders([
+      ...reminders,
+      { id: crypto.randomUUID(), type: 'relative', offsetMinutes: minutes },
+    ]);
+  };
+
+  const removeReminder = (id: string) => {
+    onSaveReminders(reminders.filter((r) => r.id !== id));
+  };
+
+  const addCustomReminder = () => {
+    const amount = Math.max(1, Math.floor(Number(customAmount) || 0));
+    if (!amount) return;
+    const multiplier = customUnit === 'weeks' ? 10080 : customUnit === 'days' ? 1440 : customUnit === 'hours' ? 60 : 1;
+    addRelativeReminder(amount * multiplier);
+  };
+
+  const labelText = reminders.length > 0
+    ? `${reminders.length} reminder${reminders.length !== 1 ? 's' : ''}`
+    : 'Add';
+
   return (
     <>
       <div
         ref={anchorRef}
-        className="editable-cell text-xs flex gap-1.5 cursor-pointer text-[var(--primary)] font-medium"
+        className={`editable-cell text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+          reminders.length > 0
+            ? 'text-[var(--primary)] font-medium'
+            : 'text-[var(--text-tertiary)] hover:text-[var(--primary)]'
+        }`}
         onClick={openPopover}
         role="button"
+        tabIndex={0}
         aria-haspopup="menu"
         aria-expanded={popover != null}
+        aria-label={reminders.length > 0 ? labelText : 'Add reminder'}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            openPopoverFromElement(e.currentTarget as HTMLElement);
+          }
+        }}
       >
         <Bell size={12} />
-        <span>{reminders.length} reminder{reminders.length !== 1 ? 's' : ''}</span>
+        <span>{labelText}</span>
       </div>
 
       {popover && typeof document !== 'undefined' && createPortal(
         <div
           data-reminder-popover
           role="menu"
-          className="fixed z-[210] w-[280px] rounded-xl border shadow-xl context-menu-appear"
+          className="fixed z-[210] w-[300px] rounded-xl border shadow-xl context-menu-appear"
           style={{
             left: popover.x,
             top: popover.y,
@@ -2109,7 +2146,7 @@ function ReminderProjectCell({
           <div className="flex items-center justify-between gap-2 px-3 py-2 border-b" style={{ borderColor: 'var(--border-color)' }}>
             <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Bell size={13} style={{ color: 'var(--primary)' }} />
-              <span>{reminders.length} reminder{reminders.length !== 1 ? 's' : ''}</span>
+              <span>Reminders</span>
             </div>
             <button
               type="button"
@@ -2120,6 +2157,63 @@ function ReminderProjectCell({
             >
               <X size={13} />
             </button>
+          </div>
+          <div className="p-2">
+            <div className="grid grid-cols-1 gap-1">
+              {presetOptions.map((opt) => {
+                const selected = hasOffset(opt.minutes);
+                return (
+                  <button
+                    key={opt.minutes}
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--sidebar-hover)]"
+                    style={{ color: selected ? 'var(--primary)' : 'var(--text-primary)' }}
+                    onClick={() => addRelativeReminder(opt.minutes)}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Clock size={12} className="shrink-0" style={{ color: selected ? 'var(--primary)' : 'var(--text-tertiary)' }} />
+                      <span className="truncate">{opt.label}</span>
+                    </span>
+                    {selected && <Check size={13} className="shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-2 rounded-lg border p-2" style={{ borderColor: 'var(--border-color)' }}>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  value={customAmount}
+                  onChange={(e) => setCustomAmount(e.target.value)}
+                  className="h-8 w-16 rounded-md border bg-[var(--background)] px-2 text-xs outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                  style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  aria-label="Custom reminder amount"
+                />
+                <select
+                  value={customUnit}
+                  onChange={(e) => setCustomUnit(e.target.value as typeof customUnit)}
+                  className="h-8 min-w-0 flex-1 rounded-md border bg-[var(--background)] px-2 text-xs outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                  style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  aria-label="Custom reminder unit"
+                >
+                  <option value="minutes">phút trước</option>
+                  <option value="hours">tiếng trước</option>
+                  <option value="days">ngày trước</option>
+                  <option value="weeks">tuần trước</option>
+                </select>
+                <button
+                  type="button"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--primary)] text-white hover:opacity-90"
+                  onClick={addCustomReminder}
+                  aria-label="Add custom reminder"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
           </div>
           <ul className="max-h-[260px] overflow-auto py-1">
             {reminders.map((r) => {
@@ -2137,28 +2231,18 @@ function ReminderProjectCell({
                       {detail || '—'}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-red-50 hover:text-red-500"
+                    onClick={() => removeReminder(r.id)}
+                    aria-label="Remove reminder"
+                  >
+                    <Trash2 size={12} />
+                  </button>
                 </li>
               );
             })}
           </ul>
-          <div className="border-t px-2 py-2" style={{ borderColor: 'var(--border-color)' }}>
-            <button
-              type="button"
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--sidebar-hover)]"
-              style={{ color: 'var(--primary)' }}
-              onClick={(e) => {
-                setPopover(null);
-                // Use anchor element so the editor positions next to the cell, matching the old behaviour.
-                if (anchorRef.current) {
-                  const syntheticEvent = { ...e, currentTarget: anchorRef.current } as unknown as React.MouseEvent;
-                  onOpenEditor(syntheticEvent);
-                }
-              }}
-            >
-              <Pencil size={11} strokeWidth={2.5} />
-              Edit reminders
-            </button>
-          </div>
         </div>,
         document.body,
       )}
@@ -2682,9 +2766,6 @@ export default function ProjectTaskTable({
     return { displayTasks: ordered, childrenMap: cMap, depthMap: dMap, lastChildSet: lastSet, parentChainMap: chainMap };
   })();
 
-  const [anchorElForReminder, setAnchorElForReminder] = useState<HTMLElement | null>(null);
-  const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
-
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -3129,10 +3210,7 @@ export default function ProjectTaskTable({
         return (
           <ReminderProjectCell
             reminders={task.reminders || []}
-            onOpenEditor={(e) => {
-              setAnchorElForReminder(e.currentTarget as HTMLElement);
-              setEditingReminderId(task.id);
-            }}
+            onSaveReminders={(nextReminders) => onUpdateTask(task.id, { reminders: nextReminders })}
           />
         );
       case 'created_at':
