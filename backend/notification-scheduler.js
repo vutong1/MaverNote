@@ -300,6 +300,7 @@ async function postWebhook(url, secret, body) {
 let _reminderTickRunning = false;
 
 const ADVISORY_LOCK_REMINDER_KEY = 872364219;
+const ADVISORY_LOCK_DEADLINE_KEY  = 872364220;
 
 async function runReminderTick() {
   if (_reminderTickRunning) { console.warn('[notifications] Previous tick still running, skipping'); return; }
@@ -608,6 +609,20 @@ async function runDeadlineApproachingTick() {
   const settings = await loadSettingsTick();
   if (settings.email_enabled !== '1') return;
 
+  // Cluster-safe: only one instance processes this per day
+  let lockHeld = false;
+  try {
+    const lockRow = await queryOne('SELECT pg_try_advisory_lock($1) AS ok', [ADVISORY_LOCK_DEADLINE_KEY]);
+    if (!lockRow?.ok) {
+      console.log('[notifications] Another instance holds the deadline advisory lock; skipping');
+      return;
+    }
+    lockHeld = true;
+  } catch (e) {
+    console.error('[notifications] Deadline advisory lock failed:', e.message);
+    return;
+  }
+  try {
   // Compute today+1 and today+3 in VN timezone as DD/MM/YYYY strings
   const vnDateFmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -626,7 +641,7 @@ async function runDeadlineApproachingTick() {
   const tasks = await queryAll(
     `SELECT t.id, t.title, t.assigned_user_ids, t.workspace_id, w.name AS workspace_name,
             COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) AS deadline,
-            CASE WHEN COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1 THEN '1d' ELSE '3d' END AS offset
+            CASE WHEN COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1 THEN '1d' ELSE '3d' END AS days_key
      FROM tasks t
      JOIN workspaces w ON w.id = t.workspace_id
      WHERE t.status != 'Completed'
@@ -639,13 +654,13 @@ async function runDeadlineApproachingTick() {
   if (tasks.length === 0) return;
 
   // Bulk dedup: which tasks already got an email this cycle?
-  const dedupeKeys = tasks.map((t) => `deadline:${t.offset}:${t.id}:${t.deadline}`);
+  const dedupeKeys = tasks.map((t) => `deadline:${t.days_key}:${t.id}:${t.deadline}`);
   const alreadySentRows = await queryAll(
     `SELECT dedupe_key FROM reminder_delivery_log WHERE dedupe_key = ANY($1::text[])`,
     [dedupeKeys],
   );
   const sent = new Set(alreadySentRows.map((r) => r.dedupe_key));
-  const pending = tasks.filter((t) => !sent.has(`deadline:${t.offset}:${t.id}:${t.deadline}`));
+  const pending = tasks.filter((t) => !sent.has(`deadline:${t.days_key}:${t.id}:${t.deadline}`));
   if (pending.length === 0) return;
 
   // Load emails for all relevant workspaces in one query
@@ -675,7 +690,7 @@ async function runDeadlineApproachingTick() {
     const recipients = assignedIds.map((id) => memberMap.get(String(id))).filter(Boolean);
     if (recipients.length === 0) continue;
 
-    const daysLeft = task.offset === '1d' ? 1 : 3;
+    const daysLeft = task.days_key === '1d' ? 1 : 3;
     const eventKey = daysLeft === 1 ? 'task.deadline_1d' : 'task.deadline_3d';
     try {
       await sendEmailEvent(eventKey, {
@@ -683,7 +698,7 @@ async function runDeadlineApproachingTick() {
         template: 'taskDeadlineApproaching',
         data: { taskTitle: task.title, workspaceName: task.workspace_name, deadline: task.deadline, daysLeft },
       });
-      const dedupeKey = `deadline:${task.offset}:${task.id}:${task.deadline}`;
+      const dedupeKey = `deadline:${task.days_key}:${task.id}:${task.deadline}`;
       await execute(
         'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
         [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
@@ -696,6 +711,11 @@ async function runDeadlineApproachingTick() {
 
   if (sent1d + sent3d > 0) {
     console.log(`[notifications] Deadline emails sent — 1d: ${sent1d}, 3d: ${sent3d}`);
+  }
+  } finally {
+    if (lockHeld) {
+      try { await queryOne('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_DEADLINE_KEY]); } catch (_) {}
+    }
   }
 }
 
