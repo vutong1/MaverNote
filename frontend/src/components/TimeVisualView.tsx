@@ -545,7 +545,7 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
           WebkitBackdropFilter: 'var(--vibrancy)',
         }}
       >
-        <NavWordmark />
+        <NavWordmark className="hidden lg:flex" />
         <div className="flex items-center gap-3">
           <Link
             href={getWorkspaceUrl(currentWorkspace)}
