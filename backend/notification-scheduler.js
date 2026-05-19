@@ -6,7 +6,7 @@ const { queryOne, queryAll, execute } = require('./database');
 const { parseRemindersJson } = require('./task-parse');
 const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
 const { loadEmailSettings, saveEmailSettings } = require('./email');
-const { sendEmailEvent } = require('./email-events');
+const { sendEmailEvent, isEmailEventEnabled } = require('./email-events');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -663,20 +663,29 @@ async function runDeadlineApproachingTick() {
   const pending = tasks.filter((t) => !sent.has(`deadline:${t.days_key}:${t.id}:${t.deadline}`));
   if (pending.length === 0) return;
 
-  // Load emails for all relevant workspaces in one query
+  // Pre-check event enabled status once (avoids a DB query per task in the loop)
+  const is1dEnabled = await isEmailEventEnabled('task.deadline_1d');
+  const is3dEnabled = await isEmailEventEnabled('task.deadline_3d');
+  if (!is1dEnabled && !is3dEnabled) return;
+
+  // Load emails for all relevant workspaces in one query.
+  // Use COALESCE(email_notify, email) so users without a separate notify address
+  // still receive notifications at their login email — consistent with sendTaskEmailToUsers.
   const wsIds = [...new Set(pending.map((t) => t.workspace_id))];
   const memberRows = await queryAll(
-    `SELECT wm.workspace_id, u.id AS user_id, u.email_notify
+    `SELECT wm.workspace_id, u.id AS user_id,
+            COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email
      FROM workspace_members wm
      JOIN users u ON u.id = wm.user_id
-     WHERE wm.workspace_id = ANY($1::text[]) AND u.email_notify != ''`,
+     WHERE wm.workspace_id = ANY($1::text[])
+       AND (u.email_notify != '' OR u.email != '')`,
     [wsIds],
   );
-  // workspaceId -> Map<userId, email>
+  // workspaceId -> Map<userId, notifyEmail>
   const wsEmailMap = new Map();
   for (const r of memberRows) {
     if (!wsEmailMap.has(r.workspace_id)) wsEmailMap.set(r.workspace_id, new Map());
-    wsEmailMap.get(r.workspace_id).set(r.user_id, r.email_notify);
+    wsEmailMap.get(r.workspace_id).set(r.user_id, r.notify_email);
   }
 
   let sent1d = 0, sent3d = 0;
@@ -691,19 +700,28 @@ async function runDeadlineApproachingTick() {
     if (recipients.length === 0) continue;
 
     const daysLeft = task.days_key === '1d' ? 1 : 3;
-    const eventKey = daysLeft === 1 ? 'task.deadline_1d' : 'task.deadline_3d';
+    const eventEnabled = daysLeft === 1 ? is1dEnabled : is3dEnabled;
+    if (!eventEnabled) continue;
+
     try {
-      await sendEmailEvent(eventKey, {
-        to: recipients,
-        template: 'taskDeadlineApproaching',
-        data: { taskTitle: task.title, workspaceName: task.workspace_name, deadline: task.deadline, daysLeft },
-      });
-      const dedupeKey = `deadline:${task.days_key}:${task.id}:${task.deadline}`;
-      await execute(
-        'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
-        [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
+      const emailSent = await sendEmailEvent(
+        daysLeft === 1 ? 'task.deadline_1d' : 'task.deadline_3d',
+        {
+          to: recipients,
+          template: 'taskDeadlineApproaching',
+          data: { taskTitle: task.title, workspaceName: task.workspace_name, deadline: task.deadline, daysLeft },
+        },
       );
-      if (daysLeft === 1) sent1d++; else sent3d++;
+      // Only record dedup when the email was actually delivered.
+      // If sendEmail returns false (provider error), we retry tomorrow.
+      if (emailSent) {
+        const dedupeKey = `deadline:${task.days_key}:${task.id}:${task.deadline}`;
+        await execute(
+          'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
+          [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
+        );
+        if (daysLeft === 1) sent1d++; else sent3d++;
+      }
     } catch (e) {
       console.error('[notifications] deadline email error:', e.message);
     }
