@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Bot, ChevronDown, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, Sparkles, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, Copy, Loader2, Maximize2, MessageSquarePlus, Minimize2, Pencil, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
@@ -96,10 +96,23 @@ export default function FloatingCeoChat() {
   const [hintsOpen, setHintsOpen] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [panelMode, setPanelMode] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Ref to always-current send function — prevents stale closure in event handler
   const sendRef = useRef<(text: string) => Promise<void>>(() => Promise.resolve());
+
+  const copyMsg = useCallback((content: string, idx: number) => {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(c => (c === idx ? null : c)), 1500);
+    }).catch(() => {});
+  }, []);
+
+  const editMsg = useCallback((content: string) => {
+    setInput(content);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }, []);
 
 
   useEffect(() => {
@@ -338,7 +351,7 @@ export default function FloatingCeoChat() {
             {messages.map((m, i) => (
               <div
                 key={i}
-                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex flex-col group ${m.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
@@ -348,6 +361,38 @@ export default function FloatingCeoChat() {
                   }`}
                 >
                   {m.role === 'assistant' ? <ChatMarkdown>{m.content}</ChatMarkdown> : m.content}
+                </div>
+                {/* Action buttons — visible on hover */}
+                <div className="flex items-center gap-0.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    onClick={() => copyMsg(m.content, i)}
+                    className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors"
+                    title="Copy"
+                  >
+                    {copiedIdx === i ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                  {m.role === 'user' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => editMsg(m.content)}
+                        className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors"
+                        title="Edit"
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void send(m.content)}
+                        disabled={sending}
+                        className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        title="Resend"
+                      >
+                        <RotateCcw size={12} />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             ))}
