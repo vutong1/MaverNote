@@ -1513,53 +1513,99 @@ function WorkForCell({
   );
 }
 
+const DROPDOWN_COLORS = ['#3b82f6','#22c55e','#ef4444','#f59e0b','#a855f7','#06b6d4','#ec4899','#64748b','#f97316','#14b8a6'];
+const getRandomColor = () => DROPDOWN_COLORS[Math.floor(Math.random() * DROPDOWN_COLORS.length)];
+
 function CustomDropdownCell({
   value,
   options,
   onSave,
+  onUpdateOptions,
 }: {
   value: string;
   options: DropdownOption[];
   onSave: (val: string) => void;
+  onUpdateOptions?: (opts: DropdownOption[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const current = options.find((o) => o.value === value);
+
+  const filteredOptions = options.filter(opt => 
+    opt.label.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const exactMatch = options.some(opt => 
+    opt.label.trim().toLowerCase() === search.trim().toLowerCase()
+  );
+
+  const showCreateButton = search.trim() !== '' && !exactMatch && onUpdateOptions;
 
   return (
     <div className="relative">
       <button
-        className="flex items-center gap-1.5 w-full px-1 py-0.5 hover:bg-[var(--sidebar-hover)] rounded text-xs"
+        className="flex items-center gap-1.5 w-full px-1 py-0.5 hover:bg-[var(--sidebar-hover)] rounded text-xs text-[var(--text-primary)] transition-colors"
         onClick={() => setOpen(!open)}
       >
         {current ? (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium text-white" style={{ backgroundColor: current.color }}>
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium text-white" style={{ backgroundColor: current.color }}>
             {current.label}
           </span>
         ) : (
-          <span className="text-gray-300">—</span>
+          <span className="text-[var(--text-tertiary)]">—</span>
         )}
         <ChevronDown size={10} className="text-[var(--text-tertiary)] ml-auto" />
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[140px]">
-            <button
-              className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
-              onClick={() => { onSave(''); setOpen(false); }}
-            >
-              None
-            </button>
-            {options.map((opt) => (
+          <div className="fixed inset-0 z-10" onClick={() => { setOpen(false); setSearch(''); }} />
+          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[160px] max-h-[250px] overflow-y-auto flex flex-col">
+            <div className="px-2 py-1 border-b border-[var(--border-color)] mb-1 shrink-0">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search or create..."
+                className="w-full text-xs px-2 py-1.5 rounded bg-[var(--sidebar-bg)] border border-[var(--border-color)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                autoFocus
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+            
+            <div className="overflow-y-auto flex-1 select-none">
               <button
-                key={opt.value}
-                className={`w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2 ${value === opt.value ? 'font-medium' : ''} text-[var(--text-primary)]`}
-                onClick={() => { onSave(opt.value); setOpen(false); }}
+                className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)] flex items-center transition-colors"
+                onClick={() => { onSave(''); setOpen(false); setSearch(''); }}
               >
-                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
-                {opt.label}
+                None
               </button>
-            ))}
+              {filteredOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  className={`w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center gap-2 ${value === opt.value ? 'font-semibold text-[var(--primary)]' : ''} text-[var(--text-primary)] transition-colors`}
+                  onClick={() => { onSave(opt.value); setOpen(false); setSearch(''); }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
+                  <span className="truncate flex-1">{opt.label}</span>
+                </button>
+              ))}
+              {showCreateButton && (
+                <button
+                  className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--primary)] font-medium border-t border-[var(--border-color)] mt-1 flex items-center gap-1.5 transition-colors"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const newOpt: DropdownOption = { value: search.trim(), label: search.trim(), color: getRandomColor() };
+                    onUpdateOptions?.([...options, newOpt]);
+                    onSave(search.trim());
+                    setOpen(false);
+                    setSearch('');
+                  }}
+                >
+                  <Plus size={12} className="shrink-0" />
+                  <span className="truncate">Create &quot;{search.trim()}&quot;</span>
+                </button>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -1820,6 +1866,8 @@ function ProgressCell({ value, onSave }: { value: string; onSave: (val: string) 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+
   const start = () => { setDraft(String(pct)); setEditing(true); };
   const commit = () => {
     const v = Math.min(100, Math.max(0, parseInt(draft, 10) || 0));
@@ -1827,17 +1875,53 @@ function ProgressCell({ value, onSave }: { value: string; onSave: (val: string) 
   };
   useEffect(() => { if (editing) { inputRef.current?.select(); } }, [editing]);
 
+  const updatePercentageFromEvent = (e: React.PointerEvent<HTMLDivElement> | PointerEvent) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const width = rect.width;
+    const percentage = Math.min(100, Math.max(0, Math.round((x / width) * 100)));
+    onSave(String(percentage));
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (editing) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updatePercentageFromEvent(e);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      updatePercentageFromEvent(e);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const barColor = pct >= 100 ? '#22c55e' : pct >= 60 ? '#3b82f6' : pct >= 30 ? '#f59e0b' : '#94a3b8';
 
   return (
-    <div className="flex items-center gap-2 w-full" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="flex-1 h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden min-w-[40px]">
+    <div className="flex items-center gap-2 w-full select-none" onPointerDown={(e) => e.stopPropagation()}>
+      <div 
+        ref={trackRef}
+        className="flex-1 h-2 rounded-full bg-[var(--border-color)] overflow-hidden min-w-[40px] cursor-ew-resize relative group/progress-bar transition-[height] hover:h-2.5"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      >
         <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: barColor }} />
+        <div className="absolute top-0 bottom-0 w-1 bg-white opacity-0 group-hover/progress-bar:opacity-40 transition-opacity" style={{ left: `${pct}%`, transform: 'translateX(-50%)' }} />
       </div>
       {editing ? (
         <input ref={inputRef} type="number" min={0} max={100} value={draft} onChange={(e) => setDraft(e.target.value)}
           onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}
-          className="w-10 text-xs text-right bg-transparent border-b border-[var(--primary)] outline-none tabular-nums"
+          className="w-10 text-xs text-right bg-transparent border-b border-[var(--primary)] outline-none tabular-nums text-[var(--text-primary)]"
           onClick={(e) => e.stopPropagation()} />
       ) : (
         <span role="button" tabIndex={0} className="text-[11px] tabular-nums text-[var(--text-secondary)] cursor-pointer hover:text-[var(--primary)] min-w-[28px] text-right"
@@ -1920,19 +2004,40 @@ function CurrencyCell({ value, onSave, format = 'currency_vnd' }: { value: strin
   );
 }
 
-function MultiSelectCell({ value, onSave, options }: { value: string; onSave: (val: string) => void; options: DropdownOption[] }) {
+function MultiSelectCell({
+  value,
+  onSave,
+  options,
+  onUpdateOptions,
+}: {
+  value: string;
+  onSave: (val: string) => void;
+  options: DropdownOption[];
+  onUpdateOptions?: (opts: DropdownOption[]) => void;
+}) {
   const selected: string[] = value ? value.split(',').map((s) => s.trim()).filter(Boolean) : [];
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
 
   const toggle = (v: string) => {
     const next = selected.includes(v) ? selected.filter((s) => s !== v) : [...selected, v];
     onSave(next.join(','));
   };
 
+  const filteredOptions = options.filter(opt => 
+    opt.label.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const exactMatch = options.some(opt => 
+    opt.label.trim().toLowerCase() === search.trim().toLowerCase()
+  );
+
+  const showCreateButton = search.trim() !== '' && !exactMatch && onUpdateOptions;
+
   return (
     <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
       <div role="button" tabIndex={0}
-        className="flex items-center flex-wrap gap-0.5 cursor-pointer min-h-[22px] hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5"
+        className="flex items-center flex-wrap gap-0.5 cursor-pointer min-h-[22px] hover:bg-[var(--primary-light)] rounded px-0.5 -mx-0.5 transition-colors"
         onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((o) => !o); } }}>
         {selected.length === 0 ? (
@@ -1949,19 +2054,49 @@ function MultiSelectCell({ value, onSave, options }: { value: string; onSave: (v
       </div>
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute z-50 top-full left-0 mt-1 min-w-[160px] rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--background)] py-1">
-            {options.map((opt) => (
-              <button key={opt.value} type="button"
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--sidebar-hover)] transition-colors text-left"
-                onClick={(e) => { e.stopPropagation(); toggle(opt.value); }}>
-                <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${selected.includes(opt.value) ? 'border-[var(--primary)] bg-[var(--primary)]' : 'border-[var(--border-color)]'}`}>
-                  {selected.includes(opt.value) && <Check size={9} className="text-white" strokeWidth={3} />}
-                </span>
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
-                <span className="text-xs text-[var(--text-primary)] truncate">{opt.label}</span>
-              </button>
-            ))}
+          <div className="fixed inset-0 z-40" onClick={() => { setOpen(false); setSearch(''); }} />
+          <div className="absolute z-50 top-full left-0 mt-1 bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[180px] max-h-[250px] overflow-y-auto flex flex-col">
+            <div className="px-2 py-1 border-b border-[var(--border-color)] mb-1 shrink-0">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search or create tag..."
+                className="w-full text-xs px-2 py-1.5 rounded bg-[var(--sidebar-bg)] border border-[var(--border-color)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                autoFocus
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+            
+            <div className="overflow-y-auto flex-1 select-none">
+              {filteredOptions.map((opt) => (
+                <button key={opt.value} type="button"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[var(--sidebar-hover)] transition-colors text-left"
+                  onClick={(e) => { e.stopPropagation(); toggle(opt.value); }}>
+                  <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${selected.includes(opt.value) ? 'border-[var(--primary)] bg-[var(--primary)]' : 'border-[var(--border-color)]'}`}>
+                    {selected.includes(opt.value) && <Check size={9} className="text-white" strokeWidth={3} />}
+                  </span>
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: opt.color }} />
+                  <span className="text-xs text-[var(--text-primary)] truncate flex-1">{opt.label}</span>
+                </button>
+              ))}
+              {showCreateButton && (
+                <button
+                  className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--primary)] font-medium border-t border-[var(--border-color)] mt-1 flex items-center gap-1.5 transition-colors"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const newOpt: DropdownOption = { value: search.trim(), label: search.trim(), color: getRandomColor() };
+                    onUpdateOptions?.([...options, newOpt]);
+                    const nextSelected = [...selected, search.trim()];
+                    onSave(nextSelected.join(','));
+                    setSearch('');
+                  }}
+                >
+                  <Plus size={12} className="shrink-0" />
+                  <span className="truncate">Create tag &quot;{search.trim()}&quot;</span>
+                </button>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -2847,6 +2982,16 @@ export default function ProjectTaskTable({
   const [editingColType, setEditingColType] = useState<{ key: string; currentType: ColumnDataType } | null>(null);
   const editColNameRef = useRef<HTMLInputElement>(null);
 
+  const handleUpdateColumnOptions = useCallback((colKey: string, nextOptions: DropdownOption[]) => {
+    onColumnsChange(
+      columns.map((c) =>
+        c.key === colKey
+          ? { ...c, dropdownOptions: nextOptions, multiSelectOptions: nextOptions }
+          : c
+      )
+    );
+  }, [columns, onColumnsChange]);
+
   const handleColContextMenu = (e: React.MouseEvent, col: ColumnConfig) => {
     e.preventDefault();
     const protectedKeys = ['task_number', 'title'];
@@ -3288,7 +3433,14 @@ export default function ProjectTaskTable({
             return <TimeCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
           }
           if (dt === 'dropdown' && col.dropdownOptions) {
-            return <CustomDropdownCell value={val} options={col.dropdownOptions} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+            return (
+              <CustomDropdownCell
+                value={val}
+                options={col.dropdownOptions}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+                onUpdateOptions={(opts) => handleUpdateColumnOptions(col.key, opts)}
+              />
+            );
           }
           if (dt === 'number') {
             return <NumberCell value={val} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
@@ -3319,7 +3471,14 @@ export default function ProjectTaskTable({
           }
           if (dt === 'multi_select') {
             const opts = col.multiSelectOptions ?? col.dropdownOptions ?? [];
-            return <MultiSelectCell value={val} options={opts} onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)} />;
+            return (
+              <MultiSelectCell
+                value={val}
+                options={opts}
+                onSave={(v) => onUpdateCustomField?.(task.id, col.key, v)}
+                onUpdateOptions={(opts) => handleUpdateColumnOptions(col.key, opts)}
+              />
+            );
           }
           return (
             <EditableCell
@@ -3793,7 +3952,7 @@ export default function ProjectTaskTable({
         <>
           <div className="fixed inset-0 z-[100]" onClick={resetAddCol} />
           <div
-            className="fixed z-[101] w-[260px] bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden"
+            className="fixed z-[101] w-[260px] bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] overflow-hidden"
             style={{
               top: (addColBtnRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
               left: Math.min(
@@ -3803,60 +3962,62 @@ export default function ProjectTaskTable({
             }}
           >
             {addColStep === 'type' && (
-              <div className="p-2">
-                <div className="px-2 py-1.5 text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
+              <div className="p-2 flex flex-col">
+                <div className="px-2 py-1.5 text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wide">
                   Column type
                 </div>
-                {([
-                  { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
-                  { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
-                  { type: 'number' as ColumnDataType, icon: <Hash size={14} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
-                  { type: 'currency' as ColumnDataType, icon: <span className="text-[14px] font-bold text-emerald-600 leading-none">₫</span>, label: 'Currency', desc: 'VND / USD with formatting' },
-                  { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={14} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
-                  { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
-                  { type: 'email' as ColumnDataType, icon: <span className="text-[13px] font-bold text-blue-500 leading-none">@</span>, label: 'Email', desc: 'Email address (mailto link)' },
-                  { type: 'phone' as ColumnDataType, icon: <span className="text-[13px] font-bold text-green-600 leading-none">#</span>, label: 'Phone', desc: 'Phone number (tel link)' },
-                  { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
-                  { type: 'time' as ColumnDataType, icon: <Timer size={14} className="text-indigo-500" />, label: 'Time', desc: 'HH:mm clock time' },
-                  { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
-                  { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
-                  { type: 'multi_select' as ColumnDataType, icon: <List size={14} className="text-pink-500" />, label: 'Multi-Select', desc: 'Multiple tags at once' },
-                  { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[14px]">★</span>, label: 'Rating', desc: 'Star rating (1–5)' },
-                  { type: 'progress' as ColumnDataType, icon: <span className="text-[11px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress', desc: '0–100% progress bar' },
-                  { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-purple-500 inline-block" />, label: 'Color Label', desc: 'Color swatch picker' },
-                ]).map((t) => (
-                  <button
-                    key={t.type}
-                    type="button"
-                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-blue-50 rounded-lg transition-colors"
-                    onClick={() => { setAddColType(t.type); setAddColStep(t.type === 'dropdown' || t.type === 'multi_select' ? 'dropdown-setup' : 'name'); }}
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
-                      {t.icon}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-gray-800">{t.label}</div>
-                      <div className="text-[10px] text-gray-400">{t.desc}</div>
-                    </div>
-                  </button>
-                ))}
+                <div className="space-y-0.5 max-h-[300px] overflow-y-auto pr-1">
+                  {([
+                    { type: 'task' as ColumnDataType, icon: <FileText size={14} className="text-blue-500" />, label: 'Task', desc: 'Linked task reference' },
+                    { type: 'text' as ColumnDataType, icon: <Type size={14} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                    { type: 'number' as ColumnDataType, icon: <Hash size={14} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
+                    { type: 'currency' as ColumnDataType, icon: <span className="text-[14px] font-bold text-emerald-600 leading-none">₫</span>, label: 'Currency', desc: 'VND / USD with formatting' },
+                    { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={14} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
+                    { type: 'url' as ColumnDataType, icon: <Link size={14} className="text-sky-500" />, label: 'URL', desc: 'Clickable link' },
+                    { type: 'email' as ColumnDataType, icon: <span className="text-[13px] font-bold text-blue-500 leading-none">@</span>, label: 'Email', desc: 'Email address (mailto link)' },
+                    { type: 'phone' as ColumnDataType, icon: <span className="text-[13px] font-bold text-green-600 leading-none">#</span>, label: 'Phone', desc: 'Phone number (tel link)' },
+                    { type: 'date' as ColumnDataType, icon: <Calendar size={14} className="text-green-500" />, label: 'Date', desc: 'Date picker' },
+                    { type: 'time' as ColumnDataType, icon: <Timer size={14} className="text-indigo-500" />, label: 'Time', desc: 'HH:mm clock time' },
+                    { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
+                    { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
+                    { type: 'multi_select' as ColumnDataType, icon: <List size={14} className="text-pink-500" />, label: 'Multi-Select', desc: 'Multiple tags at once' },
+                    { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[14px]">★</span>, label: 'Rating', desc: 'Star rating (1–5)' },
+                    { type: 'progress' as ColumnDataType, icon: <span className="text-[11px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress', desc: '0–100% progress bar' },
+                    { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-purple-500 inline-block" />, label: 'Color Label', desc: 'Color swatch picker' },
+                  ]).map((t) => (
+                    <button
+                      key={t.type}
+                      type="button"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors"
+                      onClick={() => { setAddColType(t.type); setAddColStep(t.type === 'dropdown' || t.type === 'multi_select' ? 'dropdown-setup' : 'name'); }}
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-[var(--sidebar-bg)] flex items-center justify-center shrink-0">
+                        {t.icon}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--text-primary)]">{t.label}</div>
+                        <div className="text-[10px] text-[var(--text-tertiary)]">{t.desc}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
             {addColStep === 'name' && (
               <div className="p-3 space-y-2">
-                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Column name</div>
+                <div className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wide">Column name</div>
                 <input
                   type="text"
                   value={addColLabel}
                   onChange={(e) => setAddColLabel(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitAddCol(); if (e.key === 'Escape') resetAddCol(); }}
                   placeholder="Enter column name..."
-                  className="text-xs w-full border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                  className="text-xs w-full border border-[var(--border-color)] bg-[var(--sidebar-bg)] text-[var(--text-primary)] rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[var(--primary-light)] focus:border-transparent"
                   autoFocus
                 />
                 <div className="flex items-center gap-2">
-                  <button type="button" className="text-xs px-3 py-1.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
+                  <button type="button" className="text-xs px-3 py-1.5 text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
                   <button type="button" disabled={!addColLabel.trim()} className="flex-1 text-xs px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 font-medium transition-colors" onClick={commitAddCol}>
                     Add column
                   </button>
@@ -3866,24 +4027,24 @@ export default function ProjectTaskTable({
 
             {addColStep === 'dropdown-setup' && (
               <div className="p-3 space-y-2">
-                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Column name</div>
+                <div className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wide">Column name</div>
                 <input
                   type="text"
                   value={addColLabel}
                   onChange={(e) => setAddColLabel(e.target.value)}
                   placeholder="Enter column name..."
-                  className="text-xs w-full border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                  className="text-xs w-full border border-[var(--border-color)] bg-[var(--sidebar-bg)] text-[var(--text-primary)] rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[var(--primary-light)] focus:border-transparent"
                   autoFocus
                 />
-                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide pt-1">
+                <div className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wide pt-1">
                   {addColType === 'multi_select' ? 'Tags / Options' : 'Options'}
                 </div>
                 <div className="space-y-1 max-h-[120px] overflow-y-auto">
                   {dropdownItems.map((item, i) => (
                     <div key={i} className="flex items-center gap-1.5 px-1">
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                      <span className="text-xs flex-1 truncate text-gray-700">{item.label}</span>
-                      <button type="button" className="text-gray-400 hover:text-red-500 p-0.5" onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
+                      <span className="text-xs flex-1 truncate text-[var(--text-secondary)]">{item.label}</span>
+                      <button type="button" className="text-[var(--text-tertiary)] hover:text-red-500 p-0.5" onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
                         <X size={10} />
                       </button>
                     </div>
@@ -3894,7 +4055,7 @@ export default function ProjectTaskTable({
                     <button
                       key={c}
                       type="button"
-                      className={`w-5 h-5 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent hover:scale-105'}`}
+                      className={`w-5 h-5 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}`}
                       style={{ backgroundColor: c }}
                       onClick={() => setNewDropdownColor(c)}
                     />
@@ -3903,7 +4064,7 @@ export default function ProjectTaskTable({
                     type="color"
                     value={newDropdownColor}
                     onChange={(e) => setNewDropdownColor(e.target.value)}
-                    className="w-5 h-5 rounded-full cursor-pointer border border-gray-200 p-0"
+                    className="w-5 h-5 rounded-full cursor-pointer border border-[var(--border-color)] p-0"
                     title="Custom color"
                   />
                 </div>
@@ -3914,14 +4075,14 @@ export default function ProjectTaskTable({
                     onChange={(e) => setNewDropdownLabel(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') addDropdownItem(); }}
                     placeholder="Option label"
-                    className="text-xs flex-1 border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                    className="text-xs flex-1 border border-[var(--border-color)] bg-[var(--sidebar-bg)] text-[var(--text-primary)] rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
                   />
-                  <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2.5 py-1.5 bg-gray-100 rounded-lg hover:bg-gray-200 disabled:opacity-40 font-medium" onClick={addDropdownItem}>
+                  <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2.5 py-1.5 bg-[var(--sidebar-bg)] text-[var(--text-primary)] rounded-lg hover:bg-[var(--sidebar-hover)] disabled:opacity-40 font-medium" onClick={addDropdownItem}>
                     <Plus size={12} />
                   </button>
                 </div>
                 <div className="flex items-center gap-2 pt-1">
-                  <button type="button" className="text-xs px-3 py-1.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
+                  <button type="button" className="text-xs px-3 py-1.5 text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors" onClick={() => setAddColStep('type')}>Back</button>
                   <button
                     type="button"
                     disabled={!addColLabel.trim() || dropdownItems.length === 0}

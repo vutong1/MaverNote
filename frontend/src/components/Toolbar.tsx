@@ -460,13 +460,13 @@ export default function Toolbar({
         <DropdownPanel open={showCustomize} onClose={() => { setShowCustomize(false); setRenamingKey(null); setShowAddCol(false); }} title="Manage Columns">
           <div className="max-h-[320px] overflow-y-auto space-y-0.5">
             {columns.map((col, idx) => (
-              <div key={col.key} className="flex items-center gap-1 px-1 py-1 hover:bg-gray-50 rounded group">
-                <GripVertical size={10} className="text-gray-300 shrink-0" />
+              <div key={col.key} className="flex items-center gap-1 px-1 py-1 hover:bg-[var(--sidebar-hover)] rounded group">
+                <GripVertical size={10} className="text-[var(--text-tertiary)] shrink-0" />
                 <input
                   type="checkbox"
                   checked={col.visible}
                   onChange={(e) => onColumnsChange(columns.map((c) => (c.key === col.key ? { ...c, visible: e.target.checked } : c)))}
-                  className="rounded text-blue-500 shrink-0"
+                  className="rounded text-[var(--primary)] shrink-0"
                 />
                 {renamingKey === col.key ? (
                   <input
@@ -478,23 +478,23 @@ export default function Toolbar({
                       if (e.key === 'Enter') commitRename();
                       if (e.key === 'Escape') { setRenamingKey(null); setRenameLabel(''); }
                     }}
-                    className="text-xs flex-1 min-w-0 border border-blue-400 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-300"
+                    className="text-xs flex-1 min-w-0 border border-[var(--primary)] rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-[var(--primary-light)] bg-[var(--background)] text-[var(--text-primary)]"
                   />
                 ) : (
-                  <span className="text-xs flex-1 min-w-0 truncate">{col.label}</span>
+                  <span className="text-xs flex-1 min-w-0 truncate text-[var(--text-primary)]">{col.label}</span>
                 )}
                 <div className="flex items-center gap-0 opacity-0 group-hover:opacity-100 shrink-0">
-                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Move up" onClick={() => moveCol(col.key, -1)} disabled={idx === 0}>
+                  <button type="button" className="p-0.5 hover:bg-[var(--sidebar-hover)] rounded text-[var(--text-secondary)]" title="Move up" onClick={() => moveCol(col.key, -1)} disabled={idx === 0}>
                     <ChevronUp size={11} />
                   </button>
-                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Move down" onClick={() => moveCol(col.key, 1)} disabled={idx === columns.length - 1}>
+                  <button type="button" className="p-0.5 hover:bg-[var(--sidebar-hover)] rounded text-[var(--text-secondary)]" title="Move down" onClick={() => moveCol(col.key, 1)} disabled={idx === columns.length - 1}>
                     <ChevronDown size={11} />
                   </button>
-                  <button type="button" className="p-0.5 hover:bg-gray-200 rounded" title="Rename" onClick={() => startRename(col.key, col.label)}>
+                  <button type="button" className="p-0.5 hover:bg-[var(--sidebar-hover)] rounded text-[var(--text-secondary)]" title="Rename" onClick={() => startRename(col.key, col.label)}>
                     <Pencil size={10} />
                   </button>
                   {!isAllTasks && col.key !== 'task_number' && col.key !== 'title' && (
-                    <button type="button" className="p-0.5 hover:bg-red-100 text-red-500 rounded" title="Remove column" onClick={() => removeCol(col.key)}>
+                    <button type="button" className="p-0.5 hover:bg-[var(--danger-light)] text-[var(--danger)] rounded" title="Remove column" onClick={() => removeCol(col.key)}>
                       <Trash2 size={10} />
                     </button>
                   )}
@@ -503,19 +503,19 @@ export default function Toolbar({
             ))}
           </div>
           {!isAllTasks && (
-            <div className="mt-2 pt-2 border-t border-gray-100">
+            <div className="mt-2 pt-2 border-t border-[var(--border-color)]">
               {!showAddCol ? (
-                <button type="button" className="text-xs text-blue-600 hover:underline flex items-center gap-1" onClick={() => { setShowAddCol(true); setAddColStep('type'); }}>
+                <button type="button" className="text-xs text-[var(--primary)] hover:underline flex items-center gap-1" onClick={() => { setShowAddCol(true); setAddColStep('type'); }}>
                   <Plus size={12} /> Add Column
                 </button>
               ) : (
                 <div className="space-y-2">
                   {nativePool.length > 0 && addColStep === 'type' && (
                     <div>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Built-in fields</p>
+                      <p className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase mb-1">Built-in fields</p>
                       <div className="flex flex-wrap gap-1 mb-2">
                         {nativePool.map((c) => (
-                          <button key={c.key} type="button" className="text-[11px] px-2 py-1 bg-gray-100 hover:bg-blue-100 rounded-full" onClick={() => addNativeCol(c.key)}>
+                          <button key={c.key} type="button" className="text-[11px] px-2 py-1 bg-[var(--sidebar-bg)] text-[var(--text-secondary)] hover:bg-[var(--primary-light)] hover:text-[var(--primary)] rounded-full transition-colors" onClick={() => addNativeCol(c.key)}>
                             {c.label}
                           </button>
                         ))}
@@ -525,10 +525,10 @@ export default function Toolbar({
 
                   {addColStep === 'type' && (
                     <div>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1.5">New column type</p>
+                      <p className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase mb-1.5">New column type</p>
                       <div className="space-y-0.5 max-h-[320px] overflow-y-auto">
                         {([
-                          { type: 'text' as ColumnDataType, icon: <Type size={13} className="text-gray-500" />, label: 'Text', desc: 'Free text field' },
+                          { type: 'text' as ColumnDataType, icon: <Type size={13} className="text-[var(--text-secondary)]" />, label: 'Text', desc: 'Free text field' },
                           { type: 'number' as ColumnDataType, icon: <Hash size={13} className="text-cyan-500" />, label: 'Number', desc: 'Integer or decimal value' },
                           { type: 'currency' as ColumnDataType, icon: <span className="text-[13px] font-bold text-emerald-600 leading-none">₫</span>, label: 'Currency', desc: 'VND / USD with formatting' },
                           { type: 'checkbox' as ColumnDataType, icon: <CheckSquare size={13} className="text-teal-500" />, label: 'Checkbox', desc: 'Yes / No toggle' },
@@ -548,7 +548,7 @@ export default function Toolbar({
                           <button
                             key={t.type}
                             type="button"
-                            className="w-full flex items-center gap-2.5 px-2 py-2 text-left hover:bg-blue-50 rounded-md transition-colors"
+                            className="w-full flex items-center gap-2.5 px-2 py-2 text-left hover:bg-[var(--sidebar-hover)] rounded-md transition-colors"
                             onClick={() => {
                               setAddColType(t.type);
                               setAddColStep(t.type === 'dropdown' || t.type === 'multi_select' ? 'dropdown-setup' : 'name');
@@ -556,8 +556,8 @@ export default function Toolbar({
                           >
                             <span className="w-[13px] flex items-center justify-center shrink-0">{t.icon}</span>
                             <div>
-                              <div className="text-xs font-medium text-gray-800">{t.label}</div>
-                              <div className="text-[10px] text-gray-400">{t.desc}</div>
+                              <div className="text-xs font-medium text-[var(--text-primary)]">{t.label}</div>
+                              <div className="text-[10px] text-[var(--text-tertiary)]">{t.desc}</div>
                             </div>
                           </button>
                         ))}
@@ -567,7 +567,7 @@ export default function Toolbar({
 
                   {addColStep === 'name' && (
                     <div>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Column name</p>
+                      <p className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase mb-1">Column name</p>
                       <div className="flex items-center gap-1">
                         <input
                           type="text"
@@ -575,10 +575,10 @@ export default function Toolbar({
                           onChange={(e) => setNewColLabel(e.target.value)}
                           onKeyDown={(e) => { if (e.key === 'Enter') commitAddCustomCol(); }}
                           placeholder="Column name"
-                          className="text-xs flex-1 border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                          className="text-xs flex-1 border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-transparent"
                           autoFocus
                         />
-                        <button type="button" disabled={!newColLabel.trim()} className="text-xs px-2 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-40" onClick={commitAddCustomCol}>
+                        <button type="button" disabled={!newColLabel.trim()} className="text-xs px-2 py-1 bg-[var(--primary)] text-white rounded hover:opacity-90 disabled:opacity-40 font-semibold" onClick={commitAddCustomCol}>
                           Add
                         </button>
                       </div>
@@ -587,27 +587,27 @@ export default function Toolbar({
 
                   {addColStep === 'dropdown-setup' && (
                     <div>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">Column name</p>
+                      <p className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase mb-1">Column name</p>
                       <input
                         type="text"
                         value={newColLabel}
                         onChange={(e) => setNewColLabel(e.target.value)}
                         placeholder="Column name"
-                        className="text-xs w-full border border-gray-200 rounded px-2 py-1 mb-2 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                        className="text-xs w-full border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] rounded px-2 py-1 mb-2 focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-transparent"
                         autoFocus
                       />
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase mb-1">
+                      <p className="text-[10px] font-semibold text-[var(--text-tertiary)] uppercase mb-1">
                         {addColType === 'multi_select' ? 'Tags' : 'Options'}
                       </p>
-                      <div className="space-y-1 mb-2 max-h-[140px] overflow-y-auto">
+                      <div className="space-y-1 mb-2 max-h-[140px] overflow-y-auto pr-1">
                         {dropdownItems.map((item, i) => (
                           <div key={i} className="flex items-center gap-1.5 group/opt">
                             <div className="flex flex-col gap-0 opacity-0 group-hover/opt:opacity-100 shrink-0">
-                              <button type="button" className="p-0 text-gray-300 hover:text-gray-600 leading-none disabled:opacity-20" disabled={i === 0}
+                              <button type="button" className="p-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] leading-none disabled:opacity-20" disabled={i === 0}
                                 onClick={() => { const next = [...dropdownItems]; [next[i-1], next[i]] = [next[i], next[i-1]]; setDropdownItems(next); }}>
                                 <ChevronUp size={9} />
                               </button>
-                              <button type="button" className="p-0 text-gray-300 hover:text-gray-600 leading-none disabled:opacity-20" disabled={i === dropdownItems.length - 1}
+                              <button type="button" className="p-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] leading-none disabled:opacity-20" disabled={i === dropdownItems.length - 1}
                                 onClick={() => { const next = [...dropdownItems]; [next[i], next[i+1]] = [next[i+1], next[i]]; setDropdownItems(next); }}>
                                 <ChevronDown size={9} />
                               </button>
@@ -615,8 +615,8 @@ export default function Toolbar({
                             <span className="w-3 h-3 rounded-full shrink-0 cursor-pointer hover:opacity-80" style={{ backgroundColor: item.color }}
                               title="Click to change color"
                               onClick={() => setNewDropdownColor(item.color)} />
-                            <span className="text-xs flex-1 truncate">{item.label}</span>
-                            <button type="button" className="text-gray-400 hover:text-red-500 p-0.5 opacity-0 group-hover/opt:opacity-100"
+                            <span className="text-xs flex-1 truncate text-[var(--text-primary)]">{item.label}</span>
+                            <button type="button" className="text-[var(--text-tertiary)] hover:text-[var(--danger)] p-0.5 opacity-0 group-hover/opt:opacity-100"
                               onClick={() => setDropdownItems(dropdownItems.filter((_, j) => j !== i))}>
                               <X size={10} />
                             </button>
@@ -629,7 +629,7 @@ export default function Toolbar({
                             <button
                               key={c}
                               type="button"
-                              className={`w-4 h-4 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-gray-800 scale-110' : 'border-transparent'}`}
+                              className={`w-4 h-4 rounded-full border-2 transition-transform ${newDropdownColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent'}`}
                               style={{ backgroundColor: c }}
                               onClick={() => setNewDropdownColor(c)}
                             />
@@ -638,7 +638,7 @@ export default function Toolbar({
                             type="color"
                             value={newDropdownColor}
                             onChange={(e) => setNewDropdownColor(e.target.value)}
-                            className="w-4 h-4 rounded-full cursor-pointer border border-gray-200 p-0"
+                            className="w-4 h-4 rounded-full cursor-pointer border border-[var(--border-color)] bg-transparent p-0"
                             title="Custom color"
                           />
                         </div>
@@ -650,16 +650,16 @@ export default function Toolbar({
                           onChange={(e) => setNewDropdownLabel(e.target.value)}
                           onKeyDown={(e) => { if (e.key === 'Enter') addDropdownItem(); }}
                           placeholder="Option label"
-                          className="text-xs flex-1 border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                          className="text-xs flex-1 border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-transparent"
                         />
-                        <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 disabled:opacity-40" onClick={addDropdownItem}>
+                        <button type="button" disabled={!newDropdownLabel.trim()} className="text-xs px-2 py-1 bg-[var(--sidebar-bg)] text-[var(--text-primary)] rounded hover:bg-[var(--sidebar-hover)] disabled:opacity-40 font-bold" onClick={addDropdownItem}>
                           +
                         </button>
                       </div>
                       <button
                         type="button"
                         disabled={!newColLabel.trim() || dropdownItems.length === 0}
-                        className="mt-2 w-full text-xs px-2 py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-40 font-medium"
+                        className="mt-2 w-full text-xs px-2 py-1.5 bg-[var(--primary)] text-white rounded hover:opacity-90 disabled:opacity-40 font-semibold transition-opacity"
                         onClick={commitAddCustomCol}
                       >
                         Create Column
@@ -667,7 +667,7 @@ export default function Toolbar({
                     </div>
                   )}
 
-                  <button type="button" className="text-[11px] text-gray-500 hover:underline" onClick={resetAddCol}>Cancel</button>
+                  <button type="button" className="text-[11px] text-[var(--text-secondary)] hover:underline" onClick={resetAddCol}>Cancel</button>
                 </div>
               )}
             </div>
@@ -785,7 +785,7 @@ export default function Toolbar({
                   updated[i] = { ...f, field: e.target.value };
                   onFiltersChange(updated);
                 }}
-                className="text-xs border rounded px-1.5 py-1 flex-1"
+                className="text-xs border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] rounded px-1.5 py-1 flex-1 focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
               >
                 {columns.map((c) => (
                   <option key={c.key} value={c.key}>{c.label}</option>
@@ -798,7 +798,7 @@ export default function Toolbar({
                   updated[i] = { ...f, value: e.target.value };
                   onFiltersChange(updated);
                 }}
-                className="text-xs border rounded px-1.5 py-1 flex-1"
+                className="text-xs border border-[var(--border-color)] bg-[var(--background)] text-[var(--text-primary)] rounded px-1.5 py-1 flex-1 focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
               >
                 <option value="">All</option>
                 {f.field === 'priority' && ['Important', 'Normal', 'Low'].map((v) => <option key={v} value={v}>{v}</option>)}
@@ -806,7 +806,7 @@ export default function Toolbar({
               </select>
               <button
                 onClick={() => onFiltersChange(filters.filter((_, idx) => idx !== i))}
-                className="p-1 hover:bg-red-50 rounded text-red-400"
+                className="p-1 hover:bg-[var(--danger-light)] rounded text-[var(--danger)]"
               >
                 <X size={12} />
               </button>
@@ -814,7 +814,7 @@ export default function Toolbar({
           ))}
           <button
             onClick={() => onFiltersChange([...filters, { field: 'status', operator: 'equals', value: '' }])}
-            className="text-xs text-blue-600 hover:underline mt-1"
+            className="text-xs text-[var(--primary)] hover:underline mt-1 font-semibold"
           >
             + Add Filter
           </button>
@@ -836,7 +836,7 @@ export default function Toolbar({
           <DropdownPanel open={showGroup} onClose={() => setShowGroup(false)} title="Group By">
             <button
               onClick={() => { onGroupByChange(null); setShowGroup(false); }}
-              className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${!groupBy ? 'font-semibold text-blue-600' : ''}`}
+              className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-[var(--sidebar-hover)] ${!groupBy ? 'font-semibold text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}
             >
               None
             </button>
@@ -844,7 +844,7 @@ export default function Toolbar({
               <button
                 key={field}
                 onClick={() => { onGroupByChange(field); setShowGroup(false); }}
-                className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${groupBy === field ? 'font-semibold text-blue-600' : ''}`}
+                className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-[var(--sidebar-hover)] ${groupBy === field ? 'font-semibold text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}
               >
                 {columns.find((c) => c.key === field)?.label || field}
               </button>
@@ -867,7 +867,7 @@ export default function Toolbar({
         <DropdownPanel open={showSort} onClose={() => setShowSort(false)} title="Sort">
           <button
             onClick={() => { onSortChange(null); setShowSort(false); }}
-            className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 ${!sort ? 'font-semibold text-blue-600' : ''}`}
+            className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-[var(--sidebar-hover)] ${!sort ? 'font-semibold text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}
           >
             Default
           </button>
@@ -875,14 +875,14 @@ export default function Toolbar({
             <div key={col.key} className="flex items-center gap-1">
               <button
                 onClick={() => { onSortChange({ field: col.key, direction: 'asc' }); setShowSort(false); }}
-                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'asc' ? 'font-semibold text-blue-600' : ''}`}
+                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-[var(--sidebar-hover)] inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'asc' ? 'font-semibold text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}
               >
                 {col.label}
                 <ArrowUp size={12} className="shrink-0 opacity-70" aria-hidden />
               </button>
               <button
                 onClick={() => { onSortChange({ field: col.key, direction: 'desc' }); setShowSort(false); }}
-                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-gray-50 inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'desc' ? 'font-semibold text-blue-600' : ''}`}
+                className={`flex-1 text-left px-2 py-1.5 text-xs rounded hover:bg-[var(--sidebar-hover)] inline-flex items-center gap-1 ${sort?.field === col.key && sort.direction === 'desc' ? 'font-semibold text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}
               >
                 {col.label}
                 <ArrowDown size={12} className="shrink-0 opacity-70" aria-hidden />
