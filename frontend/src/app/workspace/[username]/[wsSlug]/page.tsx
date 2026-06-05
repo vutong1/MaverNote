@@ -1051,7 +1051,12 @@ function WorkspaceInner() {
             )}
 
             {viewMode === 'gantt' && (
-              <GanttView tasks={filteredTasks} onUpdateTask={handleUpdateTask} />
+              <GanttView
+                tasks={filteredTasks}
+                onUpdateTask={handleUpdateTask}
+                columns={columns}
+                onUpdateCustomField={handleUpdateCustomField}
+              />
             )}
           </>
         )}
