@@ -20,6 +20,7 @@ export function useCollabDoc(docId: string | null) {
   const { send, onMessage, status } = useWs();
   const ydocRef = useRef<Y.Doc | null>(null);
   const persistenceRef = useRef<IndexeddbPersistence | null>(null);
+  const [ydoc, setYdoc] = useState<Y.Doc | null>(null);
   const [connected, setConnected] = useState(false);
   const [presence, setPresence] = useState<WsPresence['users']>([]);
   const joinedRef = useRef<string | null>(null);
@@ -27,17 +28,24 @@ export function useCollabDoc(docId: string | null) {
 
   // Reset ydoc when docId changes
   useEffect(() => {
+    let doc: Y.Doc | null = null;
+    let persistence: IndexeddbPersistence | null = null;
     if (docId) {
-      ydocRef.current = new Y.Doc();
-      persistenceRef.current = new IndexeddbPersistence(`mavernote-doc-${docId}`, ydocRef.current);
-    } else {
-      ydocRef.current = null;
+      doc = new Y.Doc();
+      persistence = new IndexeddbPersistence(`mavernote-doc-${docId}`, doc);
     }
+    const t = setTimeout(() => {
+      setYdoc(doc);
+    }, 0);
+    ydocRef.current = doc;
+    persistenceRef.current = persistence;
     return () => {
-      persistenceRef.current?.destroy();
+      clearTimeout(t);
+      persistence?.destroy();
       persistenceRef.current = null;
-      ydocRef.current?.destroy();
+      doc?.destroy();
       ydocRef.current = null;
+      setYdoc(null);
     };
   }, [docId]);
 
@@ -105,7 +113,7 @@ export function useCollabDoc(docId: string | null) {
   }, [docId, status, send, onMessage]);
 
   return {
-    ydoc: ydocRef.current,
+    ydoc,
     connected,
     presence,
   };

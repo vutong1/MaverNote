@@ -19,7 +19,10 @@ export function useEntityChangeListener(
 ) {
   const { onEntityChange } = useWs();
   const cbRef = useRef(callback);
-  cbRef.current = callback;
+
+  useEffect(() => {
+    cbRef.current = callback;
+  });
 
   useEffect(() => {
     return onEntityChange((msg) => cbRef.current(msg));
