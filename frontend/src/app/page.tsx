@@ -892,8 +892,8 @@ export default function LandingPage() {
             </div>
 
             <div className="landing-nav-actions">
-              <Link href="/login" className="landing-btn-login">Login</Link>
-              <Link href="/register" className="landing-btn-primary">Get started free</Link>
+              <Link href="/login" className="landing-btn-login" prefetch={false}>Login</Link>
+              <Link href="/register" className="landing-btn-primary" prefetch={false}>Get started free</Link>
             </div>
           </div>
         </nav>
@@ -922,10 +922,10 @@ export default function LandingPage() {
 
         <Reveal delay={240}>
           <div className="landing-hero-ctas">
-            <Link href="/register" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }}>
+            <Link href="/register" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }} prefetch={false}>
               Get started
             </Link>
-            <Link href="/login" className="landing-btn-secondary" style={{ padding: '14px 32px', fontSize: 15 }}>
+            <Link href="/login" className="landing-btn-secondary" style={{ padding: '14px 32px', fontSize: 15 }} prefetch={false}>
               See how it works
             </Link>
           </div>
@@ -965,7 +965,7 @@ export default function LandingPage() {
                 <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><SettingsIcon /></span>
                 <div className="landing-preview-avatars">
                   {avatarImages.slice(0, 3).map((src, i) => (
-                    <Image key={i} src={src} alt="user" width={28} height={28} style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
+                    <Image key={i} src={src} alt="user" width={28} height={28} priority style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
                   ))}
                   <span className="count">+4</span>
                 </div>
@@ -1133,7 +1133,7 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-orange">Organize with Ease</span>
               <h2>Streamlined Task Management for Better Organization.</h2>
               <p>Simplify task management and delegation. Lists help teams quickly understand their tasks, determine priorities, and track deadlines.</p>
-              <Link href="/register" className="landing-btn-feature">
+              <Link href="/register" className="landing-btn-feature" prefetch={false}>
                 Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
@@ -1147,7 +1147,7 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-red">Visual Task Progression</span>
               <h2>Work Progression and Task Visualization</h2>
               <p>Visualize Work Progression Over Time. Effectively handle dependent, overlapping, and unscheduled tasks to create dependable team plans.</p>
-              <Link href="/register" className="landing-btn-feature">
+              <Link href="/register" className="landing-btn-feature" prefetch={false}>
                 Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
@@ -1167,7 +1167,7 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-green">Work stages</span>
               <h2>By defining each work stage, you can easily identify priorities and pinpoint any obstacles in progress.</h2>
               <p>Move tasks through customizable workflows that match your team&apos;s process. Get real-time visibility into blockers and bottlenecks.</p>
-              <Link href="/register" className="landing-btn-feature">
+              <Link href="/register" className="landing-btn-feature" prefetch={false}>
                 Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
@@ -1181,7 +1181,7 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-violet">Automated approvals</span>
               <h2>Automate processes for approvals</h2>
               <p>Set up automated workflows to route tasks for approval, notify stakeholders, and keep projects moving without manual intervention.</p>
-              <Link href="/register" className="landing-btn-feature">
+              <Link href="/register" className="landing-btn-feature" prefetch={false}>
                 Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
@@ -1222,7 +1222,7 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-primary">
+              <Link href="/register" className="landing-btn-primary" prefetch={false}>
                 Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
@@ -1287,7 +1287,7 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-secondary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+              <Link href="/register" className="landing-btn-secondary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
                 Start for Free
               </Link>
             </div>
@@ -1317,7 +1317,7 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
                 Get Started
               </Link>
             </div>
@@ -1347,7 +1347,7 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
                 Get Started
               </Link>
             </div>
@@ -1454,9 +1454,9 @@ export default function LandingPage() {
 
           <div className="landing-footer-col">
             <h5>Legal</h5>
-            <Link href="/privacy">DPA</Link>
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/privacy">Terms of service</Link>
+            <Link href="/privacy" prefetch={false}>DPA</Link>
+            <Link href="/privacy" prefetch={false}>Privacy Policy</Link>
+            <Link href="/privacy" prefetch={false}>Terms of service</Link>
           </div>
         </div>
 

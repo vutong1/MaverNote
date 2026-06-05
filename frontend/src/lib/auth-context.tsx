@@ -49,6 +49,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // /auth/refresh sets a fresh httpOnly cookie and returns the new expiry
         const { user: u, tokenExpiresAt } = await api.auth.refresh();
         setUser(u);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('mavernote:logged_in', 'true');
+        }
         cancelRefreshTimer.current();
         cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
         // Notify WS/SSE to reconnect with the fresh cookie
@@ -75,6 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // /auth/me verifies the httpOnly cookie and returns user + token expiry
         const { user: u, tokenExpiresAt } = await api.auth.me();
         setUser(u);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('mavernote:logged_in', 'true');
+        }
         if (tokenExpiresAt) {
           cancelRefreshTimer.current();
           cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
@@ -83,6 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const httpStatus = (err as Error & { httpStatus?: number }).httpStatus;
         if (httpStatus === 401 || httpStatus === 403) {
           setUser(null);
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('mavernote:logged_in');
+          }
           return;
         }
         // Network errors, 500, 502, 503, etc: keep user state, don't log out.
@@ -105,6 +114,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    // Skip checking session for guest users to prevent redundant 401 console errors
+    const wasLoggedIn = typeof window !== 'undefined' && localStorage.getItem('mavernote:logged_in') === 'true';
+    if (!wasLoggedIn) {
+      setLoading(false);
+      return;
+    }
     refresh();
     return () => { cancelRefreshTimer.current(); };
   }, [refresh]);
@@ -119,6 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw err;
     }
     setUser(result.user);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('mavernote:logged_in', 'true');
+    }
     cancelRefreshTimer.current();
     cancelRefreshTimer.current = scheduleTokenRefresh(result.tokenExpiresAt, silentRefresh);
   }, [silentRefresh]);
@@ -126,6 +144,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const completeTotpLogin = useCallback(async (temp_token: string, code: string) => {
     const { user: u, tokenExpiresAt } = await api.auth.totp.verify(temp_token, code);
     setUser(u);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('mavernote:logged_in', 'true');
+    }
     cancelRefreshTimer.current();
     cancelRefreshTimer.current = scheduleTokenRefresh(tokenExpiresAt, silentRefresh);
   }, [silentRefresh]);
@@ -139,6 +160,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     cancelRefreshTimer.current();
     try { await api.auth.logout(); } catch { /* best-effort */ }
     setUser(null);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('mavernote:logged_in');
+    }
     window.location.href = '/login';
   }, []);
 
