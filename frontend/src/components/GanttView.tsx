@@ -136,6 +136,29 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
     return { items: ordered, lastChildSet: lastSet };
   }, [tasks]);
 
+  // Find the earliest task start date in dated tasks
+  const earliestTaskDate = useMemo(() => {
+    if (ganttTasks.items.length === 0) return null;
+    let earliest = ganttTasks.items[0].start;
+    for (const item of ganttTasks.items) {
+      if (item.start < earliest) {
+        earliest = item.start;
+      }
+    }
+    return earliest;
+  }, [ganttTasks.items]);
+
+  // Auto-focus viewStart to earliest task if it is out of default viewport
+  useEffect(() => {
+    if (earliestTaskDate) {
+      const defaultStart = addDays(today, -7);
+      const defaultEnd = addDays(today, VISIBLE_DAYS - 1);
+      if (earliestTaskDate < defaultStart || earliestTaskDate > defaultEnd) {
+        setViewStart(addDays(earliestTaskDate, -3)); // Start 3 days before earliest task for breathing room
+      }
+    }
+  }, [earliestTaskDate, today]);
+
   // Build day headers grouped by month
   const days = useMemo(() => {
     return Array.from({ length: VISIBLE_DAYS }, (_, i) => addDays(viewStart, i));
