@@ -344,15 +344,31 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
                       background: rowIdx % 2 === 0 ? 'var(--card-bg-solid)' : 'var(--sidebar-hover)',
                     }}
                   >
-                    {/* Column bg stripes for weekends + today */}
+                    {/* Column bg stripes and vertical grid lines for all days */}
                     {days.map((d, i) => {
-                      if (d.getDay() === 0 || d.getDay() === 6) {
-                        return <div key={i} style={{ position: 'absolute', left: i * DAY_WIDTH, top: 0, width: DAY_WIDTH, height: ROW_HEIGHT, background: 'rgba(0,0,0,0.03)', borderRight: '1px solid var(--border-color)' }} />;
-                      }
-                      if (i === todayOffset) {
-                        return <div key={i} style={{ position: 'absolute', left: i * DAY_WIDTH, top: 0, width: DAY_WIDTH, height: ROW_HEIGHT, background: 'var(--primary-light)', opacity: 0.4, borderRight: '1px solid var(--border-color)' }} />;
-                      }
-                      return null;
+                      const isToday = i === todayOffset;
+                      const isSun = d.getDay() === 0;
+                      const isSat = d.getDay() === 6;
+                      return (
+                        <div
+                          key={i}
+                          style={{
+                            position: 'absolute',
+                            left: i * DAY_WIDTH,
+                            top: 0,
+                            width: DAY_WIDTH,
+                            height: ROW_HEIGHT,
+                            borderRight: '1px solid var(--border-color)',
+                            background: isToday
+                              ? 'var(--primary-light)'
+                              : (isSun || isSat)
+                              ? 'rgba(0,0,0,0.03)'
+                              : 'transparent',
+                            opacity: isToday ? 0.4 : 1,
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      );
                     })}
 
                     {/* Bar */}
