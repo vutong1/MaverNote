@@ -313,11 +313,23 @@ router.post('/verify-email', async (req, res) => {
     const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
     const row = await queryOne('SELECT * FROM email_verification_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()', [tokenHash]);
     if (!row) return res.status(400).json({ error: 'Invalid or expired verification link' });
+    let userToEmail = null;
     await transaction(async (client) => {
-      await client.execute('UPDATE users SET email_verified = 1, updated_at = NOW() WHERE id = $1', [row.user_id]);
+      const user = await client.queryOne('SELECT email, name FROM users WHERE id = $1', [row.user_id]);
+      if (user) {
+        userToEmail = user;
+      }
+      await client.execute('UPDATE users SET email_verified = 1, approved = 1, updated_at = NOW() WHERE id = $1', [row.user_id]);
       await client.execute('UPDATE email_verification_tokens SET used_at = NOW() WHERE id = $1', [row.id]);
     });
-    res.json({ success: true, message: 'Email verified successfully.' });
+    if (userToEmail) {
+      void sendEmailEvent('auth.account_approved', {
+        to: userToEmail.email,
+        template: 'accountApproved',
+        data: { userName: userToEmail.name || userToEmail.email }
+      });
+    }
+    res.json({ success: true, message: 'Email verified and account approved successfully.' });
   } catch (err) { console.error('POST /api/auth/verify-email error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
