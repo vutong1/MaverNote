@@ -97,6 +97,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
   // Track consecutive ticket failures to apply longer backoff
   const ticketFailCount = useRef(0);
 
+  const connectRef = useRef<(() => Promise<void>) | null>(null);
+
   const connect = useCallback(async () => {
     if (typeof window === 'undefined') return;
     if (!user) return;
@@ -130,7 +132,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
         connectingRef.current = false;
         if (unmountedRef.current) return;
         const backoff = Math.min(2000 * Math.pow(2, ticketFailCount.current - 1), 60000);
-        reconnectTimer.current = setTimeout(() => connect(), backoff);
+        reconnectTimer.current = setTimeout(() => connectRef.current?.(), backoff);
         return;
       }
     }
@@ -186,7 +188,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
           reconnectTimer.current = setTimeout(() => {
             reconnectAttempts.current = 0;
             reconnectDelay.current = 1000;
-            connect();
+            connectRef.current?.();
           }, 60000);
           return;
         }
@@ -194,7 +196,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
         reconnectAttempts.current++;
         const delay = reconnectDelay.current;
         reconnectDelay.current = Math.min(delay * 2, 30000);
-        reconnectTimer.current = setTimeout(() => connect(), delay);
+        reconnectTimer.current = setTimeout(() => connectRef.current?.(), delay);
       };
 
       ws.onerror = () => {
@@ -207,15 +209,21 @@ export function WsProvider({ children }: { children: ReactNode }) {
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
+
+  useEffect(() => {
     if (!user) {
       // Not logged in — close any existing connection
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       wsRef.current?.close();
       wsRef.current = null;
-      setStatus('disconnected');
-      setUserId(null);
+      const t = setTimeout(() => {
+        setStatus('disconnected');
+        setUserId(null);
+      }, 0);
       listenersRef.current = new Map();
-      return;
+      return () => clearTimeout(t);
     }
 
     // Reset unmounted flag so reconnection works after re-login without full page reload
@@ -224,7 +232,9 @@ export function WsProvider({ children }: { children: ReactNode }) {
     reconnectDelay.current = 1000;
     reconnectAttempts.current = 0;
 
-    connect();
+    const t = setTimeout(() => {
+      connectRef.current?.();
+    }, 0);
 
     // When auth refreshes, reconnect with a fresh ticket
     const onAuthRefreshed = () => {
@@ -235,6 +245,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('mavernote:auth-refreshed', onAuthRefreshed);
 
     return () => {
+      clearTimeout(t);
       unmountedRef.current = true;
       window.removeEventListener('mavernote:auth-refreshed', onAuthRefreshed);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);

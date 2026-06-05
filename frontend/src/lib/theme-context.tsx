@@ -64,10 +64,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (stored === 'dark' || stored === 'light' || stored === 'system') {
       pref = stored;
     }
-    setThemeState(pref);
     const sys = getSystemIsDark();
-    setSystemIsDark(sys);
+    
+    // Set theme and system state on mount asynchronously to prevent warning
+    const t = setTimeout(() => {
+      setThemeState(pref);
+      setSystemIsDark(sys);
+    }, 0);
+    
     document.documentElement.setAttribute('data-theme', resolvePreference(pref, sys));
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -75,8 +81,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => setSystemIsDark(mq.matches);
     mq.addEventListener('change', onChange);
-    setSystemIsDark(mq.matches);
-    return () => mq.removeEventListener('change', onChange);
+    
+    const t = setTimeout(() => {
+      setSystemIsDark(mq.matches);
+    }, 0);
+    
+    return () => {
+      mq.removeEventListener('change', onChange);
+      clearTimeout(t);
+    };
   }, [theme]);
 
   const setTheme = useCallback((next: ThemePreference) => {
