@@ -237,13 +237,24 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
                       </div>
                     ))}
                     <div className="flex items-center flex-1 min-w-0 px-1.5 gap-1.5 justify-between">
-                      <span
-                        className="truncate text-[12px] font-medium"
-                        style={{ color: 'var(--text-primary)' }}
-                        title={task.title}
-                      >
-                        {task.title}
-                      </span>
+                      <div className="flex flex-col justify-center min-w-0 flex-1 gap-0.5">
+                        <span
+                          className="truncate text-[12px] font-semibold"
+                          style={{ color: 'var(--text-primary)' }}
+                          title={task.title}
+                        >
+                          {task.title}
+                        </span>
+                        <span style={{ fontSize: 9, color: 'var(--text-tertiary)' }}>
+                          {(() => {
+                            const s = parseTaskDateFlexible(taskStartStr(task)) ?? parseTaskDateFlexible(task.estimate_deadline);
+                            const e = parseTaskDateFlexible(task.estimate_deadline) ?? s;
+                            if (!s || !e) return '—';
+                            const fmt = (d: Date) => `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear().toString().slice(-2)}`;
+                            return `${fmt(s)} - ${fmt(e)}`;
+                          })()}
+                        </span>
+                      </div>
                       {(() => {
                         const progressPercent = getTaskProgress(task);
                         return (
