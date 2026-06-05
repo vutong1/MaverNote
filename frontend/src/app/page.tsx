@@ -1,101 +1,743 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import {
-  CheckSquare, Zap, Users, Brain, ArrowRight, LayoutDashboard, Calendar, Kanban,
-  Bot, Heart, DollarSign, Clock, ShieldCheck, History, Link as LinkIcon, Repeat,
-  Layers, Globe, Share2, Database, Bell, Target, Star, BarChart2,
-  ListTodo, FileText, Wallet, TrendingUp, Focus, Fingerprint, Lock, EyeOff, Server,
-  Sparkles, ChevronRight, Play, Check, MousePointerClick,
-  Monitor, Smartphone, Laptop, Apple,
-} from 'lucide-react';
+import './landing.css';
 
-/* ─── Scroll-reveal hook ──────────────────────────────────────────────── */
+/* ─── Scroll-reveal hook ──────────────────────────────────────────── */
 function useReveal() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver(
-      ([e]) => { if (e.isIntersecting) { el.classList.add('landed'); io.unobserve(el); } },
-      { threshold: 0.15 },
+      ([e]) => { if (e.isIntersecting) { el.classList.add('visible'); io.unobserve(el); } },
+      { threshold: 0.12 },
     );
     io.observe(el);
     return () => io.disconnect();
   }, []);
   return ref;
 }
+
 function Reveal({ children, className = '', delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
   const ref = useReveal();
   return (
-    <div
-      ref={ref}
-      className={`reveal-up ${className}`}
-      style={{ transitionDelay: `${delay}ms` }}
-    >
+    <div ref={ref} className={`landing-reveal ${className}`} style={{ transitionDelay: `${delay}ms` }}>
       {children}
     </div>
   );
 }
 
-/* ─── Animated counter ────────────────────────────────────────────────── */
-function Counter({ value, suffix = '' }: { value: number; suffix?: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let start = 0;
-    const duration = 1200;
-    const step = (ts: number) => {
-      if (!start) start = ts;
-      const p = Math.min((ts - start) / duration, 1);
-      const ease = 1 - Math.pow(1 - p, 3);
-      el.textContent = Math.round(value * ease) + suffix;
-      if (p < 1) requestAnimationFrame(step);
-    };
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) { requestAnimationFrame(step); io.unobserve(el); }
-    }, { threshold: 0.5 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [value, suffix]);
-  return <span ref={ref}>0{suffix}</span>;
-}
+/* ─── SVG Icons ───────────────────────────────────────────────────── */
+const CheckIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
 
-/* ─── Feature bento card ──────────────────────────────────────────────── */
-function BentoCard({ icon, title, desc, accent, span = 1 }: {
-  icon: React.ReactNode; title: string; desc: string; accent: string; span?: number;
-}) {
+const PlusIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+);
+
+const ArrowRightIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
+  </svg>
+);
+
+const MessageIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+const ListIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
+  </svg>
+);
+
+const KanbanIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="9" y1="3" x2="9" y2="21" /><line x1="15" y1="3" x2="15" y2="21" />
+  </svg>
+);
+
+const TagIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
+  </svg>
+);
+
+const SettingsIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+);
+
+const HomeIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
+  </svg>
+);
+
+const MoreIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="1" /><circle cx="12" cy="5" r="1" /><circle cx="12" cy="19" r="1" />
+  </svg>
+);
+
+const SubtaskIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
+  </svg>
+);
+
+const LockIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
+
+const CheckSquareIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+  </svg>
+);
+
+const XIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 4l11.733 16h4.267l-11.733 -16h-4.267z" /><path d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772" />
+  </svg>
+);
+
+/* ─── Extra Icons for Features ───────────────────────────────────── */
+const CircleCheckIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="16" height="16" fill="currentColor" style={{ display: 'inline-block', flexShrink: 0, color: 'var(--landing-green)' }}>
+    <path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2" />
+    <path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z" />
+  </svg>
+);
+
+const ThumbsUpIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="12" height="12" fill="currentColor" style={{ display: 'inline-block', flexShrink: 0 }}>
+    <path d="M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21l12-96A24,24,0,0,0,234,80.12ZM32,112H72v88H32ZM223.94,97l-12,96a8,8,0,0,1-7.94,7H88V105.89l36.71-73.43A24,24,0,0,1,144,56V80a8,8,0,0,0,8,8h64a8,8,0,0,1,7.94,9Z" />
+  </svg>
+);
+
+const DocumentIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'inline-block', flexShrink: 0 }}>
+    <path d="M216,40H40A16,16,0,0,0,24,56V184a16,16,0,0,0,16,16h60.43l13.68,23.94a16,16,0,0,0,27.78,0L155.57,200H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,144H150.93a8,8,0,0,0-7,4l-16,28-16-28a8,8,0,0,0-7-4H40V56H216Z" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+/* ─── Feature Visual Components ───────────────────────────────────── */
+function PlanningTableVisual() {
+  const rows = [
+    {
+      title: 'Create messaging structure',
+      date: 'Mar 1 - 10',
+      avatar: '/landing/iTLjczQGRrbn8igTC8WGlsKrzDk.png',
+      score: '3',
+    },
+    {
+      title: 'Compose project outline',
+      date: 'Mar 5 - 15',
+      avatar: '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
+      score: null,
+    },
+    {
+      title: 'Execute startup blueprint',
+      date: 'Apr 12 - 15',
+      avatar: '/landing/zfqFn8UXaNwg9uQ8MHYFDZIJW8.png',
+      score: '4',
+      docCount: '20',
+    },
+  ];
+
   return (
-    <div
-      className={`group relative rounded-2xl border p-6 transition-all duration-300 hover:shadow-xl hover:-translate-y-0.5 overflow-hidden ${span === 2 ? 'sm:col-span-2' : ''}`}
-      style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}
-    >
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-        style={{ background: `color-mix(in srgb, ${accent} 6%, transparent)` }}
-      />
-      <div className="relative z-[1]">
-        <div
-          className="w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110"
-          style={{ background: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent }}
-        >
-          {icon}
-        </div>
-        <h4 className="text-[15px] font-semibold mb-1.5 tracking-tight">{title}</h4>
-        <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>{desc}</p>
+    <div className="landing-planning-table-container">
+      <div className="landing-planning-table-header">Planning</div>
+      <div className="landing-planning-table-body">
+        {rows.map((row, i) => (
+          <div key={i} className="landing-planning-table-row">
+            <div className="landing-planning-table-left">
+              <span className="landing-planning-check"><CircleCheckIcon /></span>
+              <span className="landing-planning-title">{row.title}</span>
+            </div>
+            <div className="landing-planning-table-right">
+              {row.score && (
+                <span className="landing-planning-badge score">
+                  <ThumbsUpIcon /> {row.score}
+                </span>
+              )}
+              {row.docCount && (
+                <span className="landing-planning-badge doc">
+                  <DocumentIcon /> {row.docCount}
+                </span>
+              )}
+              <Image src={row.avatar} alt="avatar" width={20} height={20} className="landing-planning-avatar" />
+              <span className="landing-planning-date">{row.date}</span>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
+function TimelineChartVisual() {
+  const tasks = [
+    {
+      title: 'Write campaign brief',
+      date: 'Mar 5 - 12',
+      startOffset: '15%',
+      width: '25%',
+      color: '#fc8181', // red
+    },
+    {
+      title: 'Develop messaging framework',
+      date: 'Mar 10 - 20',
+      startOffset: '30%',
+      width: '35%',
+      color: '#a68af8', // violet
+    },
+    {
+      title: 'Create marketing materials',
+      date: 'Apr 1 - 20',
+      startOffset: '55%',
+      width: '40%',
+      color: '#fabe24', // yellow
+    },
+    {
+      title: 'Review campaign assets',
+      date: 'Apr 1 - 15',
+      startOffset: '55%',
+      width: '25%',
+      color: '#60a5f9', // blue
+    },
+  ];
+
+  return (
+    <div className="landing-timeline-container">
+      <div className="landing-timeline-header">
+        <div className="landing-timeline-title">Timeline</div>
+        <div className="landing-timeline-grid-headers">
+          <span>Mar 1</span>
+          <span>Mar 10</span>
+          <span>Apr 1</span>
+          <span>Apr 15</span>
+        </div>
+      </div>
+      <div className="landing-timeline-body">
+        {/* Grid lines */}
+        <div className="landing-timeline-grid-lines">
+          <div className="grid-line" style={{ left: '30%' }} />
+          <div className="grid-line" style={{ left: '50%' }} />
+          <div className="grid-line" style={{ left: '70%' }} />
+          <div className="grid-line" style={{ left: '90%' }} />
+        </div>
+
+        {tasks.map((task, i) => (
+          <div key={i} className="landing-timeline-row">
+            <div className="landing-timeline-row-info">
+              <span className="landing-planning-check"><CircleCheckIcon /></span>
+              <span className="landing-timeline-row-title">{task.title}</span>
+            </div>
+            <div className="landing-timeline-track">
+              <div
+                className="landing-timeline-bar"
+                style={{
+                  left: task.startOffset,
+                  width: task.width,
+                  backgroundColor: task.color,
+                  boxShadow: `0 0 10px ${task.color}40`,
+                }}
+              >
+                <span className="landing-timeline-bar-label">{task.date}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WorkStagesVisual() {
+  const avatarImages = [
+    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
+    '/landing/dd62dYQNyyynWEmy6n61i7CltYc.jpg',
+    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
+  ];
+
+  return (
+    <div className="landing-stages-kanban-wrapper">
+      <div className="landing-kanban" style={{ padding: 0, gap: 12 }}>
+        {/* Doing */}
+        <div className="landing-kanban-column" style={{ minWidth: 200, flex: 1 }}>
+          <div className="landing-kanban-column-header">
+            <div className="landing-kanban-column-title">Doing <span className="landing-kanban-count">2</span></div>
+            <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+          </div>
+          <button className="landing-kanban-add">Add task <PlusIcon /></button>
+          <KanbanCard
+            tags={[{ label: 'Wireframer', cls: 'wireframer' }]}
+            title="UI Design"
+            desc="This page showing user list for this product"
+            subtaskDone={1} subtaskTotal={3}
+            progressColor="var(--landing-yellow)"
+            avatars={avatarImages}
+            overflowText="+4"
+          />
+        </div>
+
+        {/* In Review */}
+        <div className="landing-kanban-column" style={{ minWidth: 200, flex: 1 }}>
+          <div className="landing-kanban-column-header">
+            <div className="landing-kanban-column-title">In Review <span className="landing-kanban-count">2</span></div>
+            <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+          </div>
+          <button className="landing-kanban-add">Add task <PlusIcon /></button>
+          <KanbanCard
+            tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
+            title="FAQ list"
+            desc="This page showing FAQ for this product"
+            subtaskDone={3} subtaskTotal={5}
+            progressColor="var(--landing-blue)"
+            avatars={avatarImages}
+            overflowText="+4"
+          />
+          <KanbanCard
+            tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
+            title="Help center"
+            desc="This page showing helper center for this product"
+            subtaskDone={7} subtaskTotal={8}
+            progressColor="var(--landing-blue)"
+            avatars={avatarImages}
+            overflowText="+4"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AutomationVisual() {
+  return (
+    <div className="landing-automation-container">
+      <div className="landing-automation-header">Automation</div>
+      <div className="landing-automation-flow">
+        {/* Node 1: Trigger */}
+        <div className="landing-automation-node trigger">
+          <div className="landing-automation-node-icon trigger">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+          </div>
+          <div className="landing-automation-node-text">
+            <span className="label">Trigger</span>
+            <span className="val">Task status moves to <b>In Review</b></span>
+          </div>
+        </div>
+
+        {/* Link line */}
+        <div className="landing-automation-line">
+          <div className="line-flow" />
+        </div>
+
+        {/* Node 2: Action */}
+        <div className="landing-automation-node action">
+          <div className="landing-automation-node-icon action">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+          </div>
+          <div className="landing-automation-node-text">
+            <span className="label">Action</span>
+            <span className="val">Change assignee to <b>Manager</b></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UseCaseVisual({ activeTab }: { activeTab: number }) {
+  const avatarImages = [
+    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
+    '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
+    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
+  ];
+
+  if (activeTab === 0) {
+    // Marketing Teams: Timeline view
+    return (
+      <div className="landing-usecase-card">
+        {/* Header */}
+        <div className="landing-usecase-card-header">
+          <div className="landing-usecase-title-group">
+            <div className="landing-usecase-icon-box">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+            </div>
+            <span className="landing-usecase-title">Marketing Campaign Launch</span>
+          </div>
+          <div className="landing-usecase-subtabs">
+            <span>List</span>
+            <span>Board</span>
+            <span className="active">Timeline</span>
+          </div>
+        </div>
+
+        {/* Date Row */}
+        <div className="landing-usecase-timeline-dates">
+          <span className="month">February</span>
+          <div className="dates-grid">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(d => (
+              <span key={d} className="date-num">{d}</span>
+            ))}
+          </div>
+        </div>
+
+        {/* Timeline Rows */}
+        <div className="landing-usecase-timeline-rows">
+          {/* Row 1 */}
+          <div className="landing-usecase-timeline-row">
+            <span className="row-label">Landing page</span>
+            <div className="track-bar-container">
+              <div className="track-bar purple" style={{ left: '10%', width: '40%' }}>
+                <Image src={avatarImages[0]} alt="avatar" width={16} height={16} />
+                <span className="bar-text">Design wireframes</span>
+              </div>
+            </div>
+          </div>
+          {/* Row 2 */}
+          <div className="landing-usecase-timeline-row">
+            <span className="row-label">Final edit endorsement</span>
+            <div className="track-bar-container">
+              <div className="track-bar orange" style={{ left: '30%', width: '40%' }}>
+                <Image src={avatarImages[1]} alt="avatar" width={16} height={16} />
+                <span className="bar-text">Due Feb 1</span>
+              </div>
+            </div>
+          </div>
+          {/* Row 3 */}
+          <div className="landing-usecase-timeline-row">
+            <span className="row-label">Final edit endorsement</span>
+            <div className="track-bar-container">
+              <div className="track-bar blue" style={{ left: '50%', width: '40%' }}>
+                <Image src={avatarImages[2]} alt="avatar" width={16} height={16} />
+                <span className="bar-text">Review content</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 1) {
+    // IT Teams: Kanban bug/incident tracker
+    return (
+      <div className="landing-usecase-card">
+        <div className="landing-usecase-card-header">
+          <div className="landing-usecase-title-group">
+            <div className="landing-usecase-icon-box alert">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+            </div>
+            <span className="landing-usecase-title">Incident Tracker</span>
+          </div>
+          <div className="landing-usecase-subtabs">
+            <span>List</span>
+            <span className="active">Board</span>
+            <span>Timeline</span>
+          </div>
+        </div>
+
+        <div className="landing-usecase-board-columns">
+          {/* Column 1 */}
+          <div className="board-col">
+            <div className="board-col-header">Backlog <span className="count">1</span></div>
+            <div className="board-mini-card">
+              <div className="card-top">
+                <span className="bug-badge red">High</span>
+              </div>
+              <div className="card-title">Database CPU Spike</div>
+              <div className="card-footer">
+                <Image src={avatarImages[2]} alt="avatar" width={16} height={16} />
+              </div>
+            </div>
+          </div>
+          {/* Column 2 */}
+          <div className="board-col">
+            <div className="board-col-header">In Progress <span className="count">1</span></div>
+            <div className="board-mini-card active">
+              <div className="card-top">
+                <span className="bug-badge red">Critical</span>
+              </div>
+              <div className="card-title">Fix Memory Leak in API</div>
+              <div className="card-footer">
+                <Image src={avatarImages[0]} alt="avatar" width={16} height={16} />
+              </div>
+            </div>
+          </div>
+          {/* Column 3 */}
+          <div className="board-col">
+            <div className="board-col-header">Resolved <span className="count">2</span></div>
+            <div className="board-mini-card completed">
+              <div className="card-top">
+                <span className="bug-badge green">Resolved</span>
+              </div>
+              <div className="card-title">Broken SSO Redirect</div>
+              <div className="card-footer">
+                <Image src={avatarImages[1]} alt="avatar" width={16} height={16} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 2) {
+    // Operations: SOP list
+    return (
+      <div className="landing-usecase-card">
+        <div className="landing-usecase-card-header">
+          <div className="landing-usecase-title-group">
+            <div className="landing-usecase-icon-box operations">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+            </div>
+            <span className="landing-usecase-title">Logistics & SOP Checklist</span>
+          </div>
+          <div className="landing-usecase-subtabs">
+            <span className="active">List</span>
+            <span>Board</span>
+            <span>Timeline</span>
+          </div>
+        </div>
+
+        <div className="landing-usecase-list-items">
+          <div className="list-item checked">
+            <div className="check-box checked"><CheckIcon /></div>
+            <span className="item-text">Inventory Audit Q2</span>
+            <span className="progress-badge green">100%</span>
+          </div>
+          <div className="list-item checked">
+            <div className="check-box checked"><CheckIcon /></div>
+            <span className="item-text">Warehouse Safety Protocols</span>
+            <span className="progress-badge green">100%</span>
+          </div>
+          <div className="list-item">
+            <div className="check-box"><div className="loader-ring" /></div>
+            <span className="item-text">Vendor SLA Re-negotiations</span>
+            <span className="progress-badge yellow">45%</span>
+          </div>
+          <div className="list-item">
+            <div className="check-box"><div className="loader-ring simple" /></div>
+            <span className="item-text">Standardize Dispatch Workflows</span>
+            <span className="progress-badge text-dim">15%</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // activeTab === 3 (Project / Sprint roadmap)
+  return (
+    <div className="landing-usecase-card">
+      <div className="landing-usecase-card-header">
+        <div className="landing-usecase-title-group">
+          <div className="landing-usecase-icon-box project">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M12 2L2 7l10 5 10-5-10-5z" />
+              <path d="M2 17l10 5 10-5" />
+              <path d="M2 12l10 5 10-5" />
+            </svg>
+          </div>
+          <span className="landing-usecase-title">Sprint Board Roadmap</span>
+        </div>
+        <div className="landing-usecase-subtabs">
+          <span>List</span>
+          <span>Board</span>
+          <span className="active">Timeline</span>
+        </div>
+      </div>
+
+      <div className="landing-usecase-timeline-dates">
+        <span className="month">Sprint Weeks</span>
+        <div className="dates-grid four-weeks">
+          <span>Wk 1</span>
+          <span>Wk 2</span>
+          <span>Wk 3</span>
+          <span>Wk 4</span>
+        </div>
+      </div>
+
+      <div className="landing-usecase-timeline-rows">
+        <div className="landing-usecase-timeline-row">
+          <span className="row-label">Sprint Core features</span>
+          <div className="track-bar-container">
+            <div className="track-bar progress-style green" style={{ left: '0%', width: '60%' }}>
+              <div className="progress-fill" style={{ width: '80%' }} />
+              <span className="bar-text-on">80% Done</span>
+            </div>
+          </div>
+        </div>
+        <div className="landing-usecase-timeline-row">
+          <span className="row-label">Integration & Testing</span>
+          <div className="track-bar-container">
+            <div className="track-bar progress-style yellow" style={{ left: '40%', width: '40%' }}>
+              <div className="progress-fill" style={{ width: '20%' }} />
+              <span className="bar-text-on">20% Done</span>
+            </div>
+          </div>
+        </div>
+        <div className="landing-usecase-timeline-row">
+          <span className="row-label">Deployment & Release</span>
+          <div className="track-bar-container">
+            <div className="track-bar progress-style blue" style={{ left: '70%', width: '30%' }}>
+              <div className="progress-fill" style={{ width: '0%' }} />
+              <span className="bar-text-on">Scheduled</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PricingSproutIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M 14 0 L 4.535 0 L 4.535 9.333 C 4.535 11.911 6.654 14 9.268 14 L 9.268 4.667 L 14 4.667 Z" fill={active ? "var(--landing-green)" : "var(--landing-text-primary)"} />
+      <path d="M 4.535 9.333 C 4.535 6.756 6.654 4.667 9.268 4.667 L 9.268 14 C 6.654 14 4.535 11.911 4.535 9.333 Z" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.15)"} />
+      <path d="M 0 0 L 4.535 0 L 4.535 0.194 C 4.535 2.664 2.505 4.667 0 4.667 Z" fill={active ? "var(--landing-green)" : "var(--landing-text-primary)"} />
+    </svg>
+  );
+}
+
+function TestimonialCard({ quote, author, role, avatar }: { quote: string; author: string; role: string; avatar: string }) {
+  return (
+    <div className="landing-testimonial-card">
+      <div className="landing-testimonial-pattern" />
+      <p className="landing-testimonial-text">“{quote}”</p>
+      <div className="landing-testimonial-author">
+        <div className="landing-testimonial-avatar">
+          <Image src={avatar} alt={author} width={36} height={36} style={{ objectFit: 'cover', borderRadius: '50%' }} />
+        </div>
+        <div className="landing-testimonial-info">
+          <h4 className="landing-testimonial-name">{author}</h4>
+          <p className="landing-testimonial-role">{role}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Kanban Card Component ───────────────────────────────────────── */
+function KanbanCard({ tags, title, desc, subtaskDone, subtaskTotal, progressColor, avatars, overflowText }: {
+  tags: { label: string; cls: string }[];
+  title: string;
+  desc: string;
+  subtaskDone: number;
+  subtaskTotal: number;
+  progressColor: string;
+  avatars: string[];
+  overflowText?: string;
+}) {
+  return (
+    <div className="landing-kanban-card">
+      <div className="landing-kanban-tags">
+        {tags.map((t) => (
+          <span key={t.label} className={`landing-tag ${t.cls}`}>
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
+            {t.label}
+          </span>
+        ))}
+        <span style={{ marginLeft: 'auto', cursor: 'pointer', color: 'var(--landing-text-dim)' }}>
+          <MoreIcon />
+        </span>
+      </div>
+      <div className="landing-kanban-card-title">{title}</div>
+      <div className="landing-kanban-card-desc">{desc}</div>
+      <div className="landing-kanban-card-subtask">
+        <SubtaskIcon />
+        <span className="landing-kanban-card-subtask-text">Sub task</span>
+        <span className="landing-kanban-card-subtask-count">{subtaskDone}/{subtaskTotal}</span>
+      </div>
+      <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.08)', marginBottom: 12, overflow: 'hidden' }}>
+        <div style={{ width: `${(subtaskDone / subtaskTotal) * 100}%`, height: '100%', borderRadius: 2, background: progressColor }} />
+      </div>
+      <div className="landing-kanban-card-footer">
+        <div className="landing-kanban-card-comments">
+          <MessageIcon /> 12
+        </div>
+        <div className="landing-kanban-card-avatars">
+          {avatars.map((src, i) => (
+            <Image key={i} src={src} alt="avatar" width={24} height={24} style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card-hover)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
+          ))}
+          {overflowText && (
+            <span className="landing-kanban-card-avatar-overflow">
+              {overflowText}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── FAQ Item Component ──────────────────────────────────────────── */
+function FaqItem({ question, answer }: { question: string; answer: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`landing-faq-item ${open ? 'open' : ''}`}>
+      <button className="landing-faq-question" onClick={() => setOpen(!open)}>
+        {question}
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+        </svg>
+      </button>
+      <div className="landing-faq-answer">
+        <p>{answer}</p>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════ */
+/*  MAIN LANDING PAGE                                                */
+/* ═══════════════════════════════════════════════════════════════════ */
 export default function LandingPage() {
   const { user, loading: authLoading } = useAuth();
   const { currentWorkspace, loading: wsLoading } = useWorkspace();
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState(0);
 
   useEffect(() => {
     if (authLoading || wsLoading) return;
@@ -104,27 +746,13 @@ export default function LandingPage() {
     }
   }, [authLoading, wsLoading, user, currentWorkspace, router]);
 
-  /* Radial hover glow for bento cards */
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      const card = (e.target as HTMLElement).closest('.group');
-      if (!card) return;
-      const r = card.getBoundingClientRect();
-      (card as HTMLElement).style.setProperty('--mouse-x', `${e.clientX - r.left}px`);
-      (card as HTMLElement).style.setProperty('--mouse-y', `${e.clientY - r.top}px`);
-    };
-    document.addEventListener('mousemove', handler);
-    return () => document.removeEventListener('mousemove', handler);
-  }, []);
-
   if (authLoading || wsLoading) {
     return (
-      <div className="flex h-screen items-center justify-center" style={{ background: 'var(--background)' }}>
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg bg-[var(--primary)]">
-            <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-          </div>
+      <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center', background: '#09090f' }}>
+        <div style={{ width: 48, height: 48, borderRadius: 14, background: '#7808ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: 20, height: 20, border: '2px solid white', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
         </div>
+        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
       </div>
     );
   }
@@ -134,605 +762,710 @@ export default function LandingPage() {
     return null;
   }
 
+  const avatarImages = [
+    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
+    '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
+    '/landing/MERjg8hlRV3juxAX1aCaOgI9KHo.png',
+    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
+  ];
+
+  const testimonials = [
+    {
+      quote: "MaverNote has revolutionized my productivity at Tech Innovators. I get more done in less time!",
+      author: "David Johnson",
+      role: "Founder, Tech Innovators",
+      avatar: "/landing/SiHj8IXtMQ0A70pTrI5LN5msw.jpg",
+    },
+    {
+      quote: "I can't imagine managing my tasks at ABC Inc. without MaverNote. It's a game-changer!",
+      author: "Sarah Johnson",
+      role: "Project Manager, Success INC",
+      avatar: "/landing/iTLjczQGRrbn8igTC8WGlsKrzDk.png",
+    },
+    {
+      quote: "MaverNote is my go-to task manager at Tech Innovators. It keeps me organized and on track every day.",
+      author: "Emily Smith",
+      role: "Ceo-Founder, Tech Innovators",
+      avatar: "/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg",
+    },
+    {
+      quote: "I love the simplicity and power of MaverNote at Global Solutions. It's perfect for both work and personal tasks.",
+      author: "Jenny Parker",
+      role: "Designer, Creative Designs",
+      avatar: "/landing/vO4Lehy8EUVUWZLoikaQ86PqE.jpg",
+    },
+    {
+      quote: "MaverNote's user-friendly interface at Creative Designs makes task management a breeze. Highly recommended!",
+      author: "Mark Thompson",
+      role: "CEO, Global Solutions",
+      avatar: "/landing/dd62dYQNyyynWEmy6n61i7CltYc.jpg",
+    },
+    {
+      quote: "MaverNote's features are top-notch at Achieve Success Inc. It's the best tool for keeping my team on target.",
+      author: "John Deo",
+      role: "Founder, Carter's Boutique",
+      avatar: "/landing/zfqFn8UXaNwg9uQ8MHYFDZIJW8.png",
+    },
+  ];
+
+  const freeFeatures = [
+    'Max 3 Workspaces',
+    'Core Kanban boards (To Do, Doing, Done)',
+    'Standard Notes & checklists',
+    'Personal CRM (up to 20 contacts)',
+    '100MB File storage',
+    'Standard support',
+  ];
+
+  const proFeatures = [
+    'Everything in FREE, plus:',
+    'Unlimited Workspaces & Task Boards',
+    'Sprints & Sprint Roadmaps',
+    'Study Hub (Recall, cards, quizzes)',
+    'Time Visual Analytics & heatmaps',
+    'Personal Finance & Money Flow tracking',
+    'Asset Management logger',
+    'Life Calendar grids',
+    '10GB File storage',
+    'Priority support',
+  ];
+
+  const promaxFeatures = [
+    'Everything in PRO, plus:',
+    'Autonomous AI-Agents Org Chart',
+    'You Are The CEO executive dashboard',
+    'Email Automations & Alert triggers',
+    'Sync Connectors (GitHub, Slack, etc.)',
+    'Admin Centralized Console',
+    '100GB File storage',
+    'Dedicated account manager & 24/7 SLA',
+  ];
+
+
+  const useCaseTabs = ['Marketing teams', 'IT Teams', 'Operations', 'Project'];
+  const useCaseItems = [
+    [
+      'Deliver impactful marketing strategies',
+      'Collaborate on cross-team work for campaigns',
+      'Help teams quickly refocus around shifting priorities',
+      'Automate processes for approvals',
+    ],
+    [
+      'Streamline incident management workflows',
+      'Track and resolve technical debt efficiently',
+      'Coordinate cross-team deployments seamlessly',
+      'Automate CI/CD pipeline monitoring',
+    ],
+    [
+      'Optimize supply chain and logistics workflows',
+      'Standardize operating procedures across teams',
+      'Monitor KPIs and operational metrics in real-time',
+      'Reduce bottlenecks with automated task routing',
+    ],
+    [
+      'Plan sprints and track progress with ease',
+      'Visualize dependencies across workstreams',
+      'Keep stakeholders aligned with real-time updates',
+      'Manage resources and capacity effectively',
+    ],
+  ];
+
   return (
-    <div className="min-h-screen overflow-x-hidden" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
-      {/* ── inline styles for animations ── */}
-      <style>{`
-        .reveal-up{opacity:0;transform:translateY(28px);transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
-        .reveal-up.landed{opacity:1;transform:translateY(0)}
-      `}</style>
-
+    <div className="landing-page">
       {/* ═══════════ NAV ═══════════ */}
-      <header
-        className="fixed-header-full fixed top-0 inset-x-0 z-50 border-b"
-        style={{
-          background: 'color-mix(in srgb, var(--background) 80%, transparent)',
-          backdropFilter: 'blur(16px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(16px) saturate(180%)',
-          borderColor: 'color-mix(in srgb, var(--border-color) 60%, transparent)',
-        }}
-      >
-        <div className="max-w-[1200px] mx-auto px-6 h-[56px] flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-[10px] flex items-center justify-center bg-[var(--primary)] shadow-lg shadow-[var(--primary)]/20 transition-transform group-hover:scale-105">
-              <CheckSquare className="w-4 h-4 text-white" />
-            </div>
-            <span className="text-[16px] font-bold tracking-tight">MaverNote</span>
-          </Link>
-          <nav className="flex items-center gap-2">
-            <Link
-              href="/login"
-              className="text-[13px] font-medium px-4 py-2 rounded-xl transition-all hover:bg-[var(--sidebar-hover)]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/register"
-              className="text-[13px] font-semibold px-5 py-2 rounded-xl text-white transition-all hover:brightness-110 shadow-lg shadow-[var(--primary)]/25"
-              style={{ background: 'var(--primary)' }}
-            >
-              Get started free
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      {/* ═══════════ HERO ═══════════ */}
-      <section className="relative pt-32 pb-4 sm:pt-44 sm:pb-8">
-        <div className="max-w-[1200px] mx-auto px-6 text-center">
-          <Reveal>
-            <div className="shimmer-text text-[40px] font-extrabold tracking-[0.15em] uppercase mb-8">
+      <Reveal>
+        <nav className="landing-nav">
+          <div className="landing-nav-inner">
+            <Link href="/" className="landing-nav-logo">
+              <div className="landing-nav-logo-icon">
+                <CheckSquareIcon />
+              </div>
               MaverNote
-            </div>
-          </Reveal>
+            </Link>
 
-          <Reveal delay={80}>
-            <h1 className="text-[clamp(38px,7vw,72px)] font-extrabold tracking-[-0.035em] leading-[1.08] mb-6">
-              Manage everything.
-              <br />
-              <span style={{ color: 'var(--primary)' }}>
-                Think clearly.
-              </span>
-            </h1>
-          </Reveal>
-
-          <Reveal delay={160}>
-            <p className="text-[17px] sm:text-[19px] max-w-[580px] mx-auto mb-11 leading-[1.75]" style={{ color: 'var(--text-secondary)' }}>
-              Tasks, docs, finance, life goals, and relationships — all in one AI-powered workspace. Built for people who ship.
-            </p>
-          </Reveal>
-
-          <Reveal delay={240}>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-5">
-              <Link
-                href="/register"
-                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-3.5 rounded-2xl text-white transition-all hover:opacity-90 shadow-lg"
-                style={{ background: 'var(--primary)' }}
-              >
-                Start for free
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 text-[14px] font-medium px-7 py-3.5 rounded-2xl border transition-all hover:bg-[var(--sidebar-hover)]"
-                style={{ color: 'var(--text-primary)', borderColor: 'var(--border-color)' }}
-              >
-                <Play className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-                Sign in to workspace
-              </Link>
-            </div>
-            <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Freemium</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Open Source</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
-            </p>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* ═══════════ APP PREVIEW ═══════════ */}
-      <section className="max-w-[1200px] mx-auto px-6 pt-12 pb-28">
-        <Reveal delay={300}>
-          <div className="grid lg:grid-cols-5 gap-4" style={{ minHeight: 380, background: 'var(--card-bg-solid)', borderRadius: 24, padding: 20, boxShadow: '0 8px 40px rgba(0,0,0,0.10), 0 2px 12px rgba(0,0,0,0.06)', border: '1px solid var(--border-color)' }}>
-            {/* ── Main: Table View ── */}
-            <div
-              className="lg:col-span-3 rounded-2xl border overflow-hidden flex flex-col"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-            >
-              {/* Titlebar */}
-              <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
-                <div className="flex gap-1.5">
-                  <div className="w-[10px] h-[10px] rounded-full bg-[#ff5f57]" />
-                  <div className="w-[10px] h-[10px] rounded-full bg-[#febc2e]" />
-                  <div className="w-[10px] h-[10px] rounded-full bg-[#28c840]" />
-                </div>
-                <div className="flex-1 flex justify-center">
-                  <span className="text-[10px] font-medium px-3 py-0.5 rounded-md" style={{ background: 'var(--background)', color: 'var(--text-tertiary)' }}>mavernote.com</span>
-                </div>
-              </div>
-              {/* Toolbar */}
-              <div className="flex items-center justify-between px-4 py-2.5 border-b" style={{ borderColor: 'var(--border-color)' }}>
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold">Master Hub</span>
-                  <span className="text-[9px] px-2 py-0.5 rounded-full font-semibold" style={{ background: 'color-mix(in srgb, var(--primary) 10%, transparent)', color: 'var(--primary)' }}>5 tasks</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  {['Table', 'Kanban', 'Calendar', 'Gantt'].map((v, i) => (
-                    <span
-                      key={v}
-                      className="text-[9px] px-2 py-0.5 rounded-md font-semibold"
-                      style={{
-                        background: i === 0 ? 'var(--primary)' : 'transparent',
-                        color: i === 0 ? 'white' : 'var(--text-tertiary)',
-                      }}
-                    >
-                      {v}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              {/* Task rows */}
-              <div className="flex-1 p-3 flex flex-col gap-1.5 overflow-hidden">
-                {[
-                  { title: 'Design new onboarding flow', status: 'In process', priority: 'High', pColor: '#ff9500', assignee: 'VT' },
-                  { title: 'Write API documentation', status: 'Todo', priority: 'Medium', pColor: '#007aff', assignee: 'AN' },
-                  { title: 'Set up CI/CD pipeline', status: 'Done', priority: 'High', pColor: '#ff9500', assignee: 'VT' },
-                  { title: 'Review Q2 metrics report', status: 'Todo', priority: 'Low', pColor: '#8e8e93', assignee: 'KL' },
-                  { title: 'Prepare sprint retrospective', status: 'In process', priority: 'Medium', pColor: '#007aff', assignee: 'AN' },
-                ].map((task) => (
-                  <div
-                    key={task.title}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg border"
-                    style={{ borderColor: 'var(--border-color)', background: 'var(--background)' }}
-                  >
-                    <div
-                      className="w-4 h-4 rounded-[5px] border-[1.5px] flex-shrink-0 flex items-center justify-center"
-                      style={{
-                        borderColor: task.status === 'Done' ? 'var(--primary)' : 'var(--border-color)',
-                        background: task.status === 'Done' ? 'var(--primary)' : 'transparent',
-                      }}
-                    >
-                      {task.status === 'Done' && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
-                    </div>
-                    <span className="text-[11px] font-medium flex-1 truncate" style={{
-                      color: task.status === 'Done' ? 'var(--text-tertiary)' : 'var(--text-primary)',
-                      textDecoration: task.status === 'Done' ? 'line-through' : 'none',
-                    }}>
-                      {task.title}
-                    </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded font-semibold"
-                      style={{ color: task.pColor, background: `color-mix(in srgb, ${task.pColor} 10%, transparent)` }}>
-                      {task.priority}
-                    </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded font-medium"
-                      style={{
-                        color: task.status === 'Done' ? '#34c759' : task.status === 'In process' ? '#ff9500' : 'var(--text-tertiary)',
-                        background: task.status === 'Done' ? 'color-mix(in srgb, #34c759 10%, transparent)' : task.status === 'In process' ? 'color-mix(in srgb, #ff9500 10%, transparent)' : 'var(--sidebar-hover)',
-                      }}>
-                      {task.status}
-                    </span>
-                    <div className="w-5 h-5 rounded-full flex items-center justify-center text-[8px] font-bold text-white flex-shrink-0" style={{ background: 'var(--primary)' }}>{task.assignee}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* ── Right column: 2 stacked panels ── */}
-            <div className="lg:col-span-2 flex flex-col gap-4">
-              {/* Kanban mini */}
-              <div
-                className="flex-1 rounded-2xl border p-4 flex flex-col"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Kanban className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-                    <span className="text-[11px] font-bold">Kanban View</span>
-                  </div>
-                  <span className="text-[9px] font-medium px-2 py-0.5 rounded-md" style={{ background: 'var(--background)', color: 'var(--text-tertiary)' }}>3 columns</span>
-                </div>
-                <div className="flex gap-2 flex-1 min-h-0">
-                  {[
-                    { col: 'Todo', color: 'var(--text-tertiary)', items: ['Research competitors', 'Write blog post'] },
-                    { col: 'In progress', color: '#ff9500', items: ['Design system v2', 'User interviews'] },
-                    { col: 'Done', color: '#34c759', items: ['Setup repo', 'Define OKRs', 'Wireframes'] },
-                  ].map((c) => (
-                    <div key={c.col} className="flex-1 flex flex-col gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <div className="w-1.5 h-1.5 rounded-full" style={{ background: c.color }} />
-                        <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>{c.col}</span>
-                        <span className="text-[8px] font-semibold ml-auto" style={{ color: 'var(--text-tertiary)' }}>{c.items.length}</span>
-                      </div>
-                      {c.items.map((item) => (
-                        <div
-                          key={item}
-                          className="px-2 py-1.5 rounded-lg border text-[9px] font-medium truncate"
-                          style={{ borderColor: 'var(--border-color)', background: 'var(--background)', color: 'var(--text-primary)' }}
-                        >
-                          {item}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* AI Quick Capture */}
-              <div
-                className="rounded-2xl border p-4"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--sidebar)' }}
-              >
-                <div className="flex items-center gap-2 mb-3">
-                  <Brain className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-                  <span className="text-[11px] font-bold">AI Quick Capture</span>
-                </div>
-                <div
-                  className="rounded-xl border px-3 py-2.5 mb-2.5 text-[11px]"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--background)', color: 'var(--text-secondary)' }}
-                >
-                  &quot;Review Q3 budget with Ana by Friday, high priority&quot;
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { label: 'Review Q3 budget', icon: '✓', color: 'var(--primary)' },
-                    { label: 'Ana', icon: '👤', color: '#5856d6' },
-                    { label: 'Friday', icon: '📅', color: '#ff9500' },
-                    { label: 'High', icon: '⚡', color: '#ff3b30' },
-                  ].map((tag) => (
-                    <span
-                      key={tag.label}
-                      className="inline-flex items-center gap-1 text-[9px] font-semibold px-2 py-0.5 rounded-md"
-                      style={{ color: tag.color, background: `color-mix(in srgb, ${tag.color} 10%, transparent)` }}
-                    >
-                      {tag.icon} {tag.label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ SOCIAL PROOF NUMBERS ═══════════ */}
-      <section className="max-w-[1200px] mx-auto px-6 pb-24">
-        <Reveal>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-            {[
-              { value: 8, suffix: '+', label: 'View modes' },
-              { value: 5, suffix: '', label: 'AI assistants' },
-              { value: 6, suffix: '', label: 'Platforms', display: 'Web+5' },
-              { value: 0, suffix: '', label: 'Data sold', display: 'Zero' },
-            ].map((s) => (
-              <div key={s.label} className="text-center py-6 px-4 rounded-2xl border" style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}>
-                <div className="text-[36px] font-extrabold tracking-tight mb-1" style={{ color: 'var(--primary)' }}>
-                  {s.display || <Counter value={s.value} suffix={s.suffix} />}
-                </div>
-                <div className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>{s.label}</div>
-              </div>
-            ))}
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ FEATURES — BENTO GRID ═══════════ */}
-      <section className="max-w-[1200px] mx-auto px-6 pb-28">
-        {/* AI section */}
-        <Reveal>
-          <div className="text-center mb-14">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
-              style={{ color: '#af52de', borderColor: 'color-mix(in srgb, #af52de 25%, transparent)', background: 'color-mix(in srgb, #af52de 6%, transparent)' }}>
-              <Brain className="w-3.5 h-3.5" />
-              AI-Powered
-            </div>
-            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Intelligence built in, not bolted on</h2>
-            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Every part of MaverNote is enhanced by AI — from capturing tasks to managing money to nurturing relationships.
-            </p>
-          </div>
-        </Reveal>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
-          {[
-            { icon: <Brain className="w-5 h-5" />, title: 'AI Quick Capture', desc: 'Type naturally. AI extracts title, priority, deadline, and assignee in real time.', accent: '#af52de', span: 2 },
-            { icon: <Bot className="w-5 h-5" />, title: 'AI Agents', desc: 'Custom AI assistants for any workflow — summaries, analysis, and automated reasoning.', accent: '#007aff' },
-            { icon: <Bell className="w-5 h-5" />, title: 'Smart Reminders', desc: 'Context-aware reminders that adapt to your schedule and priorities.', accent: '#ff9500' },
-            { icon: <Wallet className="w-5 h-5" />, title: 'Money AI', desc: 'Chat with your financial data — ask about patterns, budgets, and forecasts.', accent: '#34c759' },
-            { icon: <Heart className="w-5 h-5" />, title: 'Relationship AI', desc: 'Track interactions and get AI-powered insights on your connections.', accent: '#ff2d55' },
-          ].map((f, i) => (
-            <Reveal key={f.title} delay={i * 60}>
-              <BentoCard {...f} />
-            </Reveal>
-          ))}
-        </div>
-
-        {/* Task Management section */}
-        <Reveal>
-          <div className="text-center mb-14">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
-              style={{ color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 25%, transparent)', background: 'color-mix(in srgb, var(--primary) 6%, transparent)' }}>
-              <Kanban className="w-3.5 h-3.5" />
-              Task Management
-            </div>
-            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Every view you need. Zero clutter.</h2>
-            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Kanban, Table, Gantt, Calendar, Eisenhower Matrix, Today Focus — switch instantly, never lose context.
-            </p>
-          </div>
-        </Reveal>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
-          {[
-            { icon: <Kanban className="w-5 h-5" />, title: '8 Flexible Views', desc: 'Kanban, Table, Gantt, Calendar, Deadline, Eisenhower, Today Focus, and Smart Groups.', accent: '#007aff', span: 2 },
-            { icon: <Focus className="w-5 h-5" />, title: 'Today Focus', desc: 'Zero-distraction view showing only today\'s tasks. Perfect for deep work.', accent: '#ff9500' },
-            { icon: <Layers className="w-5 h-5" />, title: 'Agile Sprints', desc: 'Sprint planning, capacity tracking, velocity charts, and retrospective tools.', accent: '#5856d6' },
-            { icon: <LinkIcon className="w-5 h-5" />, title: 'Dependencies', desc: 'Blocks, blocked-by, and relates-to connections with visual graphs.', accent: '#af52de' },
-            { icon: <Repeat className="w-5 h-5" />, title: 'Recurring Engine', desc: 'Daily, weekly, monthly, or custom intervals — tasks that create themselves.', accent: '#34c759' },
-            { icon: <ListTodo className="w-5 h-5" />, title: 'Subtask Nesting', desc: 'Infinite nesting with full inheritance. Break any project down cleanly.', accent: '#ff6b35' },
-          ].map((f, i) => (
-            <Reveal key={f.title} delay={i * 60}>
-              <BentoCard {...f} />
-            </Reveal>
-          ))}
-        </div>
-
-        {/* Docs & Collaboration section */}
-        <Reveal>
-          <div className="text-center mb-14">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
-              style={{ color: '#ff6b35', borderColor: 'color-mix(in srgb, #ff6b35 25%, transparent)', background: 'color-mix(in srgb, #ff6b35 6%, transparent)' }}>
-              <FileText className="w-3.5 h-3.5" />
-              Docs & Collaboration
-            </div>
-            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Write together, ship together</h2>
-            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Real-time collaborative documents, rich text editing, and granular sharing — all inside your workspace.
-            </p>
-          </div>
-        </Reveal>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
-          {[
-            { icon: <Globe className="w-5 h-5" />, title: 'Live Collaboration', desc: 'Google Docs-style editing with Yjs. See cursors, edits, and presence in real time.', accent: '#007aff', span: 2 },
-            { icon: <FileText className="w-5 h-5" />, title: 'Rich Text Editor', desc: 'Headings, lists, code blocks, images, tables, and inline formatting.', accent: '#ff6b35' },
-            { icon: <Share2 className="w-5 h-5" />, title: 'Granular Sharing', desc: 'Publish with secure links — viewer, editor, or custom access per document.', accent: '#5856d6' },
-            { icon: <Users className="w-5 h-5" />, title: 'Workspaces & Teams', desc: 'Multi-tenant with role-based access: Owner, Admin, Editor, and Viewer.', accent: '#34c759' },
-            { icon: <Zap className="w-5 h-5" />, title: 'Keyboard First', desc: 'Comprehensive shortcuts across every view — built for speed.', accent: '#ff9500' },
-          ].map((f, i) => (
-            <Reveal key={f.title} delay={i * 60}>
-              <BentoCard {...f} />
-            </Reveal>
-          ))}
-        </div>
-
-        {/* Life & Finance section */}
-        <Reveal>
-          <div className="text-center mb-14">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
-              style={{ color: '#34c759', borderColor: 'color-mix(in srgb, #34c759 25%, transparent)', background: 'color-mix(in srgb, #34c759 6%, transparent)' }}>
-              <Heart className="w-3.5 h-3.5" />
-              Life & Finance
-            </div>
-            <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Beyond tasks — your whole life, organized</h2>
-            <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Track finances, visualize your life in weeks, nurture relationships, and define your life goals.
-            </p>
-          </div>
-        </Reveal>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-20">
-          {[
-            { icon: <DollarSign className="w-5 h-5" />, title: 'Finance Tracker', desc: 'Income, expenses, categories, budgets, and AI-powered spending insights.', accent: '#34c759' },
-            { icon: <TrendingUp className="w-5 h-5" />, title: 'Money Analytics', desc: 'Visual dashboards, trends, budget vs. actual, and savings goals.', accent: '#007aff' },
-            { icon: <Target className="w-5 h-5" />, title: 'Financial Jars', desc: 'Set savings targets, allocate income, and track assets and debts.', accent: '#ff9500' },
-            { icon: <Calendar className="w-5 h-5" />, title: 'Life Calendar', desc: 'Visualize your life in weeks — a powerful perspective on what matters.', accent: '#af52de' },
-            { icon: <Star className="w-5 h-5" />, title: 'Manifest & Goals', desc: 'Life goals, affirmations, and bucket list in a dedicated personal space.', accent: '#ff2d55' },
-            { icon: <Heart className="w-5 h-5" />, title: 'Relationships', desc: 'Track contacts, log interactions, and nurture connections that matter.', accent: '#ff6b35' },
-            { icon: <Clock className="w-5 h-5" />, title: 'Time Visual', desc: 'Schedule and replay your day visually — see exactly where time goes.', accent: '#5856d6' },
-            { icon: <BarChart2 className="w-5 h-5" />, title: 'Dashboard', desc: 'Completion rates, overdue counts, velocity, and risk alerts.', accent: '#007aff', span: 2 },
-          ].map((f, i) => (
-            <Reveal key={f.title} delay={i * 50}>
-              <BentoCard {...f} />
-            </Reveal>
-          ))}
-        </div>
-      </section>
-
-      {/* ═══════════ PRIVACY / GDPR ═══════════ */}
-      <section className="py-24" style={{ background: 'color-mix(in srgb, #22c55e 3%, var(--background))' }}>
-        <div className="max-w-[1200px] mx-auto px-6">
-          <Reveal>
-            <div className="text-center mb-14">
-              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest mb-4 px-3.5 py-1.5 rounded-full border"
-                style={{ color: '#22c55e', borderColor: '#22c55e', background: 'color-mix(in srgb, #22c55e 8%, transparent)' }}>
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Privacy First · GDPR Compliant
-              </div>
-              <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.02em] mb-4">Your data belongs to you. Full stop.</h2>
-              <p className="text-[17px] max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                We are a tool, not a data broker. We never collect, sell, or share your personal data — ever.
-              </p>
-            </div>
-          </Reveal>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
-            {[
-              { icon: <EyeOff className="w-5 h-5" />, title: 'Zero tracking', desc: 'No behavior tracking. No data mining. No AI training on your data.' },
-              { icon: <Lock className="w-5 h-5" />, title: 'AES-256 at rest', desc: 'All workspace data encrypted at rest with military-grade encryption.' },
-              { icon: <Globe className="w-5 h-5" />, title: 'TLS 1.3 in transit', desc: 'Every connection protected. Data never transmitted in plain text.' },
-              { icon: <Server className="w-5 h-5" />, title: 'Full data control', desc: 'Export or permanently delete everything at any time. No questions asked.' },
-            ].map((item, i) => (
-              <Reveal key={item.title} delay={i * 60}>
-                <div className="p-6 rounded-2xl border h-full" style={{ borderColor: 'color-mix(in srgb, #22c55e 20%, var(--border-color))', background: 'var(--card-bg-solid)' }}>
-                  <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4"
-                    style={{ background: 'color-mix(in srgb, #22c55e 12%, transparent)', color: '#22c55e' }}>
-                    {item.icon}
-                  </div>
-                  <h4 className="text-[15px] font-semibold mb-1.5">{item.title}</h4>
-                  <p className="text-[13px] leading-[1.6]" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-
-          <Reveal delay={100}>
-            <div className="grid sm:grid-cols-3 gap-4 mb-10">
-              {[
-                { icon: <Fingerprint className="w-5 h-5" />, title: 'TOTP 2FA', desc: 'Two-factor with authenticator app support.' },
-                { icon: <Database className="w-5 h-5" />, title: 'Auto Backups', desc: 'Daily backups with one-click restore.' },
-                { icon: <ShieldCheck className="w-5 h-5" />, title: 'Rate Limiting', desc: 'OWASP protection against brute force and abuse.' },
-              ].map((item) => (
-                <div key={item.title} className="p-5 rounded-2xl border flex items-start gap-4" style={{ borderColor: 'color-mix(in srgb, #22c55e 15%, var(--border-color))', background: 'var(--card-bg-solid)' }}>
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'color-mix(in srgb, #22c55e 12%, transparent)', color: '#22c55e' }}>
-                    {item.icon}
-                  </div>
-                  <div>
-                    <h4 className="text-[14px] font-semibold mb-0.5">{item.title}</h4>
-                    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{item.desc}</p>
-                  </div>
-                </div>
+            <div className="landing-nav-links">
+              {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
+                <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
+                  {link}
+                </Link>
               ))}
             </div>
-          </Reveal>
 
-          <Reveal delay={150}>
-            <div className="rounded-2xl border p-8 flex flex-col sm:flex-row items-start gap-6"
-              style={{ borderColor: 'color-mix(in srgb, #22c55e 30%, var(--border-color))', background: 'color-mix(in srgb, #22c55e 4%, var(--card-bg-solid))' }}>
-              <div className="flex-shrink-0">
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: 'color-mix(in srgb, #22c55e 15%, transparent)' }}>
-                  <ShieldCheck className="w-7 h-7" style={{ color: '#22c55e' }} />
-                </div>
-              </div>
-              <div>
-                <h3 className="text-[18px] font-bold mb-2">Full GDPR compliance</h3>
-                <p className="text-[14px] leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
-                  We collect only the minimum data to provide the service (email and hashed password). No tracking cookies, no third-party sharing, no analytics that identify users.
-                </p>
-                <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  You have full rights to access, correct, and permanently delete all your data at any time. Passwords are hashed with bcrypt (cost factor 12) and are never recoverable.
-                </p>
-              </div>
+            <div className="landing-nav-actions">
+              <Link href="/login" className="landing-btn-login">Login</Link>
+              <Link href="/register" className="landing-btn-primary">Get started free</Link>
             </div>
-          </Reveal>
-        </div>
+          </div>
+        </nav>
+      </Reveal>
+
+      {/* ═══════════ HERO ═══════════ */}
+      <section className="landing-hero">
+        <Reveal>
+          <div className="landing-hero-badge">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
+            </svg>
+            Built for productivity
+          </div>
+        </Reveal>
+
+        <Reveal delay={80}>
+          <h1>The best platform for cross-functional work.</h1>
+        </Reveal>
+
+        <Reveal delay={160}>
+          <p className="landing-hero-subtitle">
+            Want better results in your organization? MaverNote helps teams get clarity, achieve greater impact, and scale to meet company goals.
+          </p>
+        </Reveal>
+
+        <Reveal delay={240}>
+          <div className="landing-hero-ctas">
+            <Link href="/register" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }}>
+              Get started
+            </Link>
+            <Link href="/login" className="landing-btn-secondary" style={{ padding: '14px 32px', fontSize: 15 }}>
+              See how it works
+            </Link>
+          </div>
+        </Reveal>
       </section>
 
-      {/* ═══════════ FINAL CTA ═══════════ */}
-      <section className="relative py-28 text-center">
+      {/* ═══════════ APP PREVIEW — KANBAN BOARD ═══════════ */}
+      <section className="landing-preview">
+        <Reveal delay={300}>
+          <div className="landing-preview-card">
+            {/* Titlebar */}
+            <div className="landing-preview-titlebar">
+              <div className="landing-preview-dots">
+                <span /><span /><span />
+              </div>
+              <div className="landing-preview-url">
+                <div className="landing-preview-url-bar">
+                  <LockIcon />
+                  https://www.mavernote.com/workspace
+                </div>
+              </div>
+            </div>
+
+            {/* Header */}
+            <div className="landing-preview-header">
+              <div className="landing-preview-header-left">
+                <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--landing-purple)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <CheckSquareIcon />
+                </div>
+                <span className="project-name" style={{ fontSize: 14, fontWeight: 600, color: 'var(--landing-text-secondary)' }}>Workspace</span>
+                <div className="landing-preview-tabs">
+                  <span className="active">Tasks</span>
+                  <span>Document</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><SettingsIcon /></span>
+                <div className="landing-preview-avatars">
+                  {avatarImages.slice(0, 3).map((src, i) => (
+                    <Image key={i} src={src} alt="user" width={28} height={28} style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
+                  ))}
+                  <span className="count">+4</span>
+                </div>
+                <button className="landing-preview-invite">
+                  <SettingsIcon /> Invite
+                </button>
+              </div>
+            </div>
+
+            {/* Project description */}
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--landing-border)' }}>
+              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Maily - Chrome Extension</div>
+              <div style={{ fontSize: 13, color: 'var(--landing-text-dim)', lineHeight: 1.5 }}>
+                This project will be create awesome product. Will running around 6 months with superfast pace working but touch with awesome visual
+              </div>
+            </div>
+
+            {/* Kanban board */}
+            <div style={{ display: 'flex' }}>
+              {/* Sidebar */}
+              <div className="landing-kanban-sidebar" style={{ borderRight: '1px solid var(--landing-border)', padding: '16px 10px' }}>
+                <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--landing-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8, writingMode: 'horizontal-tb' }}>MENU</div>
+                <div className="landing-kanban-sidebar-item"><HomeIcon /></div>
+                <div className="landing-kanban-sidebar-item"><KanbanIcon /></div>
+                <div className="landing-kanban-sidebar-item"><TagIcon /></div>
+                <div style={{ marginTop: 16, fontSize: 10, fontWeight: 600, color: 'var(--landing-text-dim)', textTransform: 'uppercase' }}>Labels</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-purple)' }} />
+                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-green)' }} />
+                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-red)' }} />
+                </div>
+              </div>
+
+              {/* Columns */}
+              <div className="landing-kanban" style={{ flex: 1 }}>
+                {/* To Do */}
+                <div className="landing-kanban-column">
+                  <div className="landing-kanban-column-header">
+                    <div className="landing-kanban-column-title">To Do <span className="landing-kanban-count">2</span></div>
+                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+                  </div>
+                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
+                  <KanbanCard
+                    tags={[{ label: 'Review', cls: 'review' }, { label: 'Testing', cls: 'testing' }]}
+                    title="Testing report"
+                    desc="Reviewing dashboard menu for the maily product"
+                    subtaskDone={7} subtaskTotal={12}
+                    progressColor="var(--landing-red)"
+                    avatars={avatarImages.slice(0, 2)}
+                  />
+                  <KanbanCard
+                    tags={[{ label: 'Review', cls: 'review' }, { label: 'Testing', cls: 'testing' }]}
+                    title="Testing dashboard"
+                    desc="Reviewing dashboard menu for the maily product"
+                    subtaskDone={6} subtaskTotal={12}
+                    progressColor="var(--landing-red)"
+                    avatars={avatarImages.slice(1, 4)}
+                  />
+                </div>
+
+                {/* Doing */}
+                <div className="landing-kanban-column">
+                  <div className="landing-kanban-column-header">
+                    <div className="landing-kanban-column-title">Doing <span className="landing-kanban-count">2</span></div>
+                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+                  </div>
+                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
+                  <KanbanCard
+                    tags={[{ label: 'Wireframer', cls: 'wireframer' }, { label: 'UI Design', cls: 'ui-design' }]}
+                    title="UI Design"
+                    desc="This page showing user list for this product"
+                    subtaskDone={1} subtaskTotal={3}
+                    progressColor="var(--landing-yellow)"
+                    avatars={avatarImages.slice(0, 2)}
+                  />
+                </div>
+
+                {/* In Review */}
+                <div className="landing-kanban-column">
+                  <div className="landing-kanban-column-header">
+                    <div className="landing-kanban-column-title">In Review <span className="landing-kanban-count">2</span></div>
+                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+                  </div>
+                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
+                  <KanbanCard
+                    tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
+                    title="FAQ list"
+                    desc="This page showing FAQ for this product"
+                    subtaskDone={3} subtaskTotal={5}
+                    progressColor="var(--landing-blue)"
+                    avatars={avatarImages.slice(2, 4)}
+                  />
+                  <KanbanCard
+                    tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
+                    title="Help center"
+                    desc="This page showing helper center for this product"
+                    subtaskDone={7} subtaskTotal={8}
+                    progressColor="var(--landing-blue)"
+                    avatars={avatarImages.slice(0, 3)}
+                  />
+                </div>
+
+                {/* Done */}
+                <div className="landing-kanban-column">
+                  <div className="landing-kanban-column-header">
+                    <div className="landing-kanban-column-title">Done <span className="landing-kanban-count">2</span></div>
+                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
+                  </div>
+                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
+                  <KanbanCard
+                    tags={[{ label: 'Design system', cls: 'design-system' }]}
+                    title="Foundation color"
+                    desc="All about Foundation color for make the designer easy to work"
+                    subtaskDone={7} subtaskTotal={12}
+                    progressColor="var(--landing-green)"
+                    avatars={avatarImages.slice(1, 3)}
+                  />
+                  <KanbanCard
+                    tags={[{ label: 'Branding', cls: 'branding' }, { label: 'Visual Identity', cls: 'visual-identity' }]}
+                    title="Branding"
+                    desc="Branding for the brand"
+                    subtaskDone={6} subtaskTotal={12}
+                    progressColor="var(--landing-green)"
+                    avatars={avatarImages.slice(0, 2)}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ SOCIAL PROOF ═══════════ */}
+      <section className="landing-social-proof">
         <Reveal>
-          <div className="relative z-[1]">
-            <h2 className="text-[36px] sm:text-[48px] font-extrabold tracking-[-0.02em] mb-5">
-              Ready to think clearly?
-            </h2>
-            <p className="text-[17px] mb-10 max-w-lg mx-auto" style={{ color: 'var(--text-secondary)' }}>
-              Join MaverNote and take control of your tasks, docs, finances, and life — all in one place.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4">
-              <Link
-                href="/register"
-                className="inline-flex items-center gap-2.5 text-[15px] font-semibold px-8 py-4 rounded-2xl text-white transition-all hover:opacity-90 shadow-lg"
-                style={{ background: 'var(--primary)' }}
-              >
-                Get started for free
-                <ArrowRight className="w-4 h-4" />
+          <h3>Fueling top product teams across the globe.</h3>
+          <p>Spanning innovative startups to established enterprises.</p>
+        </Reveal>
+        <Reveal delay={100}>
+          <div className="landing-logos">
+            {[
+              { name: 'Agentify', icon: '🤖' },
+              { name: 'Codify', icon: '◆' },
+              { name: 'Identify', icon: '✳' },
+              { name: 'Flexify', icon: '◻' },
+              { name: 'Landify', icon: '◈' },
+            ].map((logo) => (
+              <div key={logo.name} className="logo-item">
+                <span className="logo-icon">{logo.icon}</span>
+                {logo.name}
+              </div>
+            ))}
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ FEATURE 1 — Task Management ═══════════ */}
+      <section className="landing-features" id="docs">
+        <Reveal>
+          <div className="landing-feature-block">
+            <div className="landing-feature-visual">
+              <PlanningTableVisual />
+            </div>
+            <div className="landing-feature-text">
+              <span className="landing-feature-eyebrow eyebrow-orange">Organize with Ease</span>
+              <h2>Streamlined Task Management for Better Organization.</h2>
+              <p>Simplify task management and delegation. Lists help teams quickly understand their tasks, determine priorities, and track deadlines.</p>
+              <Link href="/register" className="landing-btn-feature">
+                Get Free Trial <ArrowRightIcon />
               </Link>
             </div>
-            <p className="text-[12px] flex items-center justify-center gap-4" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Freemium</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> Open Source</span>
-              <span className="flex items-center gap-1"><Check className="w-3 h-3" style={{ color: '#22c55e' }} /> GDPR compliant</span>
-            </p>
+          </div>
+        </Reveal>
+
+        {/* ═══════════ FEATURE 2 — Timeline ═══════════ */}
+        <Reveal>
+          <div className="landing-feature-block">
+            <div className="landing-feature-text">
+              <span className="landing-feature-eyebrow eyebrow-red">Visual Task Progression</span>
+              <h2>Work Progression and Task Visualization</h2>
+              <p>Visualize Work Progression Over Time. Effectively handle dependent, overlapping, and unscheduled tasks to create dependable team plans.</p>
+              <Link href="/register" className="landing-btn-feature">
+                Get Free Trial <ArrowRightIcon />
+              </Link>
+            </div>
+            <div className="landing-feature-visual">
+              <TimelineChartVisual />
+            </div>
+          </div>
+        </Reveal>
+
+        {/* ═══════════ FEATURE 3 — Work stages ═══════════ */}
+        <Reveal>
+          <div className="landing-feature-block">
+            <div className="landing-feature-visual">
+              <WorkStagesVisual />
+            </div>
+            <div className="landing-feature-text">
+              <span className="landing-feature-eyebrow eyebrow-green">Work stages</span>
+              <h2>By defining each work stage, you can easily identify priorities and pinpoint any obstacles in progress.</h2>
+              <p>Move tasks through customizable workflows that match your team&apos;s process. Get real-time visibility into blockers and bottlenecks.</p>
+              <Link href="/register" className="landing-btn-feature">
+                Get Free Trial <ArrowRightIcon />
+              </Link>
+            </div>
+          </div>
+        </Reveal>
+
+        {/* ═══════════ FEATURE 4 — Automation ═══════════ */}
+        <Reveal>
+          <div className="landing-feature-block">
+            <div className="landing-feature-text">
+              <span className="landing-feature-eyebrow eyebrow-violet">Automated approvals</span>
+              <h2>Automate processes for approvals</h2>
+              <p>Set up automated workflows to route tasks for approval, notify stakeholders, and keep projects moving without manual intervention.</p>
+              <Link href="/register" className="landing-btn-feature">
+                Get Free Trial <ArrowRightIcon />
+              </Link>
+            </div>
+            <div className="landing-feature-visual">
+              <AutomationVisual />
+            </div>
           </div>
         </Reveal>
       </section>
 
-      {/* ═══════════ PLATFORMS ═══════════ */}
-      <section className="max-w-[1200px] mx-auto px-6 pb-24">
+      {/* ═══════════ USE CASES ═══════════ */}
+      <section className="landing-use-cases">
         <Reveal>
-          <div className="text-center mb-10">
-            <h2 className="text-[28px] sm:text-[32px] font-extrabold tracking-[-0.02em] mb-3">Available everywhere</h2>
-            <p className="text-[15px]" style={{ color: 'var(--text-secondary)' }}>Web is live now. Native apps are on the way.</p>
+          <div className="landing-use-cases-header">
+            <h2>Explore how teams are leveraging MaverNote.</h2>
+            <p>Spanning innovative startups to established enterprises.</p>
           </div>
         </Reveal>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {[
-            { icon: <Monitor className="w-5 h-5" />, name: 'Web', status: 'live', statusLabel: 'Available now' },
-            { icon: <Smartphone className="w-5 h-5" />, name: 'iOS', status: 'soon', statusLabel: 'Coming soon' },
-            { icon: <Smartphone className="w-5 h-5" />, name: 'Android', status: 'soon', statusLabel: 'Coming soon' },
-            { icon: <Laptop className="w-5 h-5" />, name: 'macOS', status: 'soon', statusLabel: 'Coming soon' },
-            { icon: <Laptop className="w-5 h-5" />, name: 'Windows', status: 'soon', statusLabel: 'Coming soon' },
-            { icon: <Laptop className="w-5 h-5" />, name: 'Linux', status: 'soon', statusLabel: 'Coming soon' },
-          ].map((p, i) => (
-            <Reveal key={p.name} delay={i * 50}>
-              <div
-                className="flex flex-col items-center gap-2.5 py-5 px-3 rounded-2xl border text-center transition-all hover:-translate-y-0.5 hover:shadow-md"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--card-bg-solid)' }}
-              >
-                <div
-                  className="w-11 h-11 rounded-xl flex items-center justify-center"
-                  style={{
-                    background: p.status === 'live' ? 'color-mix(in srgb, var(--primary) 10%, transparent)' : 'var(--sidebar-hover)',
-                    color: p.status === 'live' ? 'var(--primary)' : 'var(--text-tertiary)',
-                  }}
-                >
-                  {p.icon}
+
+        <Reveal delay={100}>
+          <div className="landing-tabs">
+            {useCaseTabs.map((tab, i) => (
+              <button key={tab} className={`landing-tab ${i === activeTab ? 'active' : ''}`} onClick={() => setActiveTab(i)}>
+                {tab}
+              </button>
+            ))}
+          </div>
+        </Reveal>
+
+        <Reveal delay={200}>
+          <div className="landing-use-case-content">
+            <div>
+              <ul className="landing-use-case-list">
+                {useCaseItems[activeTab].map((item) => (
+                  <li key={item}>
+                    <span className="landing-check-icon"><CheckIcon /></span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <Link href="/register" className="landing-btn-primary">
+                Get Free Trial <ArrowRightIcon />
+              </Link>
+            </div>
+            <div className="landing-usecase-visual-wrapper">
+              <UseCaseVisual activeTab={activeTab} />
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ TESTIMONIALS ═══════════ */}
+      <section className="landing-testimonials" id="testimonials">
+        <Reveal>
+          <div className="landing-testimonials-header">
+            <span className="landing-feature-eyebrow eyebrow-pink-purple">OUR CUSTOMERS</span>
+            <h2 className="landing-gradient-title">What people are saying</h2>
+          </div>
+        </Reveal>
+
+        <Reveal delay={100}>
+          <div className="landing-testimonials-grid">
+            {testimonials.map((t, idx) => (
+              <TestimonialCard
+                key={idx}
+                quote={t.quote}
+                author={t.author}
+                role={t.role}
+                avatar={t.avatar}
+              />
+            ))}
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ PRICING ═══════════ */}
+      <section className="landing-pricing" id="pricing">
+        <Reveal>
+          <div className="landing-pricing-badge">TRANSPARENT PRICING</div>
+          <h2 className="landing-gradient-title" style={{ display: 'inline-block', margin: '0 auto 48px' }}>Pricing Made Easy</h2>
+        </Reveal>
+
+        <Reveal delay={100}>
+          <div className="landing-pricing-tiers">
+            {/* Free Card */}
+            <div className="landing-pricing-tier-card">
+              <div className="tier-header">
+                <div className="tier-icon-box">
+                  <PricingSproutIcon />
                 </div>
-                <span className="text-[13px] font-semibold">{p.name}</span>
-                <span
-                  className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
-                  style={{
-                    color: p.status === 'live' ? '#22c55e' : 'var(--text-tertiary)',
-                    background: p.status === 'live' ? 'color-mix(in srgb, #22c55e 10%, transparent)' : 'var(--sidebar-hover)',
-                  }}
-                >
-                  {p.statusLabel}
-                </span>
+                <span className="tier-eyebrow">FREE</span>
               </div>
-            </Reveal>
-          ))}
-        </div>
+              <div className="tier-price-row">
+                <span className="price">$0</span>
+                <span className="period">/ forever</span>
+              </div>
+              <div className="tier-included-title">What's included:</div>
+              <ul className="tier-features-list">
+                {freeFeatures.map((f) => (
+                  <li key={f}>
+                    <span className="landing-check-icon"><CheckIcon /></span>
+                    {f}
+                  </li>
+                ))}
+              </ul>
+              <Link href="/register" className="landing-btn-secondary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+                Start for Free
+              </Link>
+            </div>
+
+            {/* Pro Card */}
+            <div className="landing-pricing-tier-card">
+              <div className="tier-header">
+                <div className="tier-icon-box active">
+                  <PricingSproutIcon active />
+                </div>
+                <span className="tier-eyebrow">PRO</span>
+              </div>
+              <div className="tier-price-row">
+                <span className="price">$9</span>
+                <span className="period">/ month</span>
+              </div>
+              <div className="tier-included-title">What's included:</div>
+              <ul className="tier-features-list">
+                {proFeatures.map((f) => (
+                  <li key={f}>
+                    <span className={`landing-check-icon ${f.startsWith('Everything') ? '' : 'active'}`} style={{ opacity: f.startsWith('Everything') ? 0.6 : 1 }}>
+                      <CheckIcon />
+                    </span>
+                    <span style={{ fontWeight: f.startsWith('Everything') ? 600 : 'normal', color: f.startsWith('Everything') ? 'var(--landing-text-primary)' : 'inherit' }}>
+                      {f}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+                Get Started
+              </Link>
+            </div>
+
+            {/* Pro Max Card */}
+            <div className="landing-pricing-tier-card active">
+              <div className="tier-header">
+                <div className="tier-icon-box active">
+                  <PricingSproutIcon active />
+                </div>
+                <span className="tier-eyebrow">PRO MAX</span>
+              </div>
+              <div className="tier-price-row">
+                <span className="price">$29</span>
+                <span className="period">/ month</span>
+              </div>
+              <div className="tier-included-title">What's included:</div>
+              <ul className="tier-features-list">
+                {promaxFeatures.map((f) => (
+                  <li key={f}>
+                    <span className={`landing-check-icon ${f.startsWith('Everything') ? '' : 'active'}`} style={{ opacity: f.startsWith('Everything') ? 0.6 : 1 }}>
+                      <CheckIcon />
+                    </span>
+                    <span style={{ fontWeight: f.startsWith('Everything') ? 600 : 'normal', color: f.startsWith('Everything') ? 'var(--landing-text-primary)' : 'inherit' }}>
+                      {f}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}>
+                Get Started
+              </Link>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ INTEGRATIONS ═══════════ */}
+      <section className="landing-integrations" id="integrations">
+        <Reveal>
+          <h2>Seamlessly use your preferred tools for unified work, start to finish.</h2>
+        </Reveal>
+
+        <Reveal delay={100}>
+          <div className="landing-integrations-grid">
+            {[
+              { name: 'Medium', icon: 'M', desc: "MaverNote's Medium integration enhances content management for seamless publishing." },
+              { name: 'Patreon', icon: 'P', desc: "MaverNote's Patreon integration provides strong support for creator workflows." },
+              { name: 'Slack', icon: 'S', desc: 'Effortlessly centralize team communication and boost productivity with Slack.' },
+              { name: 'Notion', icon: 'N', desc: 'Customize versatile workspaces to enhance project management and collaboration.' },
+              { name: 'GitHub', icon: 'G', desc: 'Join a thriving developer community for coding solutions and version control.' },
+              { name: 'Discord', icon: 'D', desc: 'Get exclusive content and become a part of the MaverNote community.' },
+            ].map((integration) => (
+              <div key={integration.name} className="landing-integration-card">
+                <div className="landing-integration-icon">{integration.icon}</div>
+                <h4>{integration.name}</h4>
+                <p>{integration.desc}</p>
+              </div>
+            ))}
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ FAQ ═══════════ */}
+      <section className="landing-faq">
+        <Reveal>
+          <h2>Frequently Asked Questions</h2>
+        </Reveal>
+        <Reveal delay={100}>
+          <div>
+            <FaqItem
+              question="What is MaverNote?"
+              answer="MaverNote is an AI-powered task management and productivity platform designed to help teams collaborate, track projects, and achieve goals. It combines task management, document editing, financial tracking, and relationship management all in one workspace."
+            />
+            <FaqItem
+              question="How does the free trial work?"
+              answer="You can sign up and start using MaverNote for free right away. Our freemium plan includes core features. When you're ready for advanced capabilities, you can upgrade to a premium plan with no commitment."
+            />
+            <FaqItem
+              question="Can I change my plan later?"
+              answer="Absolutely! You can upgrade or downgrade your plan at any time. Changes take effect immediately, and we'll prorate your billing accordingly."
+            />
+            <FaqItem
+              question="What is your refund policy?"
+              answer="We offer a 30-day money-back guarantee on all paid plans. If you're not satisfied with MaverNote, simply contact our support team within 30 days for a full refund."
+            />
+            <FaqItem
+              question="How do I contact support?"
+              answer="You can reach our support team via email or through the in-app chat. We typically respond within 24 hours on business days. Premium plan users get priority support with faster response times."
+            />
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ═══════════ CTA / NEWSLETTER ═══════════ */}
+      <section className="landing-cta">
+        <Reveal>
+          <h2>Get exclusive content and become a part of the MaverNote community</h2>
+          <div className="landing-newsletter">
+            <input type="email" placeholder="Email address" />
+            <button aria-label="Subscribe">
+              <ArrowRightIcon />
+            </button>
+          </div>
+        </Reveal>
       </section>
 
       {/* ═══════════ FOOTER ═══════════ */}
-      <footer className="border-t py-10" style={{ borderColor: 'var(--border-color)' }}>
-        <div className="max-w-[1200px] mx-auto px-6">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-            {/* Brand */}
-            <Link href="/" className="flex items-center gap-2 shrink-0">
-              <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-[var(--primary)]">
-                <CheckSquare className="w-3 h-3 text-white" />
+      <footer className="landing-footer">
+        <div className="landing-footer-grid">
+          <div className="landing-footer-brand">
+            <Link href="/" className="landing-nav-logo" style={{ marginBottom: 8 }}>
+              <div className="landing-nav-logo-icon">
+                <CheckSquareIcon />
               </div>
-              <span className="text-[13px] font-semibold">MaverNote</span>
+              MaverNote
             </Link>
+            <p>AI-powered task management and productivity platform for teams who ship.</p>
+          </div>
 
-            {/* Privacy badge */}
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: '#22c55e' }} />
-              <p className="text-[12px] text-center" style={{ color: 'var(--text-tertiary)' }}>
-                GDPR Compliant · Zero data collected · AES-256 encrypted
-              </p>
-            </div>
+          <div className="landing-footer-col">
+            <h5>Product</h5>
+            <Link href="#integrations">Integrations</Link>
+            <Link href="#pricing">Pricing</Link>
+            <Link href="#docs">Docs</Link>
+          </div>
 
-            {/* Right: nav + copyright */}
-            <div className="flex flex-col items-center md:items-end gap-2">
-              <nav className="flex gap-5">
-                {[
-                  { label: 'Sign in', href: '/login' },
-                  { label: 'Register', href: '/register' },
-                  { label: 'Privacy', href: '/privacy' },
-                ].map((item) => (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    className="text-[12px] transition-colors hover:text-[var(--primary)]"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
-              <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                &copy; {new Date().getFullYear()} MaverNote. All rights reserved.
-              </p>
-            </div>
+          <div className="landing-footer-col">
+            <h5>Company</h5>
+            <Link href="#">About us</Link>
+            <Link href="#">Contact</Link>
+            <Link href="#">Resources</Link>
+          </div>
+
+          <div className="landing-footer-col">
+            <h5>Legal</h5>
+            <Link href="/privacy">DPA</Link>
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/privacy">Terms of service</Link>
+          </div>
+        </div>
+
+        <div className="landing-footer-bottom">
+          <p>&copy; {new Date().getFullYear()} MaverNote INC. All rights reserved.</p>
+          <div className="landing-footer-socials">
+            <a href="#" className="landing-footer-social" aria-label="Twitter">
+              <XIcon />
+            </a>
           </div>
         </div>
       </footer>
