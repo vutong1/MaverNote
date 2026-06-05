@@ -1,13 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Task } from '@/types';
+import { useMemo, useState, useRef, useEffect } from 'react';
+import { Task, ColumnConfig } from '@/types';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { parseTaskDate } from '@/lib/task-buckets';
 
 interface GanttViewProps {
   tasks: Task[];
   onUpdateTask: (id: string, data: Partial<Task>) => void;
+  columns?: ColumnConfig[];
+  onUpdateCustomField?: (taskId: string, customKey: string, value: string) => void;
 }
 
 const DAY_WIDTH = 28; // px per day
@@ -53,11 +55,50 @@ function taskStartStr(t: Task): string | null | undefined {
   return t.start_date || null;
 }
 
-export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
+export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustomField }: GanttViewProps) {
   const today = useMemo(() => startOfDay(new Date()), []);
   const [viewStart, setViewStart] = useState(() => addDays(today, -7));
+  const [activePopover, setActivePopover] = useState<{
+    taskId: string;
+    rect: DOMRect;
+  } | null>(null);
 
   const viewEnd = addDays(viewStart, VISIBLE_DAYS - 1);
+
+  // Find the first column config that represents task progress
+  const progressColumn = useMemo(() => {
+    return columns?.find((c) => c.dataType === 'progress');
+  }, [columns]);
+
+  // Resolve progress percentage (with fallback to task status)
+  const getTaskProgress = (t: Task): number => {
+    if (progressColumn) {
+      const customKey = progressColumn.key.replace(/^custom:/, '');
+      const customVal = t.custom_fields?.[customKey];
+      if (customVal !== undefined && customVal !== '') {
+        const parsed = parseInt(customVal, 10);
+        if (!isNaN(parsed)) return Math.min(100, Math.max(0, parsed));
+      }
+    }
+    // Status fallback mapping
+    const s = (t.status || '').toLowerCase();
+    if (s === 'completed') return 100;
+    if (s === 'in process' || s === 'in progress' || s === 'doing' || s === 'active') return 50;
+    return 0;
+  };
+
+  const handleUpdateProgress = (taskId: string, pct: number) => {
+    setActivePopover(null);
+    if (progressColumn && onUpdateCustomField) {
+      onUpdateCustomField(taskId, progressColumn.key, String(pct));
+    } else {
+      // Fallback: update task status
+      let newStatus = 'Todo';
+      if (pct === 100) newStatus = 'Completed';
+      else if (pct > 0) newStatus = 'In process';
+      onUpdateTask(taskId, { status: newStatus });
+    }
+  };
 
   // Tasks that have at least one field set *and* we can parse a real calendar date
   const ganttTasks = useMemo(() => {
@@ -195,7 +236,7 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
                         {g === 'last' && <><div className="tree-elbow-top" /><div className="tree-elbow-bend" /></>}
                       </div>
                     ))}
-                    <div className="flex items-center flex-1 min-w-0 px-1.5">
+                    <div className="flex items-center flex-1 min-w-0 px-1.5 gap-1.5 justify-between">
                       <span
                         className="truncate text-[12px] font-medium"
                         style={{ color: 'var(--text-primary)' }}
@@ -203,6 +244,27 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
                       >
                         {task.title}
                       </span>
+                      {(() => {
+                        const progressPercent = getTaskProgress(task);
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setActivePopover({ taskId: task.id, rect });
+                            }}
+                            className="px-1 py-0.5 rounded text-[10px] font-semibold border transition-all shrink-0 hover:border-[var(--primary)]"
+                            style={{
+                              background: progressPercent === 100 ? 'rgba(52, 199, 89, 0.1)' : progressPercent > 0 ? 'rgba(0, 122, 255, 0.1)' : 'var(--background)',
+                              color: progressPercent === 100 ? '#34c759' : progressPercent > 0 ? 'var(--primary)' : 'var(--text-tertiary)',
+                              borderColor: progressPercent === 100 ? '#34c75944' : progressPercent > 0 ? 'var(--primary-light)' : 'var(--border-color)',
+                            }}
+                          >
+                            {progressPercent}%
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );
@@ -294,37 +356,130 @@ export default function GanttView({ tasks, onUpdateTask }: GanttViewProps) {
                     })}
 
                     {/* Bar */}
-                    {clampedStart <= VISIBLE_DAYS - 1 && clampedEnd >= 0 && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          left: barLeft,
-                          top: 7,
-                          width: barWidth,
-                          height: ROW_HEIGHT - 14,
-                          borderRadius: 6,
-                          background: isOverdue ? '#ff3b3044' : `${color}33`,
-                          border: `1.5px solid ${isOverdue ? '#ff3b30' : color}`,
-                          display: 'flex',
-                          alignItems: 'center',
-                          paddingLeft: 6,
-                          overflow: 'hidden',
-                          cursor: 'default',
-                          zIndex: 1,
-                        }}
-                        title={`${task.title} · ${start.toLocaleDateString()} → ${end.toLocaleDateString()}`}
-                      >
-                        {barWidth > 40 && (
-                          <span style={{ fontSize: 10, fontWeight: 600, color: isOverdue ? '#ff3b30' : color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {task.title}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    {clampedStart <= VISIBLE_DAYS - 1 && clampedEnd >= 0 && (() => {
+                      const progressPercent = getTaskProgress(task);
+                      return (
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setActivePopover({ taskId: task.id, rect });
+                          }}
+                          style={{
+                            position: 'absolute',
+                            left: barLeft,
+                            top: 7,
+                            width: barWidth,
+                            height: ROW_HEIGHT - 14,
+                            borderRadius: 6,
+                            background: isOverdue ? '#ff3b3015' : `${color}15`,
+                            border: `1.5px solid ${isOverdue ? '#ff3b30' : color}`,
+                            overflow: 'hidden',
+                            cursor: 'pointer',
+                            zIndex: 1,
+                          }}
+                          title={`${task.title} · ${start.toLocaleDateString()} → ${end.toLocaleDateString()} · ${progressPercent}% complete`}
+                        >
+                          {/* Progress Fill */}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: `${progressPercent}%`,
+                              background: isOverdue ? '#ff3b3044' : `${color}44`,
+                              transition: 'width 0.3s ease',
+                              zIndex: 1,
+                            }}
+                          />
+                          
+                          {/* Text overlay */}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              top: 0,
+                              width: '100%',
+                              height: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              paddingLeft: 8,
+                              paddingRight: 8,
+                              zIndex: 2,
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            {barWidth > 40 && (
+                              <span style={{ fontSize: 10, fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: isOverdue ? '#ff3b30' : color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {task.title} {progressPercent > 0 && `(${progressPercent}%)`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+      {/* Interactive Progress Popover */}
+      {activePopover && (
+        <div
+          className="fixed z-50 bg-[var(--background)] rounded-lg shadow-xl border border-[var(--border-color)] py-1 min-w-[130px] flex flex-col"
+          style={{
+            left: Math.min(activePopover.rect.left, typeof window !== 'undefined' ? window.innerWidth - 150 : 200),
+            top: Math.min(activePopover.rect.bottom + 6, typeof window !== 'undefined' ? window.innerHeight - 240 : 200),
+          }}
+        >
+          {/* Backdrop for easy closing */}
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: -1,
+            }}
+            onClick={() => setActivePopover(null)}
+          />
+          <div className="px-2 py-1 border-b border-[var(--border-color)] text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+            Set Progress
+          </div>
+          {[0, 25, 50, 75, 100].map((pct) => {
+            const currentPct = getTaskProgress(tasks.find(t => t.id === activePopover.taskId)!);
+            return (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => handleUpdateProgress(activePopover.taskId, pct)}
+                className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] flex items-center justify-between text-[var(--text-primary)] transition-colors"
+              >
+                <span>{pct}%</span>
+                {pct === currentPct && (
+                  <span style={{ color: 'var(--primary)', fontWeight: 'bold' }}>✓</span>
+                )}
+              </button>
+            );
+          })}
+          <div className="px-2 py-1.5 border-t border-[var(--border-color)] flex gap-1">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              placeholder="Custom %"
+              className="w-full h-7 rounded border bg-[var(--background)] px-1.5 text-xs outline-none focus:ring-1 focus:ring-[var(--primary)] text-[var(--text-primary)]"
+              style={{ borderColor: 'var(--border-color)' }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const val = parseInt((e.target as HTMLInputElement).value, 10);
+                  if (!isNaN(val)) {
+                    handleUpdateProgress(activePopover.taskId, Math.min(100, Math.max(0, val)));
+                  }
+                }
+              }}
+            />
           </div>
         </div>
       )}
