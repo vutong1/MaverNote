@@ -383,8 +383,8 @@ function ContextMenuPopup({ pos, editor, onClose, onAddImage, onAddTable }: {
 
   return (
     <div
-      className="fixed z-[200] w-64 rounded-xl shadow-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] overflow-hidden"
-      style={{ top: y, left: x, backdropFilter: 'blur(12px)' }}
+      className="fixed z-[200] w-64 rounded-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden mav-soft-popover"
+      style={{ top: y, left: x }}
     >
       <div className="px-3 py-1.5 border-b border-[var(--border-color)]">
         <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>Insert block</p>

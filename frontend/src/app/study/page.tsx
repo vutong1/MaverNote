@@ -40,20 +40,9 @@ export default function StudyPage() {
   const { user, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<Tab>('subjects');
 
-  // Force dark theme while on this page so the dock & CSS variables match
-  // the page's dark design, regardless of the user's global theme preference.
-  useEffect(() => {
-    const prev = document.documentElement.getAttribute('data-theme');
-    document.documentElement.setAttribute('data-theme', 'dark');
-    return () => {
-      if (prev) document.documentElement.setAttribute('data-theme', prev);
-      else document.documentElement.removeAttribute('data-theme');
-    };
-  }, []);
-
   if (authLoading) return (
-    <div className="flex items-center justify-center h-screen bg-[#0f0f0f]">
-      <Loader2 className="w-8 h-8 animate-spin text-purple-400" />
+    <div className="flex items-center justify-center h-screen bg-[var(--background)]">
+      <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
     </div>
   );
   if (!user) {
@@ -70,29 +59,29 @@ export default function StudyPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0f0f0f] text-white">
+    <div className="mav-study-page min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
       {/* Header */}
-      <div className="sticky top-0 z-20 bg-[#0f0f0f]/95 backdrop-blur border-b border-white/5">
+      <div className="sticky top-0 z-20 mav-workspace-header">
         <div className="relative max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
           <NavWordmark />
-          <div className="w-9 h-9 rounded-xl bg-purple-600/20 flex items-center justify-center">
-            <GraduationCap className="w-5 h-5 text-purple-400" />
+          <div className="w-9 h-9 rounded-xl bg-[var(--primary-light)] flex items-center justify-center">
+            <GraduationCap className="w-5 h-5 text-[var(--primary)]" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-white">Study</h1>
-            <p className="text-xs text-white/40">Learning tracker, quiz, flashcards & research</p>
+            <h1 className="text-lg font-semibold text-[var(--text-primary)]">Study</h1>
+            <p className="text-xs text-[var(--text-tertiary)]">Learning tracker, quiz, flashcards & research</p>
           </div>
         </div>
         {/* Tabs */}
-        <div className="max-w-5xl mx-auto px-4 flex gap-1 pb-3">
+        <div className="max-w-5xl mx-auto px-4 flex gap-1 pb-3 overflow-x-auto dock-scroll">
           {tabs.map(t => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium transition-all ${
                 tab === t.id
-                  ? 'bg-purple-600/20 text-purple-300'
-                  : 'text-white/50 hover:text-white/80 hover:bg-white/5'
+                  ? 'bg-[var(--primary-light)] text-[var(--primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--sidebar-hover)]'
               }`}
             >
               {t.icon}

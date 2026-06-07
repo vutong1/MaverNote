@@ -130,12 +130,10 @@ export default function SyncWorkspaceMenu({ categoryId }: Props) {
       {open && typeof document !== 'undefined' && createPortal(
         <div
           data-sync-menu
-          className="fixed z-[200] w-[300px] max-h-[420px] rounded-xl shadow-2xl border flex flex-col"
+          className="fixed z-[200] w-[300px] max-h-[420px] rounded-2xl shadow-2xl border flex flex-col mav-soft-popover overflow-hidden"
           style={{
             top: `${dropdownPos.top}px`,
             right: `${dropdownPos.right}px`,
-            background: 'var(--bg-card)',
-            borderColor: 'var(--border-light)',
           }}
         >
           {/* Header */}

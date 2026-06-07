@@ -211,9 +211,9 @@ const inputStyle: React.CSSProperties = {
 function Modal({ title, onClose, children, size = 'md' }: { title: string; onClose: () => void; children: React.ReactNode; size?: 'sm' | 'md' | 'lg' }) {
   const maxW = size === 'lg' ? 640 : size === 'sm' ? 380 : 480;
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(6px)' }}
+    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--modal-overlay)', backdropFilter: 'blur(10px) saturate(140%)', WebkitBackdropFilter: 'blur(10px) saturate(140%)', padding: 16 }}
       onClick={e => e.target === e.currentTarget && onClose()}>
-      <div style={{ background: 'var(--card-bg-solid)', borderRadius: 20, width: '92%', maxWidth: maxW, maxHeight: '88vh', overflow: 'auto', padding: 24, border: '1px solid var(--border-color)', boxShadow: '0 32px 80px rgba(0,0,0,0.2)' }}>
+      <div style={{ background: 'linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 58%, transparent))', borderRadius: 20, width: '92%', maxWidth: maxW, maxHeight: '88vh', overflow: 'auto', padding: 24, border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.18))', boxShadow: '0 30px 80px -44px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.18)', backdropFilter: 'saturate(200%) blur(30px)', WebkitBackdropFilter: 'saturate(200%) blur(30px)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{title}</h3>
           <button onClick={onClose} style={{ background: 'var(--sidebar-hover)', border: 'none', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}><X size={14} /></button>

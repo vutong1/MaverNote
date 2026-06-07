@@ -389,9 +389,8 @@ export default function AssetsManagementPage() {
 
         {/* Create / Edit Modal */}
         {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}>
-            <div className="w-full max-w-lg rounded-xl border overflow-hidden flex flex-col max-h-[90vh]"
-              style={{ background: 'var(--sidebar)', borderColor: 'var(--border-color)' }}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
+            <div className="w-full max-w-lg rounded-2xl border overflow-hidden flex flex-col max-h-[90vh] modal-dialog-animate glass-surface-strong">
               <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-color)' }}>
                 <h2 className="text-sm font-semibold">{editAsset ? 'Edit Asset' : 'New Asset'}</h2>
                 <button onClick={() => setShowModal(false)} style={{ color: 'var(--text-tertiary)' }}><X size={16} /></button>
@@ -503,8 +502,8 @@ export default function AssetsManagementPage() {
 
         {/* Valuation Modal */}
         {showValModal && selectedAsset && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}>
-            <div className="w-full max-w-sm rounded-xl border overflow-hidden" style={{ background: 'var(--sidebar)', borderColor: 'var(--border-color)' }}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden modal-dialog-animate glass-surface-strong">
               <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-color)' }}>
                 <h2 className="text-sm font-semibold">Record Valuation — {selectedAsset.name}</h2>
                 <button onClick={() => setShowValModal(false)} style={{ color: 'var(--text-tertiary)' }}><X size={16} /></button>
@@ -538,8 +537,8 @@ export default function AssetsManagementPage() {
 
         {/* Delete confirm */}
         {confirmDelete && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}>
-            <div className="w-full max-w-sm rounded-xl border p-5 flex flex-col gap-4" style={{ background: 'var(--sidebar)', borderColor: 'var(--border-color)' }}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
+            <div className="w-full max-w-sm rounded-2xl border p-5 flex flex-col gap-4 modal-dialog-animate glass-surface-strong">
               <h2 className="text-sm font-semibold">Delete Asset</h2>
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                 Are you sure you want to delete <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{confirmDelete.name}</span>? This action cannot be undone.

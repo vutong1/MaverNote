@@ -1380,3 +1380,166 @@ section > div {
 [data-theme="dark"] .sticky:not(.project-task-th-glass) {
   background-color: var(--card-bg-solid) !important;
 }
+
+/* System-wide softening pass for pages, modals, popovers and forms. */
+.glass-surface,
+.glass-surface-strong,
+.modal-dialog-animate,
+[role="dialog"] {
+  border-color: color-mix(in srgb, var(--text-primary) 8%, rgba(255, 255, 255, 0.18)) !important;
+}
+
+.glass-surface-strong,
+.modal-dialog-animate,
+[role="dialog"] {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 60%, transparent)) !important;
+  -webkit-backdrop-filter: saturate(200%) blur(30px);
+  backdrop-filter: saturate(200%) blur(30px);
+  box-shadow:
+    0 30px 80px -44px rgba(0, 0, 0, 0.50),
+    0 10px 26px -22px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+.context-menu-appear,
+.mav-soft-popover {
+  border-color: color-mix(in srgb, var(--text-primary) 8%, rgba(255, 255, 255, 0.18)) !important;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 58%, transparent)) !important;
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+  backdrop-filter: saturate(190%) blur(22px);
+  box-shadow:
+    0 24px 58px -36px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+.mav-soft-card {
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, rgba(255, 255, 255, 0.18));
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 72%, transparent), color-mix(in srgb, var(--surface-elevated) 44%, transparent));
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  box-shadow:
+    0 18px 40px -34px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.mav-soft-input,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+textarea,
+select {
+  border-color: color-mix(in srgb, var(--text-primary) 9%, rgba(255, 255, 255, 0.16)) !important;
+  background: color-mix(in srgb, var(--card-bg-solid) 58%, transparent) !important;
+  color: var(--text-primary);
+  border-radius: 12px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.mav-soft-input:focus,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+textarea:focus,
+select:focus {
+  border-color: color-mix(in srgb, var(--primary) 44%, transparent) !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  outline: none;
+}
+
+.mav-soft-overlay {
+  background: color-mix(in srgb, var(--modal-overlay) 86%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+}
+
+.mav-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mav-icon-button:hover {
+  background: color-mix(in srgb, var(--card-bg-solid) 54%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+[class*="bg-[var(--card-bg-solid)]"][class*="rounded"][class*="border"],
+[class*="bg-[var(--background)]"][class*="rounded"][class*="border"][class*="shadow"],
+[class*="bg-[var(--bg-secondary)]"][class*="rounded"][class*="border"] {
+  border-color: color-mix(in srgb, var(--text-primary) 7%, rgba(255, 255, 255, 0.18)) !important;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 74%, transparent), color-mix(in srgb, var(--surface-elevated) 46%, transparent)) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  box-shadow:
+    0 18px 40px -34px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+[data-theme="dark"] textarea,
+[data-theme="dark"] select {
+  background: color-mix(in srgb, var(--card-bg-solid) 72%, transparent) !important;
+}
+
+.mav-study-page .bg-white\/3,
+.mav-study-page .bg-white\/5,
+.mav-study-page .bg-white\/7,
+.mav-study-page .bg-white\/10 {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 68%, transparent), color-mix(in srgb, var(--surface-elevated) 42%, transparent)) !important;
+}
+
+.mav-study-page .hover\:bg-white\/5:hover,
+.mav-study-page .hover\:bg-white\/7:hover,
+.mav-study-page .hover\:bg-white\/10:hover,
+.mav-study-page .hover\:bg-white\/15:hover {
+  background: color-mix(in srgb, var(--primary) 7%, var(--card-bg-solid)) !important;
+}
+
+.mav-study-page .border-white\/5,
+.mav-study-page .border-white\/10,
+.mav-study-page .border-purple-500\/30,
+.mav-study-page .border-purple-500\/50 {
+  border-color: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
+}
+
+.mav-study-page .text-white {
+  color: var(--text-primary) !important;
+}
+
+.mav-study-page .text-white\/90,
+.mav-study-page .text-white\/80,
+.mav-study-page .text-white\/70,
+.mav-study-page .text-white\/60 {
+  color: var(--text-secondary) !important;
+}
+
+.mav-study-page .text-white\/50,
+.mav-study-page .text-white\/40,
+.mav-study-page .text-white\/30 {
+  color: var(--text-tertiary) !important;
+}
+
+.mav-study-page .text-purple-300,
+.mav-study-page .text-purple-400,
+.mav-study-page .text-purple-500,
+.mav-study-page .hover\:text-purple-300:hover {
+  color: var(--primary) !important;
+}
+
+.mav-study-page .bg-purple-600\/20,
+.mav-study-page .bg-purple-500\/20,
+.mav-study-page .hover\:bg-purple-600\/20:hover {
+  background: var(--primary-light) !important;
+}
+
+.mav-study-page .bg-purple-600,
+.mav-study-page .bg-purple-500 {
+  background: var(--primary) !important;
+}

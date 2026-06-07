@@ -694,8 +694,7 @@ export default function LifeCalendarPage() {
         {/* Overlay for mobile bottom sheet */}
         {isMobile && (
           <div
-            className="fixed inset-0 z-[499]"
-            style={{ background: 'rgba(0,0,0,0.35)' }}
+            className="fixed inset-0 z-[499] mav-soft-overlay"
             onClick={() => setPopup(null)}
           />
         )}

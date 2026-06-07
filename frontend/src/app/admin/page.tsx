@@ -754,8 +754,8 @@ export default function AdminPage() {
 
       {/* ═══ EDIT USER MODAL ═══ */}
       {editUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'var(--modal-overlay)' }}>
-          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-6 space-y-4" style={{ boxShadow: '0 8px 32px rgba(0,0,0,.15)' }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
+          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] glass-surface-strong modal-dialog-animate p-6 space-y-4">
             <h2 className="text-[16px] font-semibold">Edit User</h2>
             <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>{editUser.email}</p>
 
@@ -817,8 +817,8 @@ export default function AdminPage() {
 
       {/* ═══ CREATE USER MODAL ═══ */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'var(--modal-overlay)' }}>
-          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-6 space-y-4" style={{ boxShadow: '0 8px 32px rgba(0,0,0,.15)' }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
+          <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] glass-surface-strong modal-dialog-animate p-6 space-y-4">
             <h2 className="text-[16px] font-semibold">Create User</h2>
 
             <div>

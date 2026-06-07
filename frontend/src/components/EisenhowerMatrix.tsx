@@ -90,7 +90,7 @@ function ContextMenu({ x, y, onCopy, onOpen, onAddSubtask, onDelete, onClose }: 
   ];
 
   return (
-    <div ref={ref} className="fixed z-[200] rounded-xl border border-[var(--border-color)] bg-[var(--background)] shadow-2xl py-1 min-w-[170px] context-menu-appear" style={{ left: mx, top: my }}>
+    <div ref={ref} className="fixed z-[200] rounded-xl border border-[var(--border-color)] shadow-2xl py-1 min-w-[170px] context-menu-appear mav-soft-popover" style={{ left: mx, top: my }}>
       {items.map((item) => (
         <button
           key={item.label}

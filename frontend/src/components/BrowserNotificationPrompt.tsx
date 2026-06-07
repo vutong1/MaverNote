@@ -112,8 +112,7 @@ export default function BrowserNotificationPrompt() {
       aria-describedby="notify-prompt-desc"
     >
       <div
-        className="pointer-events-auto relative max-w-3xl w-full min-w-0 overflow-hidden rounded-b-xl border border-t-0 border-[var(--border-color)] bg-[var(--card-bg-solid)] p-4 pt-10 shadow-md sm:rounded-xl sm:border-t sm:pt-4"
-        style={{ boxShadow: '0 8px 24px rgba(0,0,0,0.1)' }}
+        className="pointer-events-auto relative max-w-3xl w-full min-w-0 overflow-hidden rounded-b-2xl border border-t-0 border-[var(--border-color)] p-4 pt-10 shadow-md sm:rounded-2xl sm:border-t sm:pt-4 glass-surface-strong"
       >
         <button
           type="button"

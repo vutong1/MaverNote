@@ -182,7 +182,7 @@ export const CommandList = forwardRef((props: any, ref) => {
   }));
 
   return (
-    <div className="bg-[var(--card-bg-solid)] rounded-xl shadow-xl border border-[var(--border-color)] overflow-hidden flex flex-col w-64 p-1.5" style={{ backdropFilter: 'blur(10px)' }}>
+    <div className="rounded-2xl shadow-xl border border-[var(--border-color)] overflow-hidden flex flex-col w-64 p-1.5 mav-soft-popover">
       {props.items.length ? (
         props.items.map((item: CommandItem, index: number) => (
           <button
