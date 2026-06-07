@@ -79,7 +79,7 @@ function DropdownPanel({
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} />
-      <div className="absolute top-full left-0 mt-1.5 rounded-xl shadow-xl z-40 min-w-[260px] context-menu-appear glass-surface-strong">
+      <div className="mav-dropdown-panel absolute top-full left-0 mt-2 rounded-2xl z-40 min-w-[260px] context-menu-appear glass-surface-strong">
         <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-color)]">
           <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>{title}</span>
           <button onClick={onClose} className="p-1 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors">
@@ -285,17 +285,16 @@ export default function Toolbar({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-[var(--border-color)] relative z-30" style={{ background: 'var(--card-bg)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}>
+    <div className="mav-toolbar flex flex-wrap items-center gap-1.5 px-4 py-2.5 relative z-30">
       <button
         onClick={onAddRecord}
-        className="flex items-center gap-1.5 px-3.5 py-[6px] text-[12px] font-semibold rounded-lg transition-all"
-        style={{ color: 'var(--primary)', background: 'var(--primary-light)' }}
+        className="mav-toolbar-add flex items-center gap-1.5 px-3.5 py-[6px] text-[12px] font-semibold rounded-xl transition-all"
       >
         <Plus size={14} />
         Add Record
       </button>
 
-      <div className="w-px h-5 mx-1" style={{ background: 'var(--border-color)' }} />
+      <div className="mav-toolbar-separator w-px h-5 mx-1" />
 
       {/* ── Search ─────────────────────────────────────────────── */}
       <div className="relative">

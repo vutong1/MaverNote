@@ -1154,7 +1154,7 @@ function PriorityBadge({ priority }: { priority: string }) {
       ? 'priority-low'
       : 'priority-normal';
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${cls}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${cls}`}>
       {priority}
     </span>
   );
@@ -1173,7 +1173,7 @@ function StatusBadge({ status }: { status: string }) {
       ? 'status-todo'
       : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400';
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${cls}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${cls}`}>
       {status}
     </span>
   );
@@ -3498,10 +3498,10 @@ export default function ProjectTaskTable({
   const frozenLeftForTitle = checkboxW;
 
   return (
-    <div className={scrollMode === 'content' ? 'overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)]' : 'flex-1 overflow-auto pb-28'}>
+    <div className={scrollMode === 'content' ? 'project-table-shell overflow-x-auto rounded-2xl' : 'project-table-shell flex-1 overflow-auto pb-28'}>
       {/* Bulk selection bar */}
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2 bg-[var(--sidebar-active)] border-b border-[var(--border-color)] sticky top-0 z-30">
+        <div className="mav-selection-bar flex items-center gap-3 px-4 py-2 sticky top-0 z-30">
           <span className="text-xs font-medium text-[var(--primary)]">
             {selectedIds.size} {selectedIds.size === 1 ? 'record' : 'records'} selected
           </span>

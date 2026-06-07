@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { usePathname } from 'next/navigation';
 import { Bot, Check, ChevronDown, Copy, Loader2, Maximize2, MessageSquarePlus, Minimize2, Pencil, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -25,6 +25,23 @@ const HIDDEN_PATH_PREFIXES = [
 
 const STORAGE_KEY_PREFIX = 'ceo-chat:';
 const MAX_HISTORY = 40;
+const iconButtonClass = 'p-1.5 rounded-xl transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed';
+const glassIconButtonStyle: CSSProperties = {
+  background: 'color-mix(in srgb, var(--card-bg-solid) 48%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.24))',
+  color: 'var(--text-secondary)',
+  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.20)',
+};
+const chatShellBg = [
+  'linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.07) 48%, rgba(255,255,255,0.03) 100%)',
+  'linear-gradient(135deg, color-mix(in srgb, var(--card-bg-solid) 78%, transparent) 0%, color-mix(in srgb, var(--surface-elevated) 58%, transparent) 100%)',
+].join(', ');
+const chatSurfaceShadow = [
+  '0 26px 70px -30px rgba(0,0,0,0.55)',
+  '0 14px 34px -24px rgba(0,0,0,0.38)',
+  'inset 0 1px 0 rgba(255,255,255,0.34)',
+  'inset 0 -1px 0 rgba(0,0,0,0.08)',
+].join(', ');
 
 function loadHistory(workspaceId: string): Msg[] {
   if (typeof window === 'undefined') return [];
@@ -220,22 +237,30 @@ export default function FloatingCeoChat() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open CEO Chat"
-          className="fixed z-[9999] w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white hover:scale-105 active:scale-95"
+          className="fixed z-[9999] w-14 h-14 rounded-full flex items-center justify-center hover:scale-105 active:scale-95"
           style={{
-            background: 'var(--primary)',
+            background: [
+              'linear-gradient(145deg, color-mix(in srgb, var(--primary) 20%, rgba(255,255,255,0.28)), rgba(255,255,255,0.10))',
+              'linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 74%, transparent), color-mix(in srgb, var(--surface-elevated) 56%, transparent))',
+            ].join(', '),
+            color: 'var(--primary)',
+            border: '1px solid color-mix(in srgb, var(--primary) 30%, rgba(255,255,255,0.38))',
+            boxShadow: '0 18px 44px -22px color-mix(in srgb, var(--primary) 72%, transparent), inset 0 1px 0 rgba(255,255,255,0.35)',
+            backdropFilter: 'blur(28px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(28px) saturate(190%)',
             bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
             right: 'calc(var(--dock-clearance-r, 0px) + 24px)',
             transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1), transform 0.15s',
           }}
         >
           <Sparkles size={22} />
-          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-green-400 border-2 border-white animate-pulse" />
+          <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full animate-pulse" style={{ background: 'var(--success)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--card-bg-solid) 82%, transparent), 0 0 12px var(--success)' }} />
         </button>
       )}
 
       {(open || panelMode) && (
         <div
-          className="fixed z-[9999] bg-[var(--background)] flex flex-col overflow-hidden"
+          className="fixed z-[9999] flex flex-col overflow-hidden"
           style={panelMode ? {
             /* Panel mode: full-height sidebar on the right */
             right: 0,
@@ -243,8 +268,11 @@ export default function FloatingCeoChat() {
             width: 'clamp(320px, 33.333vw, 480px)',
             height: '100dvh',
             borderRadius: 0,
-            borderLeft: '1px solid var(--border-color)',
-            boxShadow: '-4px 0 32px -4px rgba(0,0,0,0.18)',
+            background: chatShellBg,
+            backdropFilter: 'blur(34px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(34px) saturate(190%)',
+            borderLeft: '1px solid color-mix(in srgb, var(--text-primary) 10%, rgba(255,255,255,0.34))',
+            boxShadow: '-18px 0 55px -36px rgba(0,0,0,0.55), inset 1px 0 0 rgba(255,255,255,0.18)',
           } : {
             /* Floating mode */
             bottom: 'calc(var(--dock-clearance-b, 0px) + 24px)',
@@ -253,22 +281,37 @@ export default function FloatingCeoChat() {
             maxWidth: 'calc(100vw - 2rem)',
             height: '560px',
             maxHeight: 'calc(100vh - var(--dock-clearance-b, 0px) - var(--dock-clearance-t, 0px) - 48px)',
-            borderRadius: '24px',
-            border: '1px solid var(--border-color)',
-            boxShadow: '0 24px 60px -12px rgba(0,0,0,0.25)',
+            borderRadius: '26px',
+            background: chatShellBg,
+            backdropFilter: 'blur(34px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(34px) saturate(190%)',
+            border: '1px solid color-mix(in srgb, var(--text-primary) 10%, rgba(255,255,255,0.38))',
+            boxShadow: chatSurfaceShadow,
             transition: 'bottom 0.42s cubic-bezier(0.34,1.38,0.64,1), right 0.42s cubic-bezier(0.34,1.38,0.64,1)',
           }}
         >
           <header
-            className="px-4 py-3 flex items-center gap-3 text-white shrink-0"
-            style={{ background: 'var(--primary)' }}
+            className="px-4 py-3 flex items-center gap-3 shrink-0"
+            style={{
+              background: 'linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 54%, transparent), color-mix(in srgb, var(--card-bg-solid) 20%, transparent))',
+              borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)',
+              color: 'var(--text-primary)',
+            }}
           >
-            <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center backdrop-blur-sm">
+            <div
+              className="w-9 h-9 rounded-2xl flex items-center justify-center"
+              style={{
+                color: 'var(--primary)',
+                background: 'linear-gradient(145deg, color-mix(in srgb, var(--primary) 18%, rgba(255,255,255,0.20)), rgba(255,255,255,0.06))',
+                border: '1px solid color-mix(in srgb, var(--primary) 28%, rgba(255,255,255,0.28))',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25), 0 10px 24px -18px color-mix(in srgb, var(--primary) 70%, transparent)',
+              }}
+            >
               <Bot size={18} />
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-[14px] font-bold tracking-tight">CEO Agent</div>
-              <div className="text-[11px] opacity-90 truncate">
+              <div className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>
                 {workspaceId ? `Orchestrating · ${currentWorkspace?.name ?? 'Workspace'}` : 'Select a workspace to chat'}
               </div>
             </div>
@@ -278,7 +321,8 @@ export default function FloatingCeoChat() {
               <button
                 type="button"
                 onClick={() => { setPanelMode(true); setOpen(true); }}
-                className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+                className={iconButtonClass}
+                style={glassIconButtonStyle}
                 aria-label="Expand to side panel"
                 title="Open as side panel"
               >
@@ -288,7 +332,8 @@ export default function FloatingCeoChat() {
               <button
                 type="button"
                 onClick={() => setPanelMode(false)}
-                className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+                className={iconButtonClass}
+                style={glassIconButtonStyle}
                 aria-label="Back to floating"
                 title="Minimize to floating"
               >
@@ -300,7 +345,8 @@ export default function FloatingCeoChat() {
               type="button"
               onClick={newSession}
               disabled={sending || messages.length === 0}
-              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className={iconButtonClass}
+              style={glassIconButtonStyle}
               aria-label="New chat"
               title="New chat"
             >
@@ -309,19 +355,34 @@ export default function FloatingCeoChat() {
             <button
               type="button"
               onClick={() => { setOpen(false); setPanelMode(false); }}
-              className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+              className={iconButtonClass}
+              style={glassIconButtonStyle}
               aria-label="Close"
             >
               {panelMode ? <X size={16} /> : <ChevronDown size={16} />}
             </button>
           </header>
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[var(--bg-secondary)]/40">
+          <div
+            ref={scrollRef}
+            className="ai-chat-scroll flex-1 overflow-y-auto px-4 py-4 space-y-3"
+            style={{
+              background: [
+                'radial-gradient(circle at 16% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 34%)',
+                'linear-gradient(180deg, color-mix(in srgb, var(--bg-secondary) 34%, transparent), color-mix(in srgb, var(--background) 18%, transparent))',
+              ].join(', '),
+            }}
+          >
             {messages.length === 0 && (
               <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-3 text-[var(--text-tertiary)]">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white"
-                  style={{ background: 'var(--primary)' }}
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                  style={{
+                    color: 'var(--primary)',
+                    background: 'linear-gradient(145deg, color-mix(in srgb, var(--primary) 18%, rgba(255,255,255,0.18)), color-mix(in srgb, var(--card-bg-solid) 64%, transparent))',
+                    border: '1px solid color-mix(in srgb, var(--primary) 28%, rgba(255,255,255,0.28))',
+                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25), 0 14px 30px -22px color-mix(in srgb, var(--primary) 70%, transparent)',
+                  }}
                 >
                   <Sparkles size={22} />
                 </div>
@@ -339,7 +400,12 @@ export default function FloatingCeoChat() {
                       key={s}
                       type="button"
                       onClick={() => { setInput(s); inputRef.current?.focus(); }}
-                      className="text-left text-[12px] px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors"
+                      className="text-left text-[12px] px-3 py-2 rounded-xl transition-all active:scale-[0.99]"
+                      style={{
+                        background: 'color-mix(in srgb, var(--card-bg-solid) 62%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))',
+                        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)',
+                      }}
                     >
                       {s}
                     </button>
@@ -354,11 +420,20 @@ export default function FloatingCeoChat() {
                 className={`flex flex-col group ${m.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
-                    m.role === 'user'
-                      ? 'bg-[var(--primary)] text-white rounded-br-md whitespace-pre-wrap'
-                      : 'bg-[var(--background)] border border-[var(--border-color)] text-[var(--text-primary)] rounded-bl-md'
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
+                    m.role === 'user' ? 'text-white rounded-br-md whitespace-pre-wrap' : 'text-[var(--text-primary)] rounded-bl-md'
                   }`}
+                  style={m.role === 'user' ? {
+                    background: 'linear-gradient(145deg, color-mix(in srgb, var(--primary) 96%, #fff 4%), color-mix(in srgb, var(--primary) 76%, #000 8%))',
+                    boxShadow: '0 12px 24px -18px color-mix(in srgb, var(--primary) 70%, transparent), inset 0 1px 0 rgba(255,255,255,0.22)',
+                    border: '1px solid color-mix(in srgb, var(--primary) 72%, rgba(255,255,255,0.24))',
+                  } : {
+                    background: 'color-mix(in srgb, var(--card-bg-solid) 70%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))',
+                    boxShadow: '0 10px 24px -20px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.20)',
+                    backdropFilter: 'blur(18px) saturate(170%)',
+                    WebkitBackdropFilter: 'blur(18px) saturate(170%)',
+                  }}
                 >
                   {m.role === 'assistant' ? <ChatMarkdown>{m.content}</ChatMarkdown> : m.content}
                 </div>
@@ -367,7 +442,8 @@ export default function FloatingCeoChat() {
                   <button
                     type="button"
                     onClick={() => copyMsg(m.content, i)}
-                    className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors"
+                    className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+                    style={{ background: 'color-mix(in srgb, var(--card-bg-solid) 38%, transparent)' }}
                     title="Copy"
                   >
                     {copiedIdx === i ? <Check size={12} /> : <Copy size={12} />}
@@ -377,7 +453,8 @@ export default function FloatingCeoChat() {
                       <button
                         type="button"
                         onClick={() => editMsg(m.content)}
-                        className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors"
+                        className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+                        style={{ background: 'color-mix(in srgb, var(--card-bg-solid) 38%, transparent)' }}
                         title="Edit"
                       >
                         <Pencil size={12} />
@@ -386,7 +463,8 @@ export default function FloatingCeoChat() {
                         type="button"
                         onClick={() => void send(m.content)}
                         disabled={sending}
-                        className="p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        style={{ background: 'color-mix(in srgb, var(--card-bg-solid) 38%, transparent)' }}
                         title="Resend"
                       >
                         <RotateCcw size={12} />
@@ -399,7 +477,14 @@ export default function FloatingCeoChat() {
 
             {sending && (
               <div className="flex justify-start">
-                <div className="bg-[var(--background)] border border-[var(--border-color)] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[13px] text-[var(--text-tertiary)] flex items-center gap-2">
+                <div
+                  className="rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[13px] text-[var(--text-tertiary)] flex items-center gap-2"
+                  style={{
+                    background: 'color-mix(in srgb, var(--card-bg-solid) 70%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))',
+                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.20)',
+                  }}
+                >
                   <Loader2 size={13} className="animate-spin" />
                   CEO is delegating to agents...
                 </div>
@@ -407,7 +492,13 @@ export default function FloatingCeoChat() {
             )}
           </div>
 
-          <div className="shrink-0 border-t border-[var(--border-color)] p-3 bg-[var(--background)]">
+          <div
+            className="shrink-0 p-3"
+            style={{
+              background: 'linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 28%, transparent), color-mix(in srgb, var(--card-bg-solid) 58%, transparent))',
+              borderTop: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)',
+            }}
+          >
             {!workspaceId ? (
               <div className="text-[12px] text-[var(--text-tertiary)] text-center py-2">
                 Select a workspace from the sidebar to chat with CEO.
@@ -423,15 +514,20 @@ export default function FloatingCeoChat() {
                 />
                 {/* Textarea wrapper with syntax-highlight mirror */}
                 <div
-                  className="flex-1 rounded-xl border bg-[var(--bg-secondary)] transition-all"
+                  className="flex-1 rounded-2xl transition-all"
                   style={{
                     display: 'grid',
                     maxHeight: '160px',
                     overflowY: 'auto',
-                    borderColor: inputFocused ? 'var(--primary)' : 'var(--border-color)',
+                    background: 'color-mix(in srgb, var(--card-bg-solid) 58%, transparent)',
+                    border: inputFocused
+                      ? '1px solid color-mix(in srgb, var(--primary) 46%, rgba(255,255,255,0.28))'
+                      : '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))',
                     boxShadow: inputFocused
-                      ? '0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent)'
-                      : undefined,
+                      ? '0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent), inset 0 1px 0 rgba(255,255,255,0.20)'
+                      : 'inset 0 1px 0 rgba(255,255,255,0.16)',
+                    backdropFilter: 'blur(16px) saturate(170%)',
+                    WebkitBackdropFilter: 'blur(16px) saturate(170%)',
                   }}
                 >
                   {/* Mirror layer — renders @-tag highlights behind the textarea */}
@@ -481,8 +577,12 @@ export default function FloatingCeoChat() {
                   type="button"
                   onClick={() => void send(input)}
                   disabled={!input.trim() || sending}
-                  className="shrink-0 w-[42px] h-[42px] rounded-xl text-white flex items-center justify-center transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: 'var(--primary)' }}
+                  className="shrink-0 w-[42px] h-[42px] rounded-2xl text-white flex items-center justify-center transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{
+                    background: 'linear-gradient(145deg, color-mix(in srgb, var(--primary) 92%, #fff 8%), color-mix(in srgb, var(--primary) 78%, #000 6%))',
+                    boxShadow: '0 14px 28px -18px color-mix(in srgb, var(--primary) 76%, transparent), inset 0 1px 0 rgba(255,255,255,0.26)',
+                    border: '1px solid color-mix(in srgb, var(--primary) 62%, rgba(255,255,255,0.22))',
+                  }}
                   aria-label="Send"
                 >
                   {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

@@ -10,7 +10,7 @@ import remarkGfm from 'remark-gfm';
  */
 export default function ChatMarkdown({ children }: { children: string }) {
   return (
-    <div className="chat-md">
+    <div className="ai-chat-md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -29,7 +29,7 @@ export default function ChatMarkdown({ children }: { children: string }) {
               href={href}
               target="_blank"
               rel="noreferrer noopener"
-              className="underline underline-offset-2 hover:opacity-80"
+              className="ai-chat-md-a"
             >
               {children}
             </a>
@@ -39,30 +39,30 @@ export default function ChatMarkdown({ children }: { children: string }) {
             const isInline = props.inline;
             if (isInline) {
               return (
-                <code className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-[0.88em]">
+                <code className="ai-chat-md-code-inline font-mono">
                   {children}
                 </code>
               );
             }
             return (
-              <pre className="my-2 overflow-x-auto rounded-lg bg-black/80 dark:bg-black/60 text-white p-3 text-[12px] leading-relaxed font-mono">
+              <pre className="ai-chat-md-pre font-mono">
                 <code className={className}>{children}</code>
               </pre>
             );
           },
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-current/40 pl-3 my-2 opacity-90 italic">
+            <blockquote>
               {children}
             </blockquote>
           ),
           hr: () => <hr className="my-3 border-current/20" />,
           table: ({ children }) => (
             <div className="my-2 overflow-x-auto">
-              <table className="border-collapse text-[12px]">{children}</table>
+              <table>{children}</table>
             </div>
           ),
-          th: ({ children }) => <th className="border border-current/30 px-2 py-1 font-semibold text-left">{children}</th>,
-          td: ({ children }) => <td className="border border-current/20 px-2 py-1 align-top">{children}</td>,
+          th: ({ children }) => <th>{children}</th>,
+          td: ({ children }) => <td>{children}</td>,
         }}
       >
         {children}
