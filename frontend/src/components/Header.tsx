@@ -80,19 +80,12 @@ export default function Header({
     : 0;
 
   return (
-    <div
-      className="border-b border-[var(--border-color)]"
-      style={{
-        background: 'var(--header-bg)',
-        backdropFilter: 'var(--vibrancy)',
-        WebkitBackdropFilter: 'var(--vibrancy)',
-      }}
-    >
-      <div className="relative flex items-center justify-between px-5 py-3">
+    <div className="mav-workspace-header">
+      <div className="relative flex items-center justify-between gap-4 px-4 sm:px-5 py-3">
         {/* Absolutely-centered wordmark — never shifts left/right content */}
         <div className="pointer-events-none absolute inset-x-0 hidden sm:flex justify-center">
           <span
-            className="text-[11px] font-black tracking-[0.2em] uppercase select-none"
+            className="text-[11px] font-black uppercase select-none"
             style={{ color: 'var(--text-tertiary)' }}
           >
             MAVERNOTE
@@ -103,8 +96,7 @@ export default function Header({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="lg:hidden p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors"
-              style={{ color: 'var(--text-secondary)' }}
+              className="mav-header-icon-button lg:hidden"
               aria-label="Toggle sidebar"
             >
               <Menu size={18} />
@@ -113,7 +105,7 @@ export default function Header({
           <div>
             <h1
               className="text-[16px] font-bold flex items-center gap-2"
-              style={{ color: 'var(--text-primary)', letterSpacing: '-0.02em' }}
+              style={{ color: 'var(--text-primary)', letterSpacing: 0 }}
             >
               {categoryName || 'MaverNote'}
             </h1>
@@ -123,11 +115,10 @@ export default function Header({
         <div className="flex items-center gap-2">
           {/* Simplified stats: completion progress bar for ADHD-friendly glanceable info */}
           {stats && stats.total > 0 && (
-            <div className="hidden sm:flex items-center gap-2 mr-2">
+            <div className="mav-progress-pill hidden sm:flex items-center gap-2 mr-1">
               <div className="flex items-center gap-1.5">
                 <div
                   className="w-[80px] h-[6px] rounded-full overflow-hidden"
-                  style={{ background: 'var(--sidebar-hover)' }}
                   title={`${completionPct}% completed (${stats.completed}/${stats.total})`}
                 >
                   <div
@@ -201,40 +192,40 @@ export default function Header({
           </button>
           <Link
             href="/documents"
-            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            className="mav-header-icon-button inline-flex items-center"
+            style={{ display: dockVisible ? 'none' : undefined }}
             aria-label="Documents"
           >
             <FileText size={17} />
           </Link>
           <Link
             href="/sprints"
-            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            className="mav-header-icon-button inline-flex items-center"
+            style={{ display: dockVisible ? 'none' : undefined }}
             aria-label="Sprints"
           >
             <Zap size={17} />
           </Link>
           <Link
             href="/settings"
-            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            className="mav-header-icon-button inline-flex items-center"
+            style={{ display: dockVisible ? 'none' : undefined }}
             aria-label="Settings"
           >
             <Settings size={17} />
           </Link>
           <Link
             href="/notifications"
-            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            className="mav-header-icon-button inline-flex items-center"
+            style={{ display: dockVisible ? 'none' : undefined }}
             aria-label="Notifications"
           >
             <Bell size={17} />
           </Link>
           <Link
             href="/ai-agents"
-            className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-colors inline-flex items-center"
-            style={{ color: 'var(--text-tertiary)', display: dockVisible ? 'none' : undefined }}
+            className="mav-header-icon-button inline-flex items-center"
+            style={{ display: dockVisible ? 'none' : undefined }}
             aria-label="AI Agents"
           >
             <Bot size={17} />
@@ -243,31 +234,27 @@ export default function Header({
       </div>
 
       {showViewModeTabs && (
-        <div className="flex items-center gap-0.5 px-5 pb-0">
-          {tabs.map((tab) => (
+        <div className="px-4 sm:px-5 pb-3 overflow-x-auto dock-scroll">
+          <div className="mav-view-tabs inline-flex items-center gap-1">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => onViewModeChange(tab.key)}
+                className={`mav-view-tab ${viewMode === tab.key ? 'active' : ''}`}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            ))}
             <button
-              key={tab.key}
               type="button"
-              onClick={() => onViewModeChange(tab.key)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 text-[12px] font-semibold border-b-2 transition-all ${
-                viewMode === tab.key
-                  ? 'border-[var(--primary)] text-[var(--primary)]'
-                  : 'border-transparent hover:border-[var(--border-color)]'
-              }`}
-              style={viewMode !== tab.key ? { color: 'var(--text-secondary)' } : undefined}
+              className="mav-view-tab mav-view-tab-icon"
+              aria-label="Add view"
             >
-              {tab.icon}
-              {tab.label}
+              <Plus size={14} aria-hidden />
             </button>
-          ))}
-          <button
-            type="button"
-            className="flex items-center gap-1 px-2 py-2 text-[12px] border-b-2 border-transparent transition-colors"
-            style={{ color: 'var(--text-tertiary)' }}
-            aria-label="Add view"
-          >
-            <Plus size={14} aria-hidden />
-          </button>
+          </div>
         </div>
       )}
     </div>

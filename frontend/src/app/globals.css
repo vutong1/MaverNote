@@ -232,6 +232,220 @@ body.ceo-panel-open .fixed-header-full {
  *   2. Legacy fallback: per-segment absolutely-positioned divs (the
  *      original implementation). Active in browsers without :has().
  * ─────────────────────────────────────────────────────────────────────── */
+/* Workspace chrome */
+.mav-workspace-header {
+  position: relative;
+  z-index: 20;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 76%, transparent), color-mix(in srgb, var(--surface-elevated) 54%, transparent)),
+    var(--header-bg);
+  box-shadow:
+    0 18px 42px -34px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  backdrop-filter: saturate(190%) blur(26px);
+}
+
+.mav-header-icon-button {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mav-header-icon-button:hover {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--card-bg-solid) 58%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 18%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.mav-progress-pill {
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
+  background: color-mix(in srgb, var(--card-bg-solid) 48%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.mav-progress-pill .w-\[80px\] {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.mav-view-tabs {
+  padding: 4px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, rgba(255, 255, 255, 0.18));
+  background: color-mix(in srgb, var(--card-bg-solid) 42%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 28px -26px rgba(0, 0, 0, 0.35);
+}
+
+.mav-view-tab {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  color: var(--text-secondary);
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.mav-view-tab:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--card-bg-solid) 58%, transparent);
+}
+
+.mav-view-tab.active {
+  color: var(--primary);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--primary) 13%, rgba(255, 255, 255, 0.20)), color-mix(in srgb, var(--card-bg-solid) 66%, transparent));
+  border-color: color-mix(in srgb, var(--primary) 20%, transparent);
+  box-shadow:
+    0 10px 24px -20px color-mix(in srgb, var(--primary) 80%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.mav-view-tab-icon {
+  width: 32px;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-tertiary);
+}
+
+/* Workspace toolbar */
+.mav-toolbar {
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 56%, transparent), color-mix(in srgb, var(--surface-elevated) 42%, transparent)),
+    var(--card-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(190%) blur(24px);
+}
+
+.mav-toolbar > button,
+.mav-toolbar > .relative > button {
+  min-height: 32px;
+  border-radius: 12px !important;
+  border: 1px solid transparent;
+  background: transparent;
+  letter-spacing: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.mav-toolbar > .relative > button:hover,
+.mav-toolbar > button:hover {
+  background: color-mix(in srgb, var(--card-bg-solid) 58%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.mav-toolbar-add {
+  color: white !important;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--primary) 92%, #5ac8fa), color-mix(in srgb, var(--primary) 86%, #5856d6)) !important;
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent) !important;
+  box-shadow:
+    0 12px 22px -18px color-mix(in srgb, var(--primary) 92%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+
+.mav-toolbar-add:hover {
+  filter: brightness(1.04);
+}
+
+.mav-toolbar-separator {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.mav-dropdown-panel {
+  overflow: hidden;
+  box-shadow:
+    0 26px 60px -34px rgba(0, 0, 0, 0.45),
+    0 8px 18px -14px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* Table glass skin */
+.project-table-shell {
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 5%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 42%, transparent), color-mix(in srgb, var(--surface-elevated) 28%, transparent)),
+    var(--card-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+.project-task th,
+.project-task td {
+  border-right-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.project-task-thead {
+  box-shadow: 0 8px 18px -20px rgba(0, 0, 0, 0.35);
+}
+
+.project-task th,
+.project-task-th-glass {
+  -webkit-backdrop-filter: saturate(190%) blur(18px);
+  backdrop-filter: saturate(190%) blur(18px);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 78%, transparent), color-mix(in srgb, var(--surface-elevated) 54%, transparent)) !important;
+  box-shadow: inset 0 -1px 0 0 color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+[data-theme="dark"] .project-task th,
+[data-theme="dark"] .project-task-th-glass {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 56%, transparent)) !important;
+}
+
+.task-row {
+  background: color-mix(in srgb, var(--card-bg-solid) 66%, transparent);
+}
+
+.task-row:hover {
+  background: color-mix(in srgb, var(--primary) 5%, var(--card-bg-solid));
+}
+
+.project-task .task-row:hover td {
+  background-color: color-mix(in srgb, var(--primary) 4%, var(--card-bg-solid));
+}
+
+.project-task .task-row:hover td.sticky {
+  background-color: color-mix(in srgb, var(--primary) 6%, var(--card-bg-solid)) !important;
+}
+
+[data-theme="dark"] .project-task .task-row:hover td,
+[data-theme="dark"] .project-task .task-row:hover td.sticky {
+  background-color: color-mix(in srgb, var(--primary) 10%, var(--card-bg-solid)) !important;
+}
+
+.mav-selection-bar {
+  color: var(--primary);
+  border-bottom: 1px solid color-mix(in srgb, var(--primary) 14%, transparent);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--primary) 12%, rgba(255, 255, 255, 0.18)), color-mix(in srgb, var(--card-bg-solid) 64%, transparent));
+  -webkit-backdrop-filter: saturate(190%) blur(18px);
+  backdrop-filter: saturate(190%) blur(18px);
+}
+
 .tree-guide {
   position: relative;
   width: 20px;
@@ -357,30 +571,33 @@ body.ceo-panel-open .fixed-header-full {
   align-items: center;
   padding: 0 10px;
   width: 100%;
-  border-radius: 6px;
-  transition: background-color 0.15s ease;
+  border-radius: 10px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
   overflow-wrap: anywhere;
   word-break: break-word;
   white-space: pre-wrap;
 }
 
 .editable-cell:hover {
-  background-color: var(--sidebar-hover);
+  background-color: color-mix(in srgb, var(--card-bg-solid) 58%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 
 /* ── Priority badges ── */
 .priority-important {
-  background: rgba(255, 59, 48, 0.10);
+  background: linear-gradient(145deg, rgba(255, 59, 48, 0.13), rgba(255, 45, 85, 0.08));
   color: var(--danger);
-  border: 1px solid rgba(255, 59, 48, 0.18);
-  font-weight: 500;
+  border: 1px solid rgba(255, 59, 48, 0.20);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .priority-normal {
-  background: rgba(52, 199, 89, 0.10);
+  background: linear-gradient(145deg, rgba(52, 199, 89, 0.13), rgba(0, 199, 190, 0.08));
   color: var(--success);
-  border: 1px solid rgba(52, 199, 89, 0.18);
-  font-weight: 500;
+  border: 1px solid rgba(52, 199, 89, 0.20);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .priority-low {
@@ -392,43 +609,58 @@ body.ceo-panel-open .fixed-header-full {
 
 /* ── Status badges ── */
 .status-completed {
-  background: var(--success);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--success) 92%, #63e6e2), var(--success));
   color: white;
+  border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
   font-weight: 600;
+  box-shadow: 0 8px 16px -14px color-mix(in srgb, var(--success) 80%, transparent);
 }
 
 .status-in-process {
-  background: var(--warning);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--warning) 90%, #ffd60a), var(--warning));
   color: #1d1d1f;
+  border: 1px solid color-mix(in srgb, var(--warning) 36%, transparent);
   font-weight: 600;
 }
 
 .status-stalled {
-  background: var(--purple);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--purple) 86%, #ff2d55), var(--purple));
   color: white;
+  border: 1px solid color-mix(in srgb, var(--purple) 36%, transparent);
   font-weight: 600;
 }
 
 .status-todo {
-  background: rgba(142, 142, 147, 0.15);
+  background: color-mix(in srgb, var(--text-tertiary) 13%, transparent);
   color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
   font-weight: 500;
 }
 
 /* ── Sidebar Items ── */
 .sidebar-item {
-  transition: all 0.2s ease;
-  border-radius: 8px;
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
 .sidebar-item:hover {
-  background-color: var(--sidebar-hover);
+  background-color: color-mix(in srgb, var(--card-bg-solid) 48%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 7%, rgba(255, 255, 255, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .sidebar-item.active {
-  background-color: var(--sidebar-active);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--primary) 15%, rgba(255, 255, 255, 0.16)), rgba(255, 255, 255, 0.04)),
+    color-mix(in srgb, var(--card-bg-solid) 46%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 26%, rgba(255, 255, 255, 0.20));
   color: var(--primary);
   font-weight: 600;
+  box-shadow:
+    0 12px 24px -20px color-mix(in srgb, var(--primary) 72%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
 /* ── Resize Handle ── */
@@ -931,12 +1163,20 @@ body.ceo-panel-open .fixed-header-full {
 .ai-chat-md-pre {
   margin: 0.45em 0;
   padding: 0.65em 0.75em;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow-x: auto;
   font-size: 11.5px;
   line-height: 1.4;
-  background: color-mix(in srgb, var(--card-bg-solid) 90%, var(--background));
-  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--card-bg-solid) 76%, transparent),
+    color-mix(in srgb, var(--surface-elevated) 44%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255, 255, 255, 0.22));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
 }
 
 .ai-chat-md-pre code {
@@ -947,10 +1187,10 @@ body.ceo-panel-open .fixed-header-full {
 
 .ai-chat-md-code-inline {
   padding: 0.1em 0.4em;
-  border-radius: 5px;
+  border-radius: 7px;
   font-size: 0.92em;
-  background: color-mix(in srgb, var(--text-primary) 5%, var(--card-bg-solid));
-  border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
+  background: color-mix(in srgb, var(--primary) 9%, var(--card-bg-solid));
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
 .ai-chat-md-a {
@@ -1125,4 +1365,18 @@ section > div {
   .manifest-sidebar {
     position: static;
   }
+}
+
+/* Late table overrides keep the glass skin above legacy dark-mode utilities. */
+[data-theme="dark"] .project-task td {
+  border-color: color-mix(in srgb, var(--text-primary) 7%, transparent) !important;
+}
+
+[data-theme="dark"] .task-row:hover td,
+[data-theme="dark"] .task-row:hover .sticky:not(.project-task-th-glass) {
+  background-color: color-mix(in srgb, var(--primary) 10%, var(--card-bg-solid)) !important;
+}
+
+[data-theme="dark"] .sticky:not(.project-task-th-glass) {
+  background-color: var(--card-bg-solid) !important;
 }

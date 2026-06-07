@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -28,6 +28,29 @@ import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import WorkspaceMembersModal from '@/components/WorkspaceMembersModal';
+
+const sidebarShellBg = [
+  'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.07) 46%, rgba(255,255,255,0.03) 100%)',
+  'linear-gradient(135deg, color-mix(in srgb, var(--card-bg-solid) 78%, transparent) 0%, color-mix(in srgb, var(--surface-elevated) 58%, transparent) 100%)',
+].join(', ');
+
+const sidebarControlStyle: CSSProperties = {
+  background: 'color-mix(in srgb, var(--card-bg-solid) 52%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.24))',
+  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.20)',
+  color: 'var(--text-secondary)',
+};
+
+const sidebarIconButtonClass = 'p-1.5 rounded-xl shrink-0 transition-all active:scale-95';
+const sidebarPanelStyle: CSSProperties = {
+  background: 'linear-gradient(180deg, color-mix(in srgb, var(--card-bg-solid) 32%, transparent), color-mix(in srgb, var(--card-bg-solid) 56%, transparent))',
+  borderTop: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)',
+};
+
+const createItemStyle: CSSProperties = {
+  background: 'color-mix(in srgb, var(--card-bg-solid) 34%, transparent)',
+  border: '1px solid transparent',
+};
 
 interface SidebarProps {
   categories: Category[];
@@ -97,7 +120,7 @@ function dropZoneFromPointer(e: React.DragEvent, isContainer: boolean): 'before'
 /** Facebook-style vertical thread lines: `mask[i]` means “ancestor level i has a younger sibling”, so the spine continues. */
 function SidebarTreeGuides({ mask }: { mask: boolean[] }) {
   if (mask.length === 0) return null;
-  const lineColor = 'color-mix(in srgb, var(--text-tertiary) 40%, transparent)';
+  const lineColor = 'color-mix(in srgb, var(--text-tertiary) 28%, transparent)';
   return (
     <div className="flex shrink-0 self-stretch" aria-hidden>
       {mask.map((continues, i) => {
@@ -462,7 +485,7 @@ function TreeNode({
 
 function NewMenuIconProject() {
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#af52de]">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xl bg-[#af52de]" style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 18px -14px rgba(175,82,222,0.8)' }}>
       <LayoutGrid size={13} strokeWidth={2} className="text-white" />
     </span>
   );
@@ -470,7 +493,7 @@ function NewMenuIconProject() {
 
 function NewMenuIconDocument() {
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#007aff]">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xl bg-[#007aff]" style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 18px -14px rgba(0,122,255,0.8)' }}>
       <FileText size={13} strokeWidth={2} className="text-white" />
     </span>
   );
@@ -478,7 +501,7 @@ function NewMenuIconDocument() {
 
 function NewMenuIconFolderGlyph() {
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#ff9500]">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xl bg-[#ff9500]" style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 18px -14px rgba(255,149,0,0.8)' }}>
       <Folder size={13} strokeWidth={2} className="text-white" />
     </span>
   );
@@ -486,7 +509,7 @@ function NewMenuIconFolderGlyph() {
 
 function NewMenuIconSection() {
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#636366]">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xl bg-[#636366]" style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.24), 0 10px 18px -14px rgba(99,99,102,0.75)' }}>
       <Layers size={13} strokeWidth={2} className="text-white" />
     </span>
   );
@@ -738,26 +761,34 @@ export default function Sidebar({
     <aside
       className={`${asideClass} flex flex-col h-full transition-[width] duration-300 ease-out`}
       style={{
-        background: 'var(--sidebar-bg)',
-        backdropFilter: 'var(--vibrancy)',
-        WebkitBackdropFilter: 'var(--vibrancy)',
-        borderRight: '1px solid var(--border-color)',
+        background: sidebarShellBg,
+        backdropFilter: 'blur(30px) saturate(190%)',
+        WebkitBackdropFilter: 'blur(30px) saturate(190%)',
+        borderRight: '1px solid color-mix(in srgb, var(--text-primary) 9%, rgba(255,255,255,0.30))',
+        boxShadow: 'inset -1px 0 0 rgba(255,255,255,0.16), 10px 0 36px -34px rgba(0,0,0,0.55)',
       }}
     >
-      <div className="p-3 pb-2.5">
+      <div
+        className="p-3 pb-2.5"
+        style={{ borderBottom: collapsed ? 'none' : '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}
+      >
         {!collapsed && (
           <div className="flex items-center gap-1.5 mb-3">
             {/* Workspace switcher button */}
             <div ref={wsDropdownRef} className="relative flex-1 min-w-0">
               <button
                 type="button"
-                className="w-full flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-[var(--sidebar-hover)] transition-colors group"
+                className="w-full flex items-center gap-2 rounded-2xl px-2 py-1.5 transition-all group active:scale-[0.99]"
+                style={sidebarControlStyle}
                 onClick={() => setWsDropdownOpen(v => !v)}
                 title="Switch workspace"
               >
                 <div
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white font-bold text-[13px] select-none shadow-sm"
-                  style={{ background: currentWorkspace?.color ?? 'var(--primary)' }}
+                  className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 text-white font-bold text-[13px] select-none"
+                  style={{
+                    background: currentWorkspace?.color ?? 'var(--primary)',
+                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 18px -14px rgba(0,0,0,0.45)',
+                  }}
                 >
                   {currentWorkspace ? currentWorkspace.name.charAt(0).toUpperCase() : 'W'}
                 </div>
@@ -775,10 +806,13 @@ export default function Sidebar({
               {wsDropdownOpen && typeof document !== 'undefined' && createPortal(
                 <div
                   data-ws-dropdown
-                  className="fixed z-[200] min-w-[220px] max-w-[280px] rounded-xl shadow-2xl py-1.5 border"
+                  className="fixed z-[200] min-w-[220px] max-w-[280px] rounded-2xl py-1.5"
                   style={{
-                    background: 'var(--bg-card)',
-                    borderColor: 'var(--border-light)',
+                    background: sidebarShellBg,
+                    border: '1px solid color-mix(in srgb, var(--text-primary) 9%, rgba(255,255,255,0.30))',
+                    boxShadow: '0 18px 45px -26px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.24)',
+                    backdropFilter: 'blur(28px) saturate(190%)',
+                    WebkitBackdropFilter: 'blur(28px) saturate(190%)',
                     top: (() => {
                       const rect = wsDropdownRef.current?.querySelector('button')?.getBoundingClientRect();
                       return rect ? `${rect.bottom + 6}px` : '60px';
@@ -835,8 +869,8 @@ export default function Sidebar({
             <button
               type="button"
               title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] shrink-0 transition-colors"
-              style={{ color: 'var(--text-tertiary)' }}
+              className={sidebarIconButtonClass}
+              style={sidebarControlStyle}
               onClick={toggleTheme}
             >
               {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -844,8 +878,8 @@ export default function Sidebar({
             <button
               type="button"
               title="Collapse sidebar"
-              className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] shrink-0 transition-colors"
-              style={{ color: 'var(--text-tertiary)' }}
+              className={sidebarIconButtonClass}
+              style={sidebarControlStyle}
               onClick={() => setCollapsed(true)}
             >
               <ChevronsLeft size={16} />
@@ -857,8 +891,8 @@ export default function Sidebar({
             <button
               type="button"
               title="Expand sidebar"
-              className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
-              style={{ color: 'var(--text-tertiary)' }}
+              className={sidebarIconButtonClass}
+              style={sidebarControlStyle}
               onClick={() => setCollapsed(false)}
             >
               <ChevronRight size={16} />
@@ -875,12 +909,13 @@ export default function Sidebar({
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-[13px] rounded-xl focus:outline-none focus:ring-2 transition-all"
               style={{
-                background: 'var(--sidebar-hover)',
-                border: '1px solid transparent',
+                background: 'color-mix(in srgb, var(--card-bg-solid) 48%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))',
                 color: 'var(--text-primary)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16)',
               }}
               onFocus={(e) => { e.currentTarget.style.borderColor = 'var(--primary)'; e.currentTarget.style.boxShadow = '0 0 0 3px var(--ring-color)'; }}
-              onBlur={(e) => { e.currentTarget.style.borderColor = 'transparent'; e.currentTarget.style.boxShadow = 'none'; }}
+              onBlur={(e) => { e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.22))'; e.currentTarget.style.boxShadow = 'inset 0 1px 0 rgba(255,255,255,0.16)'; }}
             />
           </div>
         )}
@@ -958,10 +993,10 @@ export default function Sidebar({
       </div>
 
       {!collapsed && (
-        <div className="border-t border-[var(--border-color)]" style={{ background: 'var(--sidebar-bg)' }}>
+        <div style={sidebarPanelStyle}>
           <button
             type="button"
-            className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider hover:bg-[var(--sidebar-hover)] transition-colors"
+            className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider transition-colors"
             style={{ color: 'var(--text-tertiary)' }}
             onClick={() => setNewOpen(!newOpen)}
           >
@@ -973,8 +1008,8 @@ export default function Sidebar({
             <div className="space-y-0.5 px-2.5 pb-3">
               <button
                 type="button"
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[var(--sidebar-hover)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-all active:scale-[0.99]"
+                style={{ ...createItemStyle, color: 'var(--text-primary)' }}
                 onClick={() => openSectionModal()}
               >
                 <NewMenuIconSection />
@@ -982,8 +1017,8 @@ export default function Sidebar({
               </button>
               <button
                 type="button"
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[var(--sidebar-hover)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-all active:scale-[0.99]"
+                style={{ ...createItemStyle, color: 'var(--text-primary)' }}
                 onClick={() => openProjectModal(null)}
               >
                 <NewMenuIconProject />
@@ -991,8 +1026,8 @@ export default function Sidebar({
               </button>
               <button
                 type="button"
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[var(--sidebar-hover)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-all active:scale-[0.99]"
+                style={{ ...createItemStyle, color: 'var(--text-primary)' }}
                 onClick={() => openFolderModal(null)}
               >
                 <NewMenuIconFolderGlyph />
@@ -1000,8 +1035,8 @@ export default function Sidebar({
               </button>
               <button
                 type="button"
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[var(--sidebar-hover)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-all active:scale-[0.99]"
+                style={{ ...createItemStyle, color: 'var(--text-primary)' }}
                 onClick={() => openDocumentModal(null)}
               >
                 <NewMenuIconDocument />
@@ -1014,9 +1049,19 @@ export default function Sidebar({
 
       {/* User account section */}
       {!collapsed && authUser && (
-        <div className="border-t border-[var(--border-color)] p-2.5" style={{ background: 'var(--sidebar-bg)' }}>
-          <div className="flex items-center gap-2.5 px-1 mb-1.5">
-            <div className="w-7 h-7 rounded-full bg-[var(--primary)] flex items-center justify-center text-[11px] font-semibold text-white shrink-0">
+        <div className="p-2.5" style={sidebarPanelStyle}>
+          <div
+            className="flex items-center gap-2.5 rounded-2xl px-2 py-2 mb-1.5"
+            style={{
+              background: 'color-mix(in srgb, var(--card-bg-solid) 42%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--text-primary) 7%, rgba(255,255,255,0.18))',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14)',
+            }}
+          >
+            <div
+              className="w-7 h-7 rounded-xl bg-[var(--primary)] flex items-center justify-center text-[11px] font-semibold text-white shrink-0"
+              style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 18px -14px color-mix(in srgb, var(--primary) 70%, transparent)' }}
+            >
               {authUser.name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
@@ -1026,11 +1071,11 @@ export default function Sidebar({
           </div>
           <div className="flex gap-1">
             {authUser.role === 'admin' && (
-              <Link href="/admin" className="flex-1 text-center rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--primary)' }}>
+              <Link href="/admin" className="flex-1 text-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors" style={{ ...sidebarControlStyle, color: 'var(--primary)' }}>
                 Admin
               </Link>
             )}
-            <button type="button" onClick={logout} className="flex-1 text-center rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-tertiary)' }}>
+            <button type="button" onClick={logout} className="flex-1 text-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors" style={{ ...sidebarControlStyle, color: 'var(--text-tertiary)' }}>
               Sign Out
             </button>
           </div>

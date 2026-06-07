@@ -178,9 +178,24 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
       className="absolute bottom-full left-0 right-0 mb-2 z-50"
       onKeyDown={handleKey}
     >
-      <div className="bg-[var(--background)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden max-h-[340px] flex flex-col">
+      <div
+        className="rounded-2xl overflow-hidden max-h-[340px] flex flex-col"
+        style={{
+          background: [
+            'linear-gradient(180deg, rgba(255,255,255,0.20), rgba(255,255,255,0.06))',
+            'linear-gradient(135deg, color-mix(in srgb, var(--card-bg-solid) 78%, transparent), color-mix(in srgb, var(--surface-elevated) 56%, transparent))',
+          ].join(', '),
+          border: '1px solid color-mix(in srgb, var(--text-primary) 9%, rgba(255,255,255,0.28))',
+          boxShadow: '0 18px 45px -26px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.26)',
+          backdropFilter: 'blur(28px) saturate(190%)',
+          WebkitBackdropFilter: 'blur(28px) saturate(190%)',
+        }}
+      >
         {/* Header */}
-        <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]">
+        <div
+          className="shrink-0 flex items-center gap-2 px-3 py-2"
+          style={{ borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)' }}
+        >
           <div className="flex-1 flex items-center gap-2 text-[12px] text-[var(--text-tertiary)] font-medium">
             {loading ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
             <span>{isFiltering ? `"${query}"` : 'Tag a project or task'}</span>
@@ -188,7 +203,8 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
           <button
             type="button"
             onClick={onDismiss}
-            className="p-1 rounded-md hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+            className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
+            style={{ background: 'color-mix(in srgb, var(--card-bg-solid) 40%, transparent)' }}
             aria-label="Dismiss hints"
             title="Dismiss"
           >
@@ -247,7 +263,7 @@ export default function MentionHints({ query, workspaceId, onPick, onDismiss, op
               )}
               <div className="px-3 py-2 border-t border-[var(--border-color)] mt-1">
                 <p className="text-[11px] text-[var(--text-tertiary)] py-1 flex items-center gap-1.5">
-                  <Search size={11} /> Type after <code className="font-mono bg-[var(--bg-secondary)] px-1 rounded">@</code> to filter projects & tasks
+                  <Search size={11} /> Type after <code className="font-mono px-1 rounded" style={{ background: 'color-mix(in srgb, var(--card-bg-solid) 64%, transparent)' }}>@</code> to filter projects & tasks
                 </p>
               </div>
             </div>
