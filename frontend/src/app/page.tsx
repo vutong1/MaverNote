@@ -739,6 +739,7 @@ export default function LandingPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -884,7 +885,7 @@ export default function LandingPage() {
       {/* ═══════════ NAV ═══════════ */}
       <nav className={`landing-nav ${scrolled ? 'scrolled' : ''}`}>
         <div className="landing-nav-inner">
-          <Link href="/" className="landing-nav-logo">
+          <Link href="/" className="landing-nav-logo" onClick={() => setMobileMenuOpen(false)}>
             <div className="landing-nav-logo-icon">
               <CheckSquareIcon />
             </div>
@@ -906,6 +907,40 @@ export default function LandingPage() {
             <Link href="/register" className="landing-btn-primary" prefetch={false}>
               <span className="hide-mobile">Get started free</span>
               <span className="show-mobile">Get started</span>
+            </Link>
+            <button 
+              className={`landing-nav-hamburger ${mobileMenuOpen ? 'open' : ''}`}
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="Toggle navigation menu"
+            >
+              <span></span>
+              <span></span>
+              <span></span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Dropdown Menu */}
+        <div className={`landing-mobile-menu ${mobileMenuOpen ? 'open' : ''}`}>
+          <div className="landing-mobile-menu-links">
+            {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
+              <Link 
+                key={link} 
+                href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} 
+                className="landing-mobile-menu-link"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {link}
+              </Link>
+            ))}
+            <div className="landing-mobile-menu-divider" />
+            <Link 
+              href="/login" 
+              className="landing-mobile-menu-link login-link"
+              onClick={() => setMobileMenuOpen(false)}
+              prefetch={false}
+            >
+              Login
             </Link>
           </div>
         </div>

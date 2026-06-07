@@ -70,6 +70,15 @@ const ICON_GAP = 5;
 // Float distance from screen edge (macOS dock hovers above the edge).
 const EDGE_FLOAT = 8;
 
+const DOCK_HIDDEN_PATHS = new Set(['/login', '/register', '/workspaces', '/']);
+const VALID_DOCK_EDGES = new Set<DockEdge>(['bottom', 'top', 'left', 'right']);
+
+function readDockEdge(): DockEdge {
+  if (typeof window === 'undefined') return 'bottom';
+  const saved = localStorage.getItem('dock_edge');
+  return VALID_DOCK_EDGES.has(saved as DockEdge) ? (saved as DockEdge) : 'bottom';
+}
+
 // Continuous cosine falloff — matches macOS dock magnification curve.
 // dist: pixel distance from cursor to icon's rest center (along dock axis).
 // Returns scale in [1, peak/base].
@@ -88,19 +97,24 @@ function dockScaleByDistance(
 }
 
 // ── Position styles for each edge ───────────────────────────────────────────
-function getWrapperStyle(edge: DockEdge): React.CSSProperties {
+function getSidebarOffset(screenW: number): string {
+  return screenW >= 1024 ? 'var(--sidebar-width, 0px)' : '0px';
+}
+
+function getWrapperStyle(edge: DockEdge, screenW: number): React.CSSProperties {
+  const sidebarOffset = getSidebarOffset(screenW);
   const base: React.CSSProperties = { position: 'fixed', display: 'flex', alignItems: 'center', zIndex: 100, pointerEvents: 'none' };
   const hTransition = 'left 0.38s cubic-bezier(0.34, 1.2, 0.64, 1), max-width 0.3s ease';
   const rTransition = 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)';
   // For horizontal docks (bottom/top): center within the content area
   // (between sidebar right edge and CEO panel left edge).
   // fixed left:50% is always relative to full viewport, so we offset manually.
-  const hCenter = 'calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px)) / 2)';
-  const hMaxW = 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)';
+  const hCenter = `calc(${sidebarOffset} + (100vw - ${sidebarOffset} - var(--ceo-panel-width, 0px)) / 2)`;
+  const hMaxW = `calc(100vw - ${sidebarOffset} - var(--ceo-panel-width, 0px) - 24px)`;
   switch (edge) {
     case 'bottom': return { ...base, bottom: `calc(${EDGE_FLOAT}px + env(safe-area-inset-bottom, 0px))`, left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column', transition: hTransition, maxWidth: hMaxW };
     case 'top':    return { ...base, top: `calc(${EDGE_FLOAT}px + env(safe-area-inset-top, 0px))`,    left: hCenter, transform: 'translateX(-50%)', flexDirection: 'column-reverse', transition: hTransition, maxWidth: hMaxW };
-    case 'left':   return { ...base, left: EDGE_FLOAT,   top: '50%',   transform: 'translateY(-50%)', flexDirection: 'row-reverse' };
+    case 'left':   return { ...base, left: `calc(${sidebarOffset} + ${EDGE_FLOAT}px)`, top: '50%', transform: 'translateY(-50%)', flexDirection: 'row-reverse', transition: hTransition };
     case 'right':  return { ...base, right: `calc(${EDGE_FLOAT}px + var(--ceo-panel-width, 0px))`, top: '50%', transform: 'translateY(-50%)', flexDirection: 'row', transition: rTransition };
   }
 }
@@ -113,32 +127,39 @@ interface PanelOpts {
   // Mobile: constrain + scroll
   maxW?: string;
   maxH?: string;
+  sidebarOffset?: string;
 }
 
 function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): React.CSSProperties {
   const glass: React.CSSProperties = {
-    pointerEvents: 'auto',
-    background: 'linear-gradient(135deg, color-mix(in srgb, var(--sidebar-bg) 50%, transparent) 0%, color-mix(in srgb, var(--sidebar-bg) 30%, transparent) 100%)',
-    backdropFilter: 'blur(30px) saturate(170%)',
-    WebkitBackdropFilter: 'blur(30px) saturate(170%)',
-    border: '1px solid rgba(255, 255, 255, 0.08)',
+    pointerEvents: collapsed ? 'none' : 'auto',
+    position: 'relative',
+    isolation: 'isolate',
+    background: [
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.04) 100%)',
+      'linear-gradient(135deg, color-mix(in srgb, var(--card-bg-solid) 72%, transparent) 0%, color-mix(in srgb, var(--surface-elevated) 54%, transparent) 100%)',
+    ].join(', '),
+    backdropFilter: 'blur(34px) saturate(190%)',
+    WebkitBackdropFilter: 'blur(34px) saturate(190%)',
+    border: '1px solid color-mix(in srgb, var(--text-primary) 10%, rgba(255, 255, 255, 0.38))',
+    backgroundClip: 'padding-box',
   };
 
   // Collapse slides the panel entirely off-edge (edge + float distance).
   const collapseTranslate = {
     bottom: `translateY(${collapsed ? `calc(100% + ${EDGE_FLOAT + 4}px)` : '0'})`,
     top:    `translateY(${collapsed ? `calc(-100% - ${EDGE_FLOAT + 4}px)` : '0'})`,
-    left:   `translateX(${collapsed ? `calc(-100% - ${EDGE_FLOAT + 4}px)` : '0'})`,
+    left:   `translateX(${collapsed ? `calc(-100% - ${opts?.sidebarOffset ?? '0px'} - ${EDGE_FLOAT + 4}px)` : '0'})`,
     right:  `translateX(${collapsed ? `calc(100% + ${EDGE_FLOAT + 4}px)` : '0'})`,
   }[edge];
 
-  const radius = '22px';
+  const radius = '24px';
 
   const shadow = [
-    '0 24px 48px -12px var(--shadow-color, rgba(0, 0, 0, 0.5))',
-    '0 8px 16px -8px var(--shadow-color, rgba(0, 0, 0, 0.3))',
-    'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
-    'inset 0 -1px 1px rgba(0, 0, 0, 0.2)',
+    '0 22px 55px -22px color-mix(in srgb, #000 42%, transparent)',
+    '0 10px 24px -16px color-mix(in srgb, #000 34%, transparent)',
+    'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+    'inset 0 -1px 0 rgba(0, 0, 0, 0.10)',
   ].join(', ');
 
   const gap = opts?.gap ?? ICON_GAP;
@@ -186,23 +207,24 @@ function getHandleStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties
   const base: React.CSSProperties = {
     pointerEvents: 'auto',
     background: collapsed
-      ? 'rgba(120, 8, 255, 0.2)'
-      : 'rgba(255, 255, 255, 0.03)',
-    backdropFilter: 'blur(20px) saturate(140%)',
-    WebkitBackdropFilter: 'blur(20px) saturate(140%)',
+      ? 'color-mix(in srgb, var(--primary) 24%, transparent)'
+      : 'color-mix(in srgb, var(--card-bg-solid) 50%, transparent)',
+    backdropFilter: 'blur(24px) saturate(180%)',
+    WebkitBackdropFilter: 'blur(24px) saturate(180%)',
     border: collapsed
-      ? '1px solid rgba(120, 8, 255, 0.4)'
-      : '1px solid rgba(255, 255, 255, 0.08)',
+      ? '1px solid color-mix(in srgb, var(--primary) 55%, rgba(255, 255, 255, 0.28))'
+      : '1px solid color-mix(in srgb, var(--text-primary) 10%, rgba(255, 255, 255, 0.30))',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
-    zIndex: 1,
+    zIndex: 2,
     boxShadow: collapsed
-      ? '0 4px 16px rgba(120, 8, 255, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2)'
-      : '0 4px 16px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+      ? '0 10px 24px -12px color-mix(in srgb, var(--primary) 58%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.30)'
+      : '0 8px 22px -14px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.20)',
     transition: 'all 0.3s ease',
+    outline: 'none',
   };
   // Pill-shaped handle floating next to the dock.
   switch (edge) {
@@ -237,6 +259,7 @@ const EDGE_OPTIONS: { edge: DockEdge; Icon: LucideIcon; label: string }[] = [
 export default function RightDock() {
   const pathname = usePathname();
   const { currentWorkspace } = useWorkspace();
+  const dockHidden = DOCK_HIDDEN_PATHS.has(pathname);
   const homeHref = useMemo(
     () => getWorkspaceUrl(currentWorkspace) || '/workspaces',
     [currentWorkspace]
@@ -244,8 +267,7 @@ export default function RightDock() {
   const isHomeActive = pathname.startsWith('/workspace/');
 
   const [edge, setEdge] = useState<DockEdge>(() => {
-    if (typeof window === 'undefined') return 'bottom';
-    return (localStorage.getItem('dock_edge') as DockEdge) ?? 'bottom';
+    return readDockEdge();
   });
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -254,7 +276,7 @@ export default function RightDock() {
   const [screenW, setScreenW] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
   );
-  const [tooltipInfo, setTooltipInfo] = useState<{ label: string; x: number; y: number } | null>(null);
+  const [tooltipInfo, setTooltipInfo] = useState<{ label: string; x: number; y: number; width: number; height: number } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -317,8 +339,8 @@ export default function RightDock() {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem('right_dock_collapsed', String(collapsed));
-    window.dispatchEvent(new CustomEvent('right-dock-state', { detail: { collapsed } }));
-  }, [collapsed, mounted]);
+    window.dispatchEvent(new CustomEvent('right-dock-state', { detail: { collapsed: collapsed || dockHidden } }));
+  }, [collapsed, dockHidden, mounted]);
 
   // Auto-collapse on routes where the dock covers interactive elements
   // (CEO chat input, Finance action cards). User can still click the handle to reopen.
@@ -350,7 +372,7 @@ export default function RightDock() {
   useEffect(() => {
     if (!mounted) return;
     const ae = screenW < 640 ? 'bottom' : edge;
-    const clearance = collapsed ? 0 : EDGE_FLOAT + 18 + effectivePeak + 32;
+    const clearance = collapsed || dockHidden ? 0 : EDGE_FLOAT + 18 + effectivePeak + 32;
     document.documentElement.style.setProperty('--dock-clearance-b', ae === 'bottom' ? `${clearance}px` : '0px');
     document.documentElement.style.setProperty('--dock-clearance-t', ae === 'top'    ? `${clearance}px` : '0px');
     document.documentElement.style.setProperty('--dock-clearance-l', ae === 'left'   ? `${clearance}px` : '0px');
@@ -359,7 +381,7 @@ export default function RightDock() {
       ['--dock-clearance-b','--dock-clearance-t','--dock-clearance-l','--dock-clearance-r']
         .forEach(v => document.documentElement.style.removeProperty(v));
     };
-  }, [mounted, edge, screenW, collapsed, effectivePeak]);
+  }, [mounted, edge, screenW, collapsed, dockHidden, effectivePeak]);
 
   // Close picker on outside click
   useEffect(() => {
@@ -374,7 +396,7 @@ export default function RightDock() {
   }, [pickerOpen]);
 
   if (!mounted) return null;
-  if (pathname === '/login' || pathname === '/register' || pathname === '/workspaces' || pathname === '/') return null;
+  if (dockHidden) return null;
 
   // Compute per-item scales from cursor position along dock axis.
   // Total items = 1 (Home) + DOCK_ITEMS.length.
@@ -389,7 +411,7 @@ export default function RightDock() {
 
   function showTooltip(e: React.MouseEvent, label: string) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setTooltipInfo({ label, x: rect.left + rect.width / 2, y: rect.top });
+    setTooltipInfo({ label, x: rect.left + rect.width / 2, y: rect.top, width: rect.width, height: rect.height });
   }
   function hideTooltip() {
     setTooltipInfo(null);
@@ -399,26 +421,26 @@ export default function RightDock() {
   function tooltipStyle(): React.CSSProperties {
     if (!tooltipInfo) return {};
     switch (activeEdge) {
-      case 'bottom': return { left: tooltipInfo.x, top: tooltipInfo.y - 38, transform: 'translateX(-50%)' };
-      case 'top':    return { left: tooltipInfo.x, top: tooltipInfo.y + effectiveBase + 8, transform: 'translateX(-50%)' };
-      case 'left':   return { left: tooltipInfo.x + effectiveBase + 8, top: tooltipInfo.y + effectiveBase / 2, transform: 'translateY(-50%)' };
-      case 'right':  return { right: window.innerWidth - tooltipInfo.x + 8, top: tooltipInfo.y + effectiveBase / 2, transform: 'translateY(-50%)' };
+      case 'bottom': return { left: tooltipInfo.x, top: Math.max(8, tooltipInfo.y - 10), transform: 'translate(-50%, -100%)' };
+      case 'top':    return { left: tooltipInfo.x, top: Math.min(window.innerHeight - 8, tooltipInfo.y + tooltipInfo.height + 10), transform: 'translateX(-50%)' };
+      case 'left':   return { left: tooltipInfo.x + tooltipInfo.width / 2 + 10, top: tooltipInfo.y + tooltipInfo.height / 2, transform: 'translateY(-50%)' };
+      case 'right':  return { left: tooltipInfo.x - tooltipInfo.width / 2 - 10, top: tooltipInfo.y + tooltipInfo.height / 2, transform: 'translate(-100%, -50%)' };
     }
   }
 
   // Separator orientation
   const sepSize = Math.round(effectiveBase * 0.6);
   const sep = isHoriz
-    ? <div style={{ width: 1, height: sepSize, background: 'rgba(255, 255, 255, 0.12)', margin: '0 4px', alignSelf: 'center', flexShrink: 0 }} />
-    : <div style={{ height: 1, width: sepSize, background: 'rgba(255, 255, 255, 0.12)', margin: '4px 0', alignSelf: 'center', flexShrink: 0 }} />;
+    ? <div style={{ width: 1, height: sepSize, background: 'linear-gradient(180deg, transparent, color-mix(in srgb, var(--text-primary) 18%, transparent), transparent)', margin: '0 4px', alignSelf: 'center', flexShrink: 0 }} />
+    : <div style={{ height: 1, width: sepSize, background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 18%, transparent), transparent)', margin: '4px 0', alignSelf: 'center', flexShrink: 0 }} />;
 
   // Handle pill (drag handle to toggle + right-click for position picker)
   const handleBar = isHoriz
-    ? <div style={{ width: 20, height: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'rgba(255, 255, 255, 0.4)', opacity: 0.8 }} />
-    : <div style={{ height: 20, width: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'rgba(255, 255, 255, 0.4)', opacity: 0.8 }} />;
+    ? <div style={{ width: 20, height: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'color-mix(in srgb, var(--text-primary) 30%, rgba(255, 255, 255, 0.45))', opacity: 0.9 }} />
+    : <div style={{ height: 20, width: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'color-mix(in srgb, var(--text-primary) 30%, rgba(255, 255, 255, 0.45))', opacity: 0.9 }} />;
 
   return (
-    <div style={getWrapperStyle(activeEdge)}>
+    <div style={getWrapperStyle(activeEdge, screenW)}>
       {/* Hit zone: transparent padding that covers the icon-overflow area.
           Mouse handlers live here so the cursor hovering over a magnified
           icon (above the glass bar) never triggers onMouseLeave on the panel → no flicker. */}
@@ -435,8 +457,9 @@ export default function RightDock() {
           gap: effectiveGap,
           fixedH: !isMobile && isHoriz ? effectiveBase + 20 : undefined,
           fixedW: !isMobile && !isHoriz ? effectiveBase + 20 : undefined,
-          maxW: isMobile && isHoriz ? 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)' : undefined,
+          maxW: isMobile && isHoriz ? 'calc(100vw - var(--ceo-panel-width, 0px) - 24px)' : undefined,
           maxH: isMobile && !isHoriz ? 'calc(100vh - 80px)' : undefined,
+          sidebarOffset: getSidebarOffset(screenW),
         })}
         aria-hidden={collapsed}
       >
@@ -451,6 +474,7 @@ export default function RightDock() {
           baseSize={effectiveBase}
           edge={activeEdge}
           magnifying={cursorAxis !== null}
+          interactive={!collapsed}
           onEnter={(e) => showTooltip(e, 'Home')}
           onLeave={hideTooltip}
         >
@@ -475,6 +499,7 @@ export default function RightDock() {
               baseSize={effectiveBase}
               edge={activeEdge}
               magnifying={cursorAxis !== null}
+              interactive={!collapsed}
               onEnter={(e) => showTooltip(e, item.label)}
               onLeave={hideTooltip}
             >
@@ -493,7 +518,7 @@ export default function RightDock() {
           onContextMenu={isMobile ? undefined : (e) => { e.preventDefault(); setPickerOpen(p => !p); }}
           style={getHandleStyle(activeEdge, collapsed)}
           className={collapsed ? 'dock-bounce' : undefined}
-          title={isMobile ? `${collapsed ? 'Show' : 'Hide'} dock` : `${collapsed ? 'Show' : 'Hide'} dock · Right-click to change position`}
+          title={isMobile ? `${collapsed ? 'Show' : 'Hide'} dock` : `${collapsed ? 'Show' : 'Hide'} dock - Right-click to change position`}
           aria-label={`${collapsed ? 'Show' : 'Hide'} dock`}
         >
           {handleBar}
@@ -503,6 +528,7 @@ export default function RightDock() {
         {pickerOpen && !isMobile && createPortal(
           <PositionPicker
             current={edge}
+            edge={activeEdge}
             anchorRef={pickerRef}
             onSelect={(e) => { setEdge(e); setPickerOpen(false); }}
             onClose={() => setPickerOpen(false)}
@@ -518,11 +544,14 @@ export default function RightDock() {
           style={{
             position: 'fixed',
             ...tooltipStyle(),
-            background: 'rgba(16, 17, 24, 0.85)',
-            color: 'var(--text-primary)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
+            background: 'color-mix(in srgb, #1d1d1f 84%, transparent)',
+            color: '#fff',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            borderRadius: 999,
+            lineHeight: 1,
+            backdropFilter: 'blur(18px) saturate(180%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(180%)',
+            boxShadow: '0 10px 30px -16px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
             zIndex: 9999,
           }}
         >
@@ -536,21 +565,42 @@ export default function RightDock() {
 
 // ── Position picker ──────────────────────────────────────────────────────────
 function PositionPicker({
-  current, anchorRef, onSelect, onClose,
+  current, edge: placementEdge, anchorRef, onSelect, onClose,
 }: {
   current: DockEdge;
+  edge: DockEdge;
   anchorRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (e: DockEdge) => void;
   onClose: () => void;
 }) {
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; transform: string } | null>(null);
 
   useEffect(() => {
     if (!anchorRef.current) return;
     const r = anchorRef.current.getBoundingClientRect();
-    // Position popup centered above/beside the handle
-    setPos({ top: r.top - 10, left: r.left + r.width / 2 });
-  }, [anchorRef]);
+    switch (placementEdge) {
+      case 'bottom':
+        setPos({ top: r.top - 10, left: r.left + r.width / 2, transform: 'translate(-50%, -100%)' });
+        break;
+      case 'top':
+        setPos({ top: r.bottom + 10, left: r.left + r.width / 2, transform: 'translateX(-50%)' });
+        break;
+      case 'left':
+        setPos({ top: r.top + r.height / 2, left: r.right + 10, transform: 'translateY(-50%)' });
+        break;
+      case 'right':
+        setPos({ top: r.top + r.height / 2, left: r.left - 10, transform: 'translate(-100%, -50%)' });
+        break;
+    }
+  }, [anchorRef, placementEdge]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   if (!pos) return null;
 
@@ -560,17 +610,18 @@ function PositionPicker({
         position: 'fixed',
         top: pos.top,
         left: pos.left,
-        transform: 'translate(-50%, -100%)',
+        transform: pos.transform,
         zIndex: 10000,
-        background: 'linear-gradient(135deg, rgba(16, 17, 24, 0.85) 0%, rgba(16, 17, 24, 0.7) 100%)',
-        backdropFilter: 'blur(24px) saturate(140%)',
-        WebkitBackdropFilter: 'blur(24px) saturate(140%)',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
-        borderRadius: 16,
-        boxShadow: '0 12px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-        padding: '8px',
-        display: 'flex',
-        gap: 6,
+        background: [
+          'linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08))',
+          'linear-gradient(135deg, color-mix(in srgb, var(--card-bg-solid) 76%, transparent), color-mix(in srgb, var(--surface-elevated) 58%, transparent))',
+        ].join(', '),
+        backdropFilter: 'blur(30px) saturate(190%)',
+        WebkitBackdropFilter: 'blur(30px) saturate(190%)',
+        border: '1px solid color-mix(in srgb, var(--text-primary) 10%, rgba(255, 255, 255, 0.34))',
+        borderRadius: 18,
+        boxShadow: '0 18px 45px -24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
+        padding: 8,
       }}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -585,6 +636,7 @@ function PositionPicker({
               type="button"
               onClick={() => onSelect(edge)}
               title={label}
+              aria-label={label}
               style={{
                 gridArea: area,
                 width: 36,
@@ -595,13 +647,13 @@ function PositionPicker({
                 alignItems: 'center',
                 justifyContent: 'center',
                 background: isActive
-                  ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%)'
-                  : 'rgba(255, 255, 255, 0.03)',
+                  ? 'linear-gradient(135deg, color-mix(in srgb, var(--primary) 20%, rgba(255, 255, 255, 0.16)) 0%, rgba(255, 255, 255, 0.06) 100%)'
+                  : 'rgba(255, 255, 255, 0.06)',
                 color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
                 border: isActive
                   ? '1px solid color-mix(in srgb, var(--primary) 50%, rgba(255, 255, 255, 0.2))'
-                  : '1px solid rgba(255, 255, 255, 0.04)',
-                boxShadow: isActive ? '0 0 10px rgba(59, 130, 246, 0.2)' : 'none',
+                  : '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255, 255, 255, 0.18))',
+                boxShadow: isActive ? '0 10px 22px -14px color-mix(in srgb, var(--primary) 72%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22)' : 'inset 0 1px 0 rgba(255, 255, 255, 0.16)',
                 transition: 'all 0.2s ease',
               }}
             >
@@ -609,17 +661,6 @@ function PositionPicker({
             </button>
           );
         })}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingLeft: 4 }}>
-        <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4, fontWeight: 600 }}>
-          Dock position
-        </span>
-        <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4 }}>
-          Right-click handle
-        </span>
-        <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4 }}>
-          to reopen
-        </span>
       </div>
     </div>
   );
@@ -690,13 +731,14 @@ interface DockItemProps {
   baseSize: number;
   edge: DockEdge;
   magnifying: boolean;
+  interactive: boolean;
   onEnter: (e: React.MouseEvent) => void;
   onLeave: () => void;
   children: React.ReactNode;
 }
 
 const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
-  { href, label, color, isActive, size, baseSize, edge, magnifying, onEnter, onLeave, children },
+  { href, label, color, isActive, size, baseSize, edge, magnifying, interactive, onEnter, onLeave, children },
   ref,
 ) {
   const [hovered, setHovered] = useState(false);
@@ -760,10 +802,12 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
           willChange: 'width, height',
         }}
         aria-label={label}
+        tabIndex={interactive ? undefined : -1}
         onMouseEnter={(e) => {
           setHovered(true);
           onEnter(e);
         }}
+        onMouseMove={(e) => onEnter(e)}
         onMouseLeave={() => {
           setHovered(false);
           onLeave();
