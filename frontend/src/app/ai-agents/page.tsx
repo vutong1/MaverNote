@@ -703,12 +703,11 @@ function AiAgentsInner() {
       {/* Agent Edit / Create Modal */}
       {agentEditModal && (
         <div
-          className="fixed inset-0 z-[300] flex items-center justify-center px-4"
-          style={{ background: 'var(--modal-overlay)' }}
+          className="fixed inset-0 z-[300] flex items-center justify-center px-4 mav-soft-overlay"
           onClick={() => setAgentEditModal(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden bg-[var(--card-bg-solid)]"
+            className="w-full max-w-lg rounded-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden glass-surface-strong modal-dialog-animate"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-[var(--border-color)]">

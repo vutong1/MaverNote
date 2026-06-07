@@ -355,7 +355,7 @@ function DateTimePickerCell({
 
   const panel = open && typeof document !== 'undefined' && createPortal(
     <>
-      <div className="fixed inset-0 z-[85] bg-black/20" aria-hidden
+      <div className="fixed inset-0 z-[85] mav-soft-overlay" aria-hidden
         onPointerDown={(e) => {
           if (e.target !== e.currentTarget) return;
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -363,7 +363,7 @@ function DateTimePickerCell({
           setOpen(false);
         }} />
       <div role="dialog" aria-label="Choose date and time" aria-modal="true"
-        className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] bg-[var(--background)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(560px,calc(100vh-24px))]"
+        className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(560px,calc(100vh-24px))] mav-soft-popover"
         style={{ top: pos.top, left: pos.left }}>
 
         {/* Header */}
@@ -711,7 +711,7 @@ function DatePickerCell({
     createPortal(
       <>
         <div
-          className="fixed inset-0 z-[85] bg-black/20"
+          className="fixed inset-0 z-[85] mav-soft-overlay"
           aria-hidden
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget) return;
@@ -724,7 +724,7 @@ function DatePickerCell({
           role="dialog"
           aria-label="Choose date"
           aria-modal="true"
-          className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] bg-[var(--background)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(520px,calc(100vh-24px))]"
+          className="fixed z-[90] w-80 max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--border-color)] text-xs shadow-2xl overflow-hidden flex flex-col max-h-[min(520px,calc(100vh-24px))] mav-soft-popover"
           style={{ top: pos.top, left: pos.left }}
         >
           <div className="flex items-start justify-between gap-2 px-4 pt-3 pb-2 border-b border-[var(--border-color)] bg-[var(--sidebar-hover)]">
@@ -1042,7 +1042,7 @@ function TimeToDoCell({
       <>
         <div className="fixed inset-0 z-[85]" onClick={close} />
         <div
-          className="fixed z-[90] w-48 rounded-lg border border-[var(--border-color)] bg-[var(--background)] shadow-xl overflow-hidden"
+          className="fixed z-[90] w-48 rounded-xl border border-[var(--border-color)] shadow-xl overflow-hidden mav-soft-popover"
           style={{
             top: (() => {
               const r = anchorRef.current?.getBoundingClientRect();
@@ -1429,7 +1429,7 @@ function SelectCell({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[120px]">
+          <div className="absolute z-20 top-full left-0 mt-1 rounded-xl shadow-lg border border-[var(--border-color)] py-1 min-w-[120px] mav-soft-popover">
             {options.map((opt) => (
               <button
                 key={opt.value}
@@ -1488,7 +1488,7 @@ function WorkForCell({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-lg shadow-lg border border-[var(--border-color)] py-1 min-w-[160px] max-h-[200px] overflow-y-auto">
+          <div className="absolute z-20 top-full left-0 mt-1 rounded-xl shadow-lg border border-[var(--border-color)] py-1 min-w-[160px] max-h-[200px] overflow-y-auto mav-soft-popover">
             <button
               className="w-full px-3 py-1.5 text-xs text-left hover:bg-[var(--sidebar-hover)] text-[var(--text-tertiary)]"
               onClick={() => { onSave(''); setOpen(false); }}
@@ -1559,7 +1559,7 @@ function CustomDropdownCell({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => { setOpen(false); setSearch(''); }} />
-          <div className="absolute z-20 top-full left-0 mt-1 bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[160px] max-h-[250px] overflow-y-auto flex flex-col">
+          <div className="absolute z-20 top-full left-0 mt-1 rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[160px] max-h-[250px] overflow-y-auto flex flex-col mav-soft-popover">
             <div className="px-2 py-1 border-b border-[var(--border-color)] mb-1 shrink-0">
               <input
                 type="text"
@@ -1949,7 +1949,7 @@ function ColorLabelCell({ value, onSave }: { value: string; onSave: (val: string
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute z-50 top-full left-0 mt-1 p-2 rounded-lg shadow-xl border border-[var(--border-color)] bg-[var(--background)] flex flex-wrap gap-1 w-[108px]">
+          <div className="absolute z-50 top-full left-0 mt-1 p-2 rounded-xl shadow-xl border border-[var(--border-color)] flex flex-wrap gap-1 w-[108px] mav-soft-popover">
             {COLORS.map((c) => (
               <button key={c || 'none'} type="button"
                 className={`w-6 h-6 rounded-md border-2 transition-transform hover:scale-110 ${value === c ? 'border-[var(--primary)] scale-110' : 'border-transparent'}`}
@@ -2055,7 +2055,7 @@ function MultiSelectCell({
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => { setOpen(false); setSearch(''); }} />
-          <div className="absolute z-50 top-full left-0 mt-1 bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[180px] max-h-[250px] overflow-y-auto flex flex-col">
+          <div className="absolute z-50 top-full left-0 mt-1 rounded-xl shadow-xl border border-[var(--border-color)] py-1.5 min-w-[180px] max-h-[250px] overflow-y-auto flex flex-col mav-soft-popover">
             <div className="px-2 py-1 border-b border-[var(--border-color)] mb-1 shrink-0">
               <input
                 type="text"
@@ -2306,7 +2306,7 @@ function ReminderProjectCell({
         <div
           data-reminder-popover
           role="menu"
-          className="fixed z-[210] w-[300px] rounded-xl border shadow-xl context-menu-appear"
+          className="fixed z-[210] w-[300px] rounded-2xl border shadow-xl context-menu-appear mav-soft-popover"
           style={{
             left: popover.x,
             top: popover.y,
@@ -2658,7 +2658,7 @@ function ContextMenu({
   return (
     <div
       ref={menuRef}
-      className="fixed z-[100] bg-[var(--background)] rounded-lg shadow-xl border border-[var(--border-color)] py-1 min-w-[160px] context-menu-appear"
+      className="fixed z-[100] rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[160px] context-menu-appear mav-soft-popover"
       style={{ left: menuX, top: menuY }}
     >
       {menuItems.map((item) => (
@@ -3545,7 +3545,7 @@ export default function ProjectTaskTable({
             <div
               role="alertdialog"
               aria-modal="true"
-              className="w-full max-w-[400px] rounded-2xl border border-[var(--border-color)] shadow-2xl modal-dialog-animate bg-[var(--background)] overflow-hidden"
+              className="w-full max-w-[400px] rounded-2xl border border-[var(--border-color)] shadow-2xl modal-dialog-animate glass-surface-strong overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-5">
@@ -3860,7 +3860,7 @@ export default function ProjectTaskTable({
         <>
           <div className="fixed inset-0 z-[100]" onClick={() => setColContextMenu(null)} />
           <div
-            className="fixed z-[101] bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[180px] context-menu-appear"
+            className="fixed z-[101] rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[180px] context-menu-appear mav-soft-popover"
             style={{
               left: Math.min(colContextMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 200),
               top: Math.min(colContextMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 200),
@@ -3907,8 +3907,8 @@ export default function ProjectTaskTable({
       {/* Edit column type modal */}
       {editingColType && createPortal(
         <>
-          <div className="fixed inset-0 z-[200] bg-black/30" onClick={() => setEditingColType(null)} />
-          <div className="fixed left-1/2 top-1/2 z-[201] w-[300px] -translate-x-1/2 -translate-y-1/2 bg-[var(--background)] rounded-xl shadow-2xl border border-[var(--border-color)] overflow-hidden">
+          <div className="fixed inset-0 z-[200] mav-soft-overlay" onClick={() => setEditingColType(null)} />
+          <div className="fixed left-1/2 top-1/2 z-[201] w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden glass-surface-strong modal-dialog-animate">
             <div className="px-4 py-3 border-b border-[var(--border-color)]">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">Change column type</h3>
             </div>
@@ -3952,7 +3952,7 @@ export default function ProjectTaskTable({
         <>
           <div className="fixed inset-0 z-[100]" onClick={resetAddCol} />
           <div
-            className="fixed z-[101] w-[260px] bg-[var(--background)] rounded-xl shadow-xl border border-[var(--border-color)] overflow-hidden"
+            className="fixed z-[101] w-[260px] rounded-2xl shadow-xl border border-[var(--border-color)] overflow-hidden mav-soft-popover"
             style={{
               top: (addColBtnRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
               left: Math.min(

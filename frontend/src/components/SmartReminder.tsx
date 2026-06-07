@@ -382,13 +382,11 @@ function ReminderModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 mav-soft-overlay"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="relative w-full max-w-md rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 fade-in duration-300"
-        style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}
+        className="relative w-full max-w-md rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 fade-in duration-300 glass-surface-strong"
       >
         {/* Header */}
         <div
@@ -456,10 +454,10 @@ function ReminderPanel({
 
   return (
     <>
-      <div className="fixed inset-0 z-[60] bg-black/30" onClick={onClose} />
+      <div className="fixed inset-0 z-[60] mav-soft-overlay" onClick={onClose} />
       <div
-        className="fixed top-0 bottom-0 z-[61] w-full max-w-sm flex flex-col shadow-2xl animate-in slide-in-from-right-4 duration-300"
-        style={{ right: 'var(--ceo-panel-width, 0px)', background: 'var(--bg-primary)', borderLeft: '1px solid var(--border-color)', transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)' }}
+        className="fixed top-0 bottom-0 z-[61] w-full max-w-sm flex flex-col shadow-2xl animate-in slide-in-from-right-4 duration-300 glass-surface-strong"
+        style={{ right: 'var(--ceo-panel-width, 0px)', borderLeft: '1px solid var(--border-color)', transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)' }}
       >
         <div className="flex items-center gap-3 px-5 py-4 border-b border-[var(--border-color)] shrink-0" style={{ background: 'var(--bg-secondary)' }}>
           <AlarmClock size={16} style={{ color: 'var(--primary)' }} />

@@ -52,17 +52,21 @@ function DeleteModal({
     <div
       style={{
         position: 'fixed', inset: 0, zIndex: 10000,
-        background: 'rgba(0,0,0,0.38)', display: 'flex',
+        background: 'var(--modal-overlay)', display: 'flex',
         alignItems: 'center', justifyContent: 'center',
-        backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)',
+        backdropFilter: 'blur(10px) saturate(140%)', WebkitBackdropFilter: 'blur(10px) saturate(140%)',
+        padding: 16,
       }}
       onClick={onCancel}
     >
       <div
         style={{
-          background: 'var(--card-bg)', border: '1px solid var(--border-color)',
-          borderRadius: 16, padding: '24px 28px', minWidth: 300, maxWidth: 380,
-          boxShadow: '0 20px 60px rgba(0,0,0,0.28)',
+          background: 'linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 58%, transparent))',
+          border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.18))',
+          borderRadius: 20, padding: '24px 28px', minWidth: 300, maxWidth: 380,
+          boxShadow: '0 30px 80px -44px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.18)',
+          backdropFilter: 'saturate(200%) blur(30px)',
+          WebkitBackdropFilter: 'saturate(200%) blur(30px)',
         }}
         onClick={e => e.stopPropagation()}
       >

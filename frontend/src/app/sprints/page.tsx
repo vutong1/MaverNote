@@ -608,11 +608,10 @@ function SprintsInner() {
       {/* Create / Edit Sprint modal */}
       {showForm && (
         <>
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" onClick={() => setShowForm(false)} />
+          <div className="fixed inset-0 z-50 mav-soft-overlay" onClick={() => setShowForm(false)} />
           <div className="fixed z-50 inset-0 flex items-center justify-center p-4 pointer-events-none">
             <div
-              className="pointer-events-auto w-full max-w-[440px] rounded-2xl shadow-2xl p-6"
-              style={{ background: 'var(--card-bg-solid)', border: '1px solid var(--border-color)' }}
+              className="pointer-events-auto w-full max-w-[440px] rounded-2xl shadow-2xl p-6 glass-surface-strong modal-dialog-animate"
             >
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>

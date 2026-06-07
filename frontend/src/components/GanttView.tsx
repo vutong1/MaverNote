@@ -479,7 +479,7 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
       {/* Interactive Progress Popover */}
       {activePopover && (
         <div
-          className="fixed z-50 bg-[var(--background)] rounded-lg shadow-xl border border-[var(--border-color)] py-1 min-w-[130px] flex flex-col"
+          className="fixed z-50 rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[130px] flex flex-col mav-soft-popover"
           style={{
             left: Math.min(activePopover.rect.left, typeof window !== 'undefined' ? window.innerWidth - 150 : 200),
             top: Math.min(activePopover.rect.bottom + 6, typeof window !== 'undefined' ? window.innerHeight - 240 : 200),

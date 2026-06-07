@@ -111,7 +111,9 @@ function Modal({ title, onClose, onSubmit, submitLabel = 'Save', submitDanger, l
     <div
       style={{
         position: 'fixed', inset: 0, zIndex: 500,
-        background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(6px)',
+        background: 'var(--modal-overlay)',
+        backdropFilter: 'blur(10px) saturate(140%)',
+        WebkitBackdropFilter: 'blur(10px) saturate(140%)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: '16px',
       }}
@@ -119,9 +121,12 @@ function Modal({ title, onClose, onSubmit, submitLabel = 'Save', submitDanger, l
     >
       <div
         style={{
-          background: 'var(--card-bg)', borderRadius: 18,
-          border: '1px solid var(--border-color)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.35)',
+          background: 'linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 82%, transparent), color-mix(in srgb, var(--surface-elevated) 58%, transparent))',
+          borderRadius: 20,
+          border: '1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255,255,255,0.18))',
+          boxShadow: '0 30px 80px -44px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.18)',
+          backdropFilter: 'saturate(200%) blur(30px)',
+          WebkitBackdropFilter: 'saturate(200%) blur(30px)',
           width: '100%', maxWidth: 480, padding: '24px',
         }}
         onClick={e => e.stopPropagation()}
@@ -164,8 +169,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)',
-  background: 'var(--sidebar-hover)', color: 'var(--text-primary)', fontSize: 14,
+  width: '100%', padding: '9px 12px', borderRadius: 12, border: '1px solid var(--input-border)',
+  background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14,
   outline: 'none', boxSizing: 'border-box',
 };
 

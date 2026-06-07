@@ -105,9 +105,9 @@ export default function ReminderEditor({ reminders, onSave, onClose, anchorEl }:
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[100] bg-black/20" onClick={onClose} />
+      <div className="fixed inset-0 z-[100] mav-soft-overlay" onClick={onClose} />
       <div 
-        className="fixed z-[105] w-80 bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl shadow-2xl flex flex-col overflow-hidden"
+        className="fixed z-[105] w-80 border border-[var(--border-color)] rounded-2xl shadow-2xl flex flex-col overflow-hidden mav-soft-popover"
         style={anchorEl ? pos : { ...pos, maxHeight: '80vh' }}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)] bg-[var(--sidebar-hover)]">

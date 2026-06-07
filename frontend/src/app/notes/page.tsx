@@ -50,7 +50,7 @@ function EmojiPicker({ onSelect, onClose }: { onSelect: (e: string) => void; onC
   }, [onClose]);
   return (
     <div ref={ref}
-      className="absolute z-50 top-full mt-1 p-2 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)]"
+      className="absolute z-50 top-full mt-1 p-2 rounded-2xl shadow-xl border border-[var(--border-color)] mav-soft-popover"
       style={{ width: 230 }}>
       <div className="grid grid-cols-8 gap-0.5">
         {EMOJI_LIST.map(e => (
@@ -98,8 +98,8 @@ function ShareModal({
   const isPublic = share?.is_public === 1;
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/40" style={{ backdropFilter: 'blur(4px)' }} />
-      <div className="relative w-full max-w-md rounded-2xl shadow-2xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-6"
+      <div className="absolute inset-0 mav-soft-overlay" />
+      <div className="relative w-full max-w-md rounded-2xl shadow-2xl border border-[var(--border-color)] glass-surface-strong modal-dialog-animate p-6"
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-2">
@@ -586,7 +586,7 @@ function SidebarItem({
           </button>
           {showMenu && (
             <div ref={menuRef}
-              className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
+              className="absolute right-0 top-full mt-1 z-50 rounded-2xl shadow-xl border border-[var(--border-color)] mav-soft-popover py-1"
               style={{ minWidth: 180 }}>
               <button
                 onClick={startEditing}
@@ -759,7 +759,7 @@ function PageListItem({
           </button>
           {showMenu && (
             <div ref={menuRef}
-              className="absolute right-0 top-full mt-1 z-50 rounded-xl shadow-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] py-1"
+              className="absolute right-0 top-full mt-1 z-50 rounded-2xl shadow-xl border border-[var(--border-color)] mav-soft-popover py-1"
               style={{ minWidth: 180 }}>
               <button
                 onClick={e => { e.stopPropagation(); setShowMenu(false); onToggleFavorite(note.id, note.is_favorite); }}
@@ -1218,7 +1218,7 @@ function NotesPage() {
       )}
 
       {isMobile && sidebarOpen && (
-        <div className="fixed inset-0 z-30 bg-black/30" style={{ backdropFilter: 'blur(2px)' }}
+        <div className="fixed inset-0 z-30 mav-soft-overlay"
           onClick={() => setSidebarOpen(false)} />
       )}
 
