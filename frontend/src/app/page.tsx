@@ -738,6 +738,15 @@ export default function LandingPage() {
   const { currentWorkspace, loading: wsLoading } = useWorkspace();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   useEffect(() => {
     if (authLoading || wsLoading) return;
@@ -873,31 +882,29 @@ export default function LandingPage() {
   return (
     <div className="landing-page">
       {/* ═══════════ NAV ═══════════ */}
-      <Reveal>
-        <nav className="landing-nav">
-          <div className="landing-nav-inner">
-            <Link href="/" className="landing-nav-logo">
-              <div className="landing-nav-logo-icon">
-                <CheckSquareIcon />
-              </div>
-              MaverNote
-            </Link>
-
-            <div className="landing-nav-links">
-              {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
-                <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
-                  {link}
-                </Link>
-              ))}
+      <nav className={`landing-nav ${scrolled ? 'scrolled' : ''}`}>
+        <div className="landing-nav-inner">
+          <Link href="/" className="landing-nav-logo">
+            <div className="landing-nav-logo-icon">
+              <CheckSquareIcon />
             </div>
+            MaverNote
+          </Link>
 
-            <div className="landing-nav-actions">
-              <Link href="/login" className="landing-btn-login" prefetch={false}>Login</Link>
-              <Link href="/register" className="landing-btn-primary" prefetch={false}>Get started free</Link>
-            </div>
+          <div className="landing-nav-links">
+            {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
+              <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
+                {link}
+              </Link>
+            ))}
           </div>
-        </nav>
-      </Reveal>
+
+          <div className="landing-nav-actions">
+            <Link href="/login" className="landing-btn-login" prefetch={false}>Login</Link>
+            <Link href="/register" className="landing-btn-primary" prefetch={false}>Get started free</Link>
+          </div>
+        </div>
+      </nav>
 
       {/* ═══════════ HERO ═══════════ */}
       <section className="landing-hero">
