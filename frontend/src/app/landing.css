@@ -846,6 +846,7 @@
   padding: 100px 32px;
   text-align: center;
   position: relative;
+  overflow: hidden;
 }
 
 .landing-pricing::before {
@@ -2496,16 +2497,15 @@
     grid-template-columns: repeat(2, 1fr);
   }
   .landing-pricing-tiers {
-    grid-template-columns: repeat(2, 1fr);
-    max-width: 800px;
+    grid-template-columns: 1fr;
+    max-width: 480px;
+    margin: 0 auto;
+    gap: 32px;
   }
 }
 
 @media (max-width: 768px) {
   .landing-testimonials-grid {
-    grid-template-columns: 1fr;
-  }
-  .landing-pricing-tiers {
     grid-template-columns: 1fr;
   }
   .landing-pricing-tier-card {
@@ -2524,10 +2524,22 @@
   .hide-mobile {
     display: none !important;
   }
+  .landing-nav-inner {
+    width: calc(100% - 32px) !important;
+    padding: 10px 10px 10px 14px !important;
+  }
+  .landing-nav.scrolled .landing-nav-inner {
+    padding: 8px 8px 8px 12px !important;
+  }
 }
 @media (max-width: 640px) {
   .hide-mobile {
     display: none !important;
+  }
+  .landing-footer-bottom {
+    flex-direction: column;
+    gap: 16px;
+    text-align: center;
   }
 }
 
@@ -2585,7 +2597,7 @@
     flex-direction: row;
     width: 100%;
     padding: 12px 16px;
-    gap: 24px;
+    gap: 12px;
     border-right: none;
     border-bottom: 1px solid var(--landing-border);
     justify-content: center;
@@ -2609,6 +2621,8 @@
   }
   .landing-preview-header-left {
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 
@@ -2617,6 +2631,11 @@
   .landing-usecase-board-columns {
     grid-template-columns: 1fr !important;
     gap: 16px !important;
+  }
+  .landing-usecase-card-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
   }
 }
 
