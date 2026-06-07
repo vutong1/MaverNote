@@ -941,7 +941,7 @@
   letter-spacing: -0.03em;
   line-height: 1.15;
   margin: 0 0 16px;
-  background-image: linear-gradient(135deg, #ffffff 40%, #c9cdd2 70%, #8624ff 100%);
+  background-image: linear-gradient(0deg, rgb(97, 100, 107) -14.0625%, rgb(255, 255, 255) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;

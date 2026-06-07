@@ -1308,10 +1308,6 @@ export default function LandingPage() {
       <section className="landing-pricing" id="pricing">
         <Reveal>
           <div className="landing-pricing-header">
-            <div className="landing-pricing-badge">
-              <span className="landing-pricing-badge-dot" />
-              TRANSPARENT PRICING
-            </div>
             <h2 className="landing-gradient-title pricing-title">
               Pricing built for your scale
             </h2>
