@@ -145,7 +145,7 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): Re
   const isHoriz = edge === 'bottom' || edge === 'top';
 
   // Desktop magnification mode: fix the glass bar size so icons overflow outside it.
-  // fixedH/fixedW = base-icon + dot(3) + dot-margin(4) + padding(8+8) = base + 22
+  // fixedH/fixedW = base-icon + padding(10+10) = base + 20
   const fixedSize: React.CSSProperties = isHoriz && opts?.fixedH
     ? { height: opts.fixedH, overflow: 'visible' }
     : !isHoriz && opts?.fixedW
@@ -159,9 +159,16 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): Re
     ? { maxHeight: opts.maxH, overflowY: 'auto', overflowX: 'visible', WebkitOverflowScrolling: 'touch' }
     : {};
 
+  const align = {
+    bottom: 'flex-end',
+    top: 'flex-start',
+    left: 'flex-start',
+    right: 'flex-end',
+  }[edge];
+
   const layout: React.CSSProperties = isHoriz
-    ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap, padding: '8px 10px', ...fixedSize, ...scroll }
-    : { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap, padding: '10px 8px', ...fixedSize, ...scroll };
+    ? { display: 'flex', flexDirection: 'row', alignItems: align as any, gap, padding: '10px 12px', ...fixedSize, ...scroll }
+    : { display: 'flex', flexDirection: 'column', alignItems: align as any, gap, padding: '12px 10px', ...fixedSize, ...scroll };
 
   return {
     ...glass,
@@ -400,10 +407,10 @@ export default function RightDock() {
   }
 
   // Separator orientation
-  const sepSize = Math.round(effectiveBase * 0.75);
+  const sepSize = Math.round(effectiveBase * 0.6);
   const sep = isHoriz
-    ? <div style={{ width: 1, height: sepSize, background: 'rgba(255, 255, 255, 0.08)', margin: '0 3px', alignSelf: 'center', flexShrink: 0 }} />
-    : <div style={{ height: 1, width: sepSize, background: 'rgba(255, 255, 255, 0.08)', margin: '3px 0', alignSelf: 'center', flexShrink: 0 }} />;
+    ? <div style={{ width: 1, height: sepSize, background: 'rgba(255, 255, 255, 0.12)', margin: '0 4px', alignSelf: 'center', flexShrink: 0 }} />
+    : <div style={{ height: 1, width: sepSize, background: 'rgba(255, 255, 255, 0.12)', margin: '4px 0', alignSelf: 'center', flexShrink: 0 }} />;
 
   // Handle pill (drag handle to toggle + right-click for position picker)
   const handleBar = isHoriz
@@ -426,8 +433,8 @@ export default function RightDock() {
         className="dock-scroll"
         style={getPanelStyle(activeEdge, collapsed, {
           gap: effectiveGap,
-          fixedH: !isMobile && isHoriz ? effectiveBase + 22 : undefined,
-          fixedW: !isMobile && !isHoriz ? effectiveBase + 22 : undefined,
+          fixedH: !isMobile && isHoriz ? effectiveBase + 20 : undefined,
+          fixedW: !isMobile && !isHoriz ? effectiveBase + 20 : undefined,
           maxW: isMobile && isHoriz ? 'calc(100vw - var(--sidebar-width, 0px) - var(--ceo-panel-width, 0px) - 24px)' : undefined,
           maxH: isMobile && !isHoriz ? 'calc(100vh - 80px)' : undefined,
         })}
@@ -618,6 +625,61 @@ function PositionPicker({
   );
 }
 
+// ── Dot absolute positioning logic based on edge ─────────────────────────────
+function getDotStyle(edge: DockEdge, isActive: boolean, resolvedColor: string): React.CSSProperties {
+  const base: React.CSSProperties = {
+    position: 'absolute',
+    borderRadius: 99,
+    background: isActive ? resolvedColor : 'transparent',
+    boxShadow: isActive ? `0 0 8px ${resolvedColor}` : 'none',
+    transition: 'all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
+    opacity: isActive ? 1 : 0,
+    zIndex: 2,
+  };
+
+  const dotSize = 3;
+  const dotLength = isActive ? 12 : 0;
+
+  switch (edge) {
+    case 'bottom':
+      return {
+        ...base,
+        bottom: -6,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: dotLength,
+        height: dotSize,
+      };
+    case 'top':
+      return {
+        ...base,
+        top: -6,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: dotLength,
+        height: dotSize,
+      };
+    case 'left':
+      return {
+        ...base,
+        left: -6,
+        top: '50%',
+        transform: 'translateY(-50%)',
+        width: dotSize,
+        height: dotLength,
+      };
+    case 'right':
+      return {
+        ...base,
+        right: -6,
+        top: '50%',
+        transform: 'translateY(-50%)',
+        width: dotSize,
+        height: dotLength,
+      };
+  }
+}
+
 // ── DockItem sub-component ──────────────────────────────────────────────────
 interface DockItemProps {
   href: string;
@@ -640,19 +702,6 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
   const [hovered, setHovered] = useState(false);
   const resolvedColor = color ?? 'var(--primary)';
   const isHoriz = edge === 'bottom' || edge === 'top';
-
-  // Active indicator: capsule pill on the inner edge (toward screen center)
-  const dotStyle: React.CSSProperties = {
-    width: isHoriz ? (isActive ? 12 : 0) : 3,
-    height: isHoriz ? 3 : (isActive ? 12 : 0),
-    borderRadius: 99,
-    background: isActive ? resolvedColor : 'transparent',
-    boxShadow: isActive ? `0 0 8px ${resolvedColor}` : 'none',
-    transition: 'all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
-    flexShrink: 0,
-    opacity: isActive ? 1 : 0,
-    ...(isHoriz ? { marginTop: 4 } : { marginLeft: 4 }),
-  };
 
   // While the cursor is in the dock, size follows the cursor in real-time
   // (no transition on width/height). On enter/leave, spring back smoothly.
@@ -690,7 +739,9 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
         display: 'flex',
         flexDirection: isHoriz ? 'column' : 'row',
         alignItems: 'center',
-        alignSelf: 'flex-end',
+        alignSelf: isHoriz
+          ? (edge === 'bottom' ? 'flex-end' : 'flex-start')
+          : (edge === 'left' ? 'flex-start' : 'flex-end'),
         flexShrink: 0,
       }}
     >
@@ -732,7 +783,7 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
         </span>
       </Link>
 
-      <div style={dotStyle} />
+      <div style={getDotStyle(edge, isActive, resolvedColor)} />
     </div>
   );
 });
