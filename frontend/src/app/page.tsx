@@ -407,7 +407,7 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
           <span className="month">February</span>
           <div className="dates-grid">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(d => (
-              <span key={d} className="date-num">{d}</span>
+              <span key={d} className={`date-num ${d > 5 ? 'hide-mobile' : ''}`}>{d}</span>
             ))}
           </div>
         </div>
@@ -593,8 +593,8 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
         <div className="dates-grid four-weeks">
           <span>Wk 1</span>
           <span>Wk 2</span>
-          <span>Wk 3</span>
-          <span>Wk 4</span>
+          <span className="hide-mobile">Wk 3</span>
+          <span className="hide-mobile">Wk 4</span>
         </div>
       </div>
 
@@ -900,8 +900,13 @@ export default function LandingPage() {
           </div>
 
           <div className="landing-nav-actions">
-            <Link href="/login" className="landing-btn-login" prefetch={false}>Login</Link>
-            <Link href="/register" className="landing-btn-primary" prefetch={false}>Get started free</Link>
+            <Link href="/login" className="landing-btn-login" prefetch={false}>
+              <span className="hide-mobile">Login</span>
+            </Link>
+            <Link href="/register" className="landing-btn-primary" prefetch={false}>
+              <span className="hide-mobile">Get started free</span>
+              <span className="show-mobile">Get started</span>
+            </Link>
           </div>
         </div>
       </nav>
@@ -977,13 +982,13 @@ export default function LandingPage() {
                   <span className="count">+4</span>
                 </div>
                 <button className="landing-preview-invite">
-                  <SettingsIcon /> Invite
+                  <SettingsIcon /> <span className="hide-mobile">Invite</span>
                 </button>
               </div>
             </div>
 
             {/* Project description */}
-            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--landing-border)' }}>
+            <div className="landing-preview-desc">
               <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Maily - Chrome Extension</div>
               <div style={{ fontSize: 13, color: 'var(--landing-text-dim)', lineHeight: 1.5 }}>
                 This project will be create awesome product. Will running around 6 months with superfast pace working but touch with awesome visual
@@ -991,15 +996,15 @@ export default function LandingPage() {
             </div>
 
             {/* Kanban board */}
-            <div style={{ display: 'flex' }}>
+            <div className="landing-kanban-wrapper">
               {/* Sidebar */}
-              <div className="landing-kanban-sidebar" style={{ borderRight: '1px solid var(--landing-border)', padding: '16px 10px' }}>
-                <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--landing-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8, writingMode: 'horizontal-tb' }}>MENU</div>
+              <div className="landing-kanban-sidebar">
+                <div className="landing-kanban-sidebar-title">MENU</div>
                 <div className="landing-kanban-sidebar-item"><HomeIcon /></div>
                 <div className="landing-kanban-sidebar-item"><KanbanIcon /></div>
                 <div className="landing-kanban-sidebar-item"><TagIcon /></div>
-                <div style={{ marginTop: 16, fontSize: 10, fontWeight: 600, color: 'var(--landing-text-dim)', textTransform: 'uppercase' }}>Labels</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                <div className="landing-kanban-sidebar-title label">Labels</div>
+                <div className="landing-kanban-sidebar-labels">
                   <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-purple)' }} />
                   <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-green)' }} />
                   <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-red)' }} />

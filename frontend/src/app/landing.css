@@ -2513,3 +2513,120 @@
   }
 }
 
+/* ── Responsiveness Helper Utilities ── */
+.show-mobile {
+  display: none !important;
+}
+@media (max-width: 480px) {
+  .show-mobile {
+    display: inline !important;
+  }
+  .hide-mobile {
+    display: none !important;
+  }
+}
+@media (max-width: 640px) {
+  .hide-mobile {
+    display: none !important;
+  }
+}
+
+/* ── Kanban App Preview Responsiveness ── */
+.landing-preview-desc {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--landing-border);
+}
+
+.landing-kanban-wrapper {
+  display: flex;
+  flex-direction: row;
+}
+
+.landing-kanban-sidebar {
+  width: 56px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 10px;
+  align-items: center;
+  border-right: 1px solid var(--landing-border);
+}
+
+.landing-kanban-sidebar-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--landing-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 8px;
+}
+
+.landing-kanban-sidebar-title.label {
+  margin-top: 16px;
+}
+
+.landing-kanban-sidebar-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+@media (max-width: 768px) {
+  .landing-preview-desc {
+    padding: 12px 16px;
+  }
+  .landing-kanban-wrapper {
+    flex-direction: column;
+  }
+  .landing-kanban-sidebar {
+    flex-direction: row;
+    width: 100%;
+    padding: 12px 16px;
+    gap: 24px;
+    border-right: none;
+    border-bottom: 1px solid var(--landing-border);
+    justify-content: center;
+  }
+  .landing-kanban-sidebar-title {
+    margin-bottom: 0;
+  }
+  .landing-kanban-sidebar-title.label {
+    margin-top: 0;
+  }
+  .landing-kanban-sidebar-labels {
+    flex-direction: row;
+    gap: 8px;
+    margin-top: 0;
+  }
+  .landing-preview-header {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  .landing-preview-header-left {
+    justify-content: space-between;
+  }
+}
+
+/* ── Use Case Visuals mobile fix ── */
+@media (max-width: 640px) {
+  .landing-usecase-board-columns {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+  }
+}
+
+/* ── Timeline feature visual mobile fix ── */
+@media (max-width: 540px) {
+  .landing-timeline-row-info {
+    width: 100px !important;
+  }
+  .landing-timeline-grid-lines {
+    left: 100px !important;
+  }
+}
+
