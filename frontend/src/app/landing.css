@@ -825,31 +825,118 @@
 .landing-pricing {
   max-width: 1140px;
   margin: 0 auto;
-  padding: 80px 32px;
+  padding: 100px 32px;
   text-align: center;
+  position: relative;
+}
+
+.landing-pricing::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 600px;
+  height: 400px;
+  background: radial-gradient(ellipse, rgba(120, 8, 255, 0.12) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.landing-pricing-header {
+  position: relative;
+  z-index: 1;
+  max-width: 680px;
+  margin: 0 auto 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .landing-pricing-badge {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 6px 16px;
   border-radius: 100px;
   border: 1px solid rgba(120, 8, 255, 0.3);
-  background: rgba(120, 8, 255, 0.08);
+  background: linear-gradient(135deg, rgba(120, 8, 255, 0.1) 0%, rgba(166, 138, 248, 0.05) 100%);
   color: var(--landing-violet);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   margin-bottom: 24px;
+  box-shadow: 0 4px 12px rgba(120, 8, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  backdrop-filter: blur(10px);
 }
 
-.landing-pricing h2 {
-  font-size: 44px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 48px;
+.landing-pricing-badge::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.2),
+    transparent
+  );
+  transition: 0.5s;
+}
+
+.landing-pricing-badge:hover::before {
+  left: 100%;
+  transition: 0.6s;
+}
+
+.landing-pricing-badge:hover {
+  border-color: var(--landing-violet);
+  box-shadow: 0 0 20px rgba(120, 8, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+
+.landing-pricing-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--landing-green);
+  box-shadow: 0 0 8px var(--landing-green);
+  display: inline-block;
+  animation: pulseGlow 2s infinite ease-in-out;
+}
+
+@keyframes pulseGlow {
+  0%, 100% { opacity: 0.6; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+.landing-gradient-title.pricing-title {
+  font-size: clamp(32px, 5vw, 46px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin: 0 0 16px;
+  background-image: linear-gradient(135deg, #ffffff 40%, #c9cdd2 70%, #8624ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-fill-color: transparent;
+  display: inline-block;
+}
+
+.landing-pricing-subtitle {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--landing-text-muted);
+  max-width: 520px;
+  margin: 0 auto;
+  font-weight: 400;
 }
 
 .landing-pricing-card {
