@@ -118,10 +118,10 @@ interface PanelOpts {
 function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): React.CSSProperties {
   const glass: React.CSSProperties = {
     pointerEvents: 'auto',
-    background: 'color-mix(in srgb, var(--sidebar-bg) 62%, transparent)',
-    backdropFilter: 'blur(42px) saturate(200%)',
-    WebkitBackdropFilter: 'blur(42px) saturate(200%)',
-    border: '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
+    background: 'linear-gradient(135deg, color-mix(in srgb, var(--sidebar-bg) 50%, transparent) 0%, color-mix(in srgb, var(--sidebar-bg) 30%, transparent) 100%)',
+    backdropFilter: 'blur(30px) saturate(170%)',
+    WebkitBackdropFilter: 'blur(30px) saturate(170%)',
+    border: '1px solid rgba(255, 255, 255, 0.08)',
   };
 
   // Collapse slides the panel entirely off-edge (edge + float distance).
@@ -135,17 +135,17 @@ function getPanelStyle(edge: DockEdge, collapsed: boolean, opts?: PanelOpts): Re
   const radius = '22px';
 
   const shadow = [
-    '0 10px 40px -4px var(--shadow-color)',
-    '0 2px 8px -2px rgba(0,0,0,0.18)',
-    'inset 0 1px 0 color-mix(in srgb, white 18%, transparent)',
-    'inset 0 -1px 0 color-mix(in srgb, black 14%, transparent)',
+    '0 24px 48px -12px var(--shadow-color, rgba(0, 0, 0, 0.5))',
+    '0 8px 16px -8px var(--shadow-color, rgba(0, 0, 0, 0.3))',
+    'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
+    'inset 0 -1px 1px rgba(0, 0, 0, 0.2)',
   ].join(', ');
 
   const gap = opts?.gap ?? ICON_GAP;
   const isHoriz = edge === 'bottom' || edge === 'top';
 
   // Desktop magnification mode: fix the glass bar size so icons overflow outside it.
-  // fixedH/fixedW = base-icon + dot(3) + dot-margin(3) + padding(8+8) = base + 22
+  // fixedH/fixedW = base-icon + dot(3) + dot-margin(4) + padding(8+8) = base + 22
   const fixedSize: React.CSSProperties = isHoriz && opts?.fixedH
     ? { height: opts.fixedH, overflow: 'visible' }
     : !isHoriz && opts?.fixedW
@@ -179,13 +179,13 @@ function getHandleStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties
   const base: React.CSSProperties = {
     pointerEvents: 'auto',
     background: collapsed
-      ? 'color-mix(in srgb, #3b82f6 85%, transparent)'
-      : 'color-mix(in srgb, var(--sidebar-bg) 75%, transparent)',
-    backdropFilter: 'blur(20px) saturate(180%)',
-    WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+      ? 'rgba(120, 8, 255, 0.2)'
+      : 'rgba(255, 255, 255, 0.03)',
+    backdropFilter: 'blur(20px) saturate(140%)',
+    WebkitBackdropFilter: 'blur(20px) saturate(140%)',
     border: collapsed
-      ? '1px solid color-mix(in srgb, #3b82f6 60%, transparent)'
-      : '1px solid color-mix(in srgb, var(--border-color) 75%, transparent)',
+      ? '1px solid rgba(120, 8, 255, 0.4)'
+      : '1px solid rgba(255, 255, 255, 0.08)',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
@@ -193,15 +193,16 @@ function getHandleStyle(edge: DockEdge, collapsed: boolean): React.CSSProperties
     flexShrink: 0,
     zIndex: 1,
     boxShadow: collapsed
-      ? '0 4px 12px -2px rgba(59,130,246,0.4), inset 0 1px 0 color-mix(in srgb, white 20%, transparent)'
-      : '0 4px 12px -2px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, white 14%, transparent)',
+      ? '0 4px 16px rgba(120, 8, 255, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2)'
+      : '0 4px 16px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+    transition: 'all 0.3s ease',
   };
   // Pill-shaped handle floating next to the dock.
   switch (edge) {
-    case 'bottom': return { ...base, width: 44, height: 12, borderRadius: 6, marginTop: 6 };
-    case 'top':    return { ...base, width: 44, height: 12, borderRadius: 6, marginBottom: 6 };
-    case 'left':   return { ...base, width: 12, height: 44, borderRadius: 6, marginRight: 6 };
-    case 'right':  return { ...base, width: 12, height: 44, borderRadius: 6, marginLeft: 6 };
+    case 'bottom': return { ...base, width: 36, height: 8, borderRadius: 4, marginTop: 6 };
+    case 'top':    return { ...base, width: 36, height: 8, borderRadius: 4, marginBottom: 6 };
+    case 'left':   return { ...base, width: 8, height: 36, borderRadius: 4, marginRight: 6 };
+    case 'right':  return { ...base, width: 8, height: 36, borderRadius: 4, marginLeft: 6 };
   }
 }
 
@@ -401,19 +402,19 @@ export default function RightDock() {
   // Separator orientation
   const sepSize = Math.round(effectiveBase * 0.75);
   const sep = isHoriz
-    ? <div style={{ width: 1, height: sepSize, background: 'var(--border-color)', margin: '0 3px', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />
-    : <div style={{ height: 1, width: sepSize, background: 'var(--border-color)', margin: '3px 0', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />;
+    ? <div style={{ width: 1, height: sepSize, background: 'rgba(255, 255, 255, 0.08)', margin: '0 3px', alignSelf: 'center', flexShrink: 0 }} />
+    : <div style={{ height: 1, width: sepSize, background: 'rgba(255, 255, 255, 0.08)', margin: '3px 0', alignSelf: 'center', flexShrink: 0 }} />;
 
   // Handle pill (drag handle to toggle + right-click for position picker)
   const handleBar = isHoriz
-    ? <div style={{ width: 28, height: 3, borderRadius: 2, background: collapsed ? 'white' : 'var(--text-tertiary)', opacity: collapsed ? 0.85 : 0.45 }} />
-    : <div style={{ height: 28, width: 3, borderRadius: 2, background: collapsed ? 'white' : 'var(--text-tertiary)', opacity: collapsed ? 0.85 : 0.45 }} />;
+    ? <div style={{ width: 20, height: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'rgba(255, 255, 255, 0.4)', opacity: 0.8 }} />
+    : <div style={{ height: 20, width: 2, borderRadius: 1, background: collapsed ? 'var(--primary)' : 'rgba(255, 255, 255, 0.4)', opacity: 0.8 }} />;
 
   return (
     <div style={getWrapperStyle(activeEdge)}>
       {/* Hit zone: transparent padding that covers the icon-overflow area.
           Mouse handlers live here so the cursor hovering over a magnified
-          icon (above the glass bar) never triggers onMouseLeave → no flicker. */}
+          icon (above the glass bar) never triggers onMouseLeave on the panel → no flicker. */}
       <div
         style={getHitZoneStyle(activeEdge, hitPad, collapsed)}
         onMouseMove={handlePanelMove}
@@ -510,11 +511,11 @@ export default function RightDock() {
           style={{
             position: 'fixed',
             ...tooltipStyle(),
-            background: 'var(--card-bg)',
+            background: 'rgba(16, 17, 24, 0.85)',
             color: 'var(--text-primary)',
-            border: '1px solid var(--border-color)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
             zIndex: 9999,
           }}
         >
@@ -554,15 +555,15 @@ function PositionPicker({
         left: pos.left,
         transform: 'translate(-50%, -100%)',
         zIndex: 10000,
-        background: 'var(--card-bg)',
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
-        border: '1px solid var(--border-color)',
-        borderRadius: 14,
-        boxShadow: '0 8px 32px var(--shadow-color)',
-        padding: '6px',
+        background: 'linear-gradient(135deg, rgba(16, 17, 24, 0.85) 0%, rgba(16, 17, 24, 0.7) 100%)',
+        backdropFilter: 'blur(24px) saturate(140%)',
+        WebkitBackdropFilter: 'blur(24px) saturate(140%)',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+        borderRadius: 16,
+        boxShadow: '0 12px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+        padding: '8px',
         display: 'flex',
-        gap: 4,
+        gap: 6,
       }}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -582,17 +583,19 @@ function PositionPicker({
                 width: 36,
                 height: 36,
                 borderRadius: 9,
-                border: 'none',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 background: isActive
-                  ? 'color-mix(in srgb, var(--primary) 18%, transparent)'
-                  : 'var(--sidebar-hover)',
+                  ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%)'
+                  : 'rgba(255, 255, 255, 0.03)',
                 color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
-                boxShadow: isActive ? '0 0 0 1.5px color-mix(in srgb, var(--primary) 35%, transparent)' : 'none',
-                transition: 'background 0.12s, color 0.12s',
+                border: isActive
+                  ? '1px solid color-mix(in srgb, var(--primary) 50%, rgba(255, 255, 255, 0.2))'
+                  : '1px solid rgba(255, 255, 255, 0.04)',
+                boxShadow: isActive ? '0 0 10px rgba(59, 130, 246, 0.2)' : 'none',
+                transition: 'all 0.2s ease',
               }}
             >
               <Icon size={18} strokeWidth={1.8} />
@@ -600,8 +603,8 @@ function PositionPicker({
           );
         })}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingLeft: 2 }}>
-        <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingLeft: 4 }}>
+        <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4, fontWeight: 600 }}>
           Dock position
         </span>
         <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', lineHeight: 1.4 }}>
@@ -634,36 +637,50 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
   { href, label, color, isActive, size, baseSize, edge, magnifying, onEnter, onLeave, children },
   ref,
 ) {
+  const [hovered, setHovered] = useState(false);
   const resolvedColor = color ?? 'var(--primary)';
   const isHoriz = edge === 'bottom' || edge === 'top';
 
-  // Active indicator: dot on the inner edge (toward screen center)
+  // Active indicator: capsule pill on the inner edge (toward screen center)
   const dotStyle: React.CSSProperties = {
-    width: isHoriz ? 4 : 3,
-    height: isHoriz ? 3 : Math.max(8, Math.round(baseSize * 0.45)),
-    borderRadius: isHoriz ? '50%' : 2,
+    width: isHoriz ? (isActive ? 12 : 0) : 3,
+    height: isHoriz ? 3 : (isActive ? 12 : 0),
+    borderRadius: 99,
     background: isActive ? resolvedColor : 'transparent',
-    transition: 'background 0.15s',
+    boxShadow: isActive ? `0 0 8px ${resolvedColor}` : 'none',
+    transition: 'all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
     flexShrink: 0,
-    ...(isHoriz ? { marginTop: 3 } : { marginLeft: 3 }),
+    opacity: isActive ? 1 : 0,
+    ...(isHoriz ? { marginTop: 4 } : { marginLeft: 4 }),
   };
 
   // While the cursor is in the dock, size follows the cursor in real-time
   // (no transition on width/height). On enter/leave, spring back smoothly.
   const sizeTransition = magnifying
-    ? 'border-radius 0.12s ease, background 0.18s ease, box-shadow 0.18s ease'
-    : 'width 0.28s cubic-bezier(0.34,1.56,0.64,1), height 0.28s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.18s ease, box-shadow 0.18s ease';
+    ? 'border-radius 0.12s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease'
+    : 'width 0.28s cubic-bezier(0.34,1.56,0.64,1), height 0.28s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease';
 
-  // macOS-style tinted app-icon tile: radial gradient from the icon's accent
-  // color, with a subtle top highlight and bottom inner shadow for depth.
-  const tileBg = `color-mix(in srgb, ${resolvedColor} ${isActive ? 25 : 15}%, transparent)`;
+  // Premium glassmorphic app-icon tile background: extremely clean and light translucency at rest,
+  // fading into soft glow and colored accent blend on interaction.
+  const tileBg = (isActive || hovered)
+    ? `linear-gradient(135deg, color-mix(in srgb, ${resolvedColor} 22%, rgba(255, 255, 255, 0.12)) 0%, rgba(255, 255, 255, 0.03) 100%)`
+    : `linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%)`;
 
   const tileShadow = [
-    'inset 0 1px 0 color-mix(in srgb, white 22%, transparent)',
-    'inset 0 -1px 2px color-mix(in srgb, black 22%, transparent)',
-    `0 2px 6px -2px color-mix(in srgb, ${resolvedColor} 35%, transparent)`,
-    isActive ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 45%, transparent)` : '',
+    'inset 0 1px 0 rgba(255, 255, 255, 0.15)',
+    'inset 0 -1px 2px rgba(0, 0, 0, 0.15)',
+    (isActive || hovered) ? `0 8px 20px -4px color-mix(in srgb, ${resolvedColor} 50%, transparent)` : '0 4px 10px rgba(0, 0, 0, 0.2)',
+    (isActive || hovered) ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 40%, transparent)` : '',
   ].filter(Boolean).join(', ');
+
+  const tileBorder = (isActive || hovered)
+    ? `1px solid color-mix(in srgb, ${resolvedColor} 45%, rgba(255, 255, 255, 0.25))`
+    : `1px solid rgba(255, 255, 255, 0.08)`;
+
+  // Muted gray-tinted icons at rest, transitioning to rich saturated branding tones on active/hover
+  const iconColor = (isActive || hovered)
+    ? resolvedColor
+    : `color-mix(in srgb, ${resolvedColor} 40%, var(--text-secondary, #a1a1aa))`;
 
   return (
     <div
@@ -687,22 +704,29 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
           transition: sizeTransition,
           background: tileBg,
           boxShadow: tileShadow,
+          border: tileBorder,
           flexShrink: 0,
           willChange: 'width, height',
         }}
         aria-label={label}
-        onMouseEnter={onEnter}
-        onMouseLeave={onLeave}
+        onMouseEnter={(e) => {
+          setHovered(true);
+          onEnter(e);
+        }}
+        onMouseLeave={() => {
+          setHovered(false);
+          onLeave();
+        }}
       >
         <span style={{
-          color: resolvedColor,
-          filter: isActive ? 'none' : 'saturate(0.92)',
-          transition: 'color 0.12s, filter 0.18s',
+          color: iconColor,
+          filter: (isActive || hovered) ? 'none' : 'saturate(0.6) brightness(0.9)',
+          transition: 'all 0.2s ease',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           pointerEvents: 'none',
-          textShadow: `0 1px 2px color-mix(in srgb, ${resolvedColor} 40%, transparent)`,
+          textShadow: (isActive || hovered) ? `0 2px 8px color-mix(in srgb, ${resolvedColor} 50%, transparent)` : 'none',
         }}>
           {children}
         </span>
