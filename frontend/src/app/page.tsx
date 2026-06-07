@@ -632,11 +632,13 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
 }
 
 function PricingSproutIcon({ active }: { active?: boolean }) {
+  const color = active ? "var(--landing-green)" : "var(--landing-text-primary)";
   return (
-    <svg width="16" height="16" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M 14 0 L 4.535 0 L 4.535 9.333 C 4.535 11.911 6.654 14 9.268 14 L 9.268 4.667 L 14 4.667 Z" fill={active ? "var(--landing-green)" : "var(--landing-text-primary)"} />
-      <path d="M 4.535 9.333 C 4.535 6.756 6.654 4.667 9.268 4.667 L 9.268 14 C 6.654 14 4.535 11.911 4.535 9.333 Z" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.15)"} />
-      <path d="M 0 0 L 4.535 0 L 4.535 0.194 C 4.535 2.664 2.505 4.667 0 4.667 Z" fill={active ? "var(--landing-green)" : "var(--landing-text-primary)"} />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" xmlns="http://www.w3.org/2000/svg">
+      <path d="M7 20h10" strokeWidth="2" stroke={active ? "rgba(162,228,53,0.4)" : "rgba(255,255,255,0.3)"} />
+      <path d="M10 20c5.5-3 .5-8 .5-14" />
+      <path d="M13 14c-5-2-7-6-7-6s4 1 7 3" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.08)"} />
+      <path d="M13 9c4-1 6-5 6-5s-4 .5-7 2" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.08)"} />
     </svg>
   );
 }
