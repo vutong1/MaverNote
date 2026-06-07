@@ -45,7 +45,11 @@ export default function RootLayout({
       className={`${inter.variable} h-full`}
       suppressHydrationWarning
     >
-      <body className="h-full antialiased" style={{ fontFamily: "var(--font-inter), -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif" }}>
+      <body
+        className="h-full antialiased"
+        style={{ fontFamily: "var(--font-inter), -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif" }}
+        suppressHydrationWarning
+      >
         <ThemeProvider>
           <AuthProvider>
             <WsProvider>
