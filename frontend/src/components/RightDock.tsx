@@ -471,7 +471,6 @@ export default function RightDock() {
           color="var(--primary)"
           isActive={isHomeActive}
           size={homeSize}
-          baseSize={effectiveBase}
           edge={activeEdge}
           magnifying={cursorAxis !== null}
           interactive={!collapsed}
@@ -496,7 +495,6 @@ export default function RightDock() {
               color={item.color}
               isActive={isActive}
               size={sz}
-              baseSize={effectiveBase}
               edge={activeEdge}
               magnifying={cursorAxis !== null}
               interactive={!collapsed}
@@ -672,20 +670,20 @@ function getDotStyle(edge: DockEdge, isActive: boolean, resolvedColor: string): 
     position: 'absolute',
     borderRadius: 99,
     background: isActive ? resolvedColor : 'transparent',
-    boxShadow: isActive ? `0 0 8px ${resolvedColor}` : 'none',
+    boxShadow: isActive ? `0 0 10px color-mix(in srgb, ${resolvedColor} 58%, transparent)` : 'none',
     transition: 'all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
     opacity: isActive ? 1 : 0,
     zIndex: 2,
   };
 
   const dotSize = 3;
-  const dotLength = isActive ? 12 : 0;
+  const dotLength = isActive ? 10 : 0;
 
   switch (edge) {
     case 'bottom':
       return {
         ...base,
-        bottom: -6,
+        bottom: -7,
         left: '50%',
         transform: 'translateX(-50%)',
         width: dotLength,
@@ -694,7 +692,7 @@ function getDotStyle(edge: DockEdge, isActive: boolean, resolvedColor: string): 
     case 'top':
       return {
         ...base,
-        top: -6,
+        top: -7,
         left: '50%',
         transform: 'translateX(-50%)',
         width: dotLength,
@@ -703,7 +701,7 @@ function getDotStyle(edge: DockEdge, isActive: boolean, resolvedColor: string): 
     case 'left':
       return {
         ...base,
-        left: -6,
+        left: -7,
         top: '50%',
         transform: 'translateY(-50%)',
         width: dotSize,
@@ -712,7 +710,7 @@ function getDotStyle(edge: DockEdge, isActive: boolean, resolvedColor: string): 
     case 'right':
       return {
         ...base,
-        right: -6,
+        right: -7,
         top: '50%',
         transform: 'translateY(-50%)',
         width: dotSize,
@@ -728,7 +726,6 @@ interface DockItemProps {
   color?: string;
   isActive: boolean;
   size: number;
-  baseSize: number;
   edge: DockEdge;
   magnifying: boolean;
   interactive: boolean;
@@ -738,7 +735,7 @@ interface DockItemProps {
 }
 
 const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
-  { href, label, color, isActive, size, baseSize, edge, magnifying, interactive, onEnter, onLeave, children },
+  { href, label, color, isActive, size, edge, magnifying, interactive, onEnter, onLeave, children },
   ref,
 ) {
   const [hovered, setHovered] = useState(false);
@@ -751,22 +748,26 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
     ? 'border-radius 0.12s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease'
     : 'width 0.28s cubic-bezier(0.34,1.56,0.64,1), height 0.28s cubic-bezier(0.34,1.56,0.64,1), border-radius 0.2s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease';
 
-  // Premium glassmorphic app-icon tile background: extremely clean and light translucency at rest,
-  // fading into soft glow and colored accent blend on interaction.
   const tileBg = (isActive || hovered)
-    ? `linear-gradient(135deg, color-mix(in srgb, ${resolvedColor} 22%, rgba(255, 255, 255, 0.12)) 0%, rgba(255, 255, 255, 0.03) 100%)`
-    : `linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%)`;
+    ? [
+        `linear-gradient(145deg, color-mix(in srgb, ${resolvedColor} 18%, rgba(255, 255, 255, 0.20)) 0%, rgba(255, 255, 255, 0.08) 52%, color-mix(in srgb, ${resolvedColor} 10%, transparent) 100%)`,
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04))',
+      ].join(', ')
+    : [
+        'linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 68%, rgba(255, 255, 255, 0.12)) 0%, color-mix(in srgb, var(--surface-elevated) 34%, transparent) 100%)',
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03))',
+      ].join(', ');
 
   const tileShadow = [
-    'inset 0 1px 0 rgba(255, 255, 255, 0.15)',
-    'inset 0 -1px 2px rgba(0, 0, 0, 0.15)',
-    (isActive || hovered) ? `0 8px 20px -4px color-mix(in srgb, ${resolvedColor} 50%, transparent)` : '0 4px 10px rgba(0, 0, 0, 0.2)',
-    (isActive || hovered) ? `0 0 0 1.5px color-mix(in srgb, ${resolvedColor} 40%, transparent)` : '',
+    'inset 0 1px 0 rgba(255, 255, 255, 0.30)',
+    'inset 0 -1px 1px rgba(0, 0, 0, 0.10)',
+    (isActive || hovered) ? `0 14px 28px -16px color-mix(in srgb, ${resolvedColor} 62%, transparent)` : '0 8px 18px -16px rgba(0, 0, 0, 0.32)',
+    (isActive || hovered) ? `0 0 0 1px color-mix(in srgb, ${resolvedColor} 36%, transparent)` : '',
   ].filter(Boolean).join(', ');
 
   const tileBorder = (isActive || hovered)
-    ? `1px solid color-mix(in srgb, ${resolvedColor} 45%, rgba(255, 255, 255, 0.25))`
-    : `1px solid rgba(255, 255, 255, 0.08)`;
+    ? `1px solid color-mix(in srgb, ${resolvedColor} 34%, rgba(255, 255, 255, 0.30))`
+    : `1px solid color-mix(in srgb, var(--text-primary) 8%, rgba(255, 255, 255, 0.22))`;
 
   // Muted gray-tinted icons at rest, transitioning to rich saturated branding tones on active/hover
   const iconColor = (isActive || hovered)
@@ -793,13 +794,14 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
         style={{
           width: size,
           height: size,
-          borderRadius: Math.round(size * 0.26),
+          borderRadius: Math.max(9, Math.round(size * 0.28)),
           transition: sizeTransition,
           background: tileBg,
           boxShadow: tileShadow,
           border: tileBorder,
           flexShrink: 0,
-          willChange: 'width, height',
+          backgroundClip: 'padding-box',
+          willChange: 'width, height, border-radius',
         }}
         aria-label={label}
         tabIndex={interactive ? undefined : -1}
