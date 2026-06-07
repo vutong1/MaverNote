@@ -60,13 +60,13 @@ const DOCK_ITEMS: DockItem[] = [
   { Icon: Settings,        label: 'Settings',       href: '/settings',       color: '#86868b' },
 ];
 
-const BASE = 36;
-const PEAK = 64;
+const BASE = 30;
+const PEAK = 50;
 // Bandwidth: icons within this pixel distance from cursor get magnified.
 // ~2.8 icon widths gives the classic macOS dock spread.
 const MAG_BANDWIDTH = BASE * 2.8;
 // Gap between rest icons along the dock axis.
-const ICON_GAP = 6;
+const ICON_GAP = 5;
 // Float distance from screen edge (macOS dock hovers above the edge).
 const EDGE_FLOAT = 8;
 
@@ -298,13 +298,13 @@ export default function RightDock() {
   const isMobile = screenW < 640;
   const isSmall = screenW < 1024;
   // Smaller icons on mobile/tablet; no magnification on touch screens
-  const effectiveBase = isMobile ? 28 : isSmall ? 32 : BASE;
-  const effectivePeak = isMobile ? effectiveBase : isSmall ? 48 : PEAK;
-  const effectiveGap = isMobile ? 4 : ICON_GAP;
+  const effectiveBase = isMobile ? 24 : isSmall ? 26 : BASE;
+  const effectivePeak = isMobile ? effectiveBase : isSmall ? 40 : PEAK;
+  const effectiveGap = isMobile ? 3 : ICON_GAP;
   const effectiveBandwidth = effectiveBase * 2.8;
   // Extra padding around glass bar so cursor over overflow icons doesn't
   // trigger onMouseLeave → eliminates flicker on magnification
-  const hitPad = effectivePeak - effectiveBase + 10;
+  const hitPad = effectivePeak - effectiveBase + 8;
 
   useEffect(() => {
     if (!mounted) return;
@@ -392,16 +392,17 @@ export default function RightDock() {
     if (!tooltipInfo) return {};
     switch (activeEdge) {
       case 'bottom': return { left: tooltipInfo.x, top: tooltipInfo.y - 38, transform: 'translateX(-50%)' };
-      case 'top':    return { left: tooltipInfo.x, top: tooltipInfo.y + BASE + 8, transform: 'translateX(-50%)' };
-      case 'left':   return { left: tooltipInfo.x + BASE + 8, top: tooltipInfo.y + BASE / 2, transform: 'translateY(-50%)' };
-      case 'right':  return { right: window.innerWidth - tooltipInfo.x + 8, top: tooltipInfo.y + BASE / 2, transform: 'translateY(-50%)' };
+      case 'top':    return { left: tooltipInfo.x, top: tooltipInfo.y + effectiveBase + 8, transform: 'translateX(-50%)' };
+      case 'left':   return { left: tooltipInfo.x + effectiveBase + 8, top: tooltipInfo.y + effectiveBase / 2, transform: 'translateY(-50%)' };
+      case 'right':  return { right: window.innerWidth - tooltipInfo.x + 8, top: tooltipInfo.y + effectiveBase / 2, transform: 'translateY(-50%)' };
     }
   }
 
   // Separator orientation
+  const sepSize = Math.round(effectiveBase * 0.75);
   const sep = isHoriz
-    ? <div style={{ width: 1, height: 28, background: 'var(--border-color)', margin: '0 3px', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />
-    : <div style={{ height: 1, width: 28, background: 'var(--border-color)', margin: '3px 0', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />;
+    ? <div style={{ width: 1, height: sepSize, background: 'var(--border-color)', margin: '0 3px', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />
+    : <div style={{ height: 1, width: sepSize, background: 'var(--border-color)', margin: '3px 0', alignSelf: 'center', flexShrink: 0, opacity: 0.6 }} />;
 
   // Handle pill (drag handle to toggle + right-click for position picker)
   const handleBar = isHoriz
@@ -439,6 +440,7 @@ export default function RightDock() {
           color="var(--primary)"
           isActive={isHomeActive}
           size={homeSize}
+          baseSize={effectiveBase}
           edge={activeEdge}
           magnifying={cursorAxis !== null}
           onEnter={(e) => showTooltip(e, 'Home')}
@@ -462,6 +464,7 @@ export default function RightDock() {
               color={item.color}
               isActive={isActive}
               size={sz}
+              baseSize={effectiveBase}
               edge={activeEdge}
               magnifying={cursorAxis !== null}
               onEnter={(e) => showTooltip(e, item.label)}
@@ -619,6 +622,7 @@ interface DockItemProps {
   color?: string;
   isActive: boolean;
   size: number;
+  baseSize: number;
   edge: DockEdge;
   magnifying: boolean;
   onEnter: (e: React.MouseEvent) => void;
@@ -627,7 +631,7 @@ interface DockItemProps {
 }
 
 const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
-  { href, label, color, isActive, size, edge, magnifying, onEnter, onLeave, children },
+  { href, label, color, isActive, size, baseSize, edge, magnifying, onEnter, onLeave, children },
   ref,
 ) {
   const resolvedColor = color ?? 'var(--primary)';
@@ -636,7 +640,7 @@ const DockItem = forwardRef<HTMLDivElement, DockItemProps>(function DockItem(
   // Active indicator: dot on the inner edge (toward screen center)
   const dotStyle: React.CSSProperties = {
     width: isHoriz ? 4 : 3,
-    height: isHoriz ? 3 : 18,
+    height: isHoriz ? 3 : Math.max(8, Math.round(baseSize * 0.45)),
     borderRadius: isHoriz ? '50%' : 2,
     background: isActive ? resolvedColor : 'transparent',
     transition: 'background 0.15s',

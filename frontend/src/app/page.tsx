@@ -1260,8 +1260,18 @@ export default function LandingPage() {
       {/* ═══════════ PRICING ═══════════ */}
       <section className="landing-pricing" id="pricing">
         <Reveal>
-          <div className="landing-pricing-badge">TRANSPARENT PRICING</div>
-          <h2 className="landing-gradient-title" style={{ display: 'inline-block', margin: '0 auto 48px' }}>Pricing Made Easy</h2>
+          <div className="landing-pricing-header">
+            <div className="landing-pricing-badge">
+              <span className="landing-pricing-badge-dot" />
+              TRANSPARENT PRICING
+            </div>
+            <h2 className="landing-gradient-title pricing-title">
+              Pricing built for your scale
+            </h2>
+            <p className="landing-pricing-subtitle">
+              Choose a plan that fits your team. Start for free, upgrade when you need to.
+            </p>
+          </div>
         </Reveal>
 
         <Reveal delay={100}>
