@@ -624,7 +624,7 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: model || 'gpt-4o-mini',
+      model: model || 'gpt-5.4-mini',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
       response_format: { type: 'json_object' },
@@ -699,7 +699,7 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: model || 'gpt-4o-mini',
+      model: model || 'gpt-5.4-mini',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
       response_format: { type: 'json_object' },

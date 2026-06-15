@@ -1194,7 +1194,7 @@ function EditableCell({
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(strValue);
   const cellRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [floatStyle, setFloatStyle] = useState<React.CSSProperties>({});
 
   useEffect(() => {
@@ -1205,6 +1205,7 @@ function EditableCell({
   useEffect(() => {
     if (editing && cellRef.current) {
       const rect = cellRef.current.getBoundingClientRect();
+      const minH = Math.max(rect.height, 34);
       setFloatStyle({
         position: 'fixed',
         top: rect.top,
@@ -1212,10 +1213,18 @@ function EditableCell({
         minWidth: Math.max(rect.width, 220),
         width: 'auto',
         maxWidth: 480,
-        height: rect.height,
+        minHeight: minH,
         zIndex: 9999,
       });
-      setTimeout(() => inputRef.current?.focus(), 0);
+      // Focus after paint so textarea is fully mounted
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.style.height = '0';
+        el.style.height = el.scrollHeight + 'px';
+        el.selectionStart = el.selectionEnd = el.value.length;
+      });
     }
   }, [editing]);
 
@@ -1229,7 +1238,8 @@ function EditableCell({
       <div
         ref={cellRef}
         className="editable-cell text-xs"
-        onDoubleClick={() => {
+        onDoubleClick={(e) => {
+          e.stopPropagation();
           setEditValue(strValue);
           setEditing(true);
         }}
@@ -1243,13 +1253,7 @@ function EditableCell({
           {/* Click-outside backdrop */}
           <div className="fixed inset-0 z-[9998]" onMouseDown={handleSave} />
           <textarea
-            ref={(el) => {
-              if (el) {
-                el.focus();
-                el.style.height = '0';
-                el.style.height = el.scrollHeight + 'px';
-              }
-            }}
+            ref={textareaRef}
             value={editValue}
             onChange={(e) => {
               setEditValue(e.target.value);
@@ -1258,6 +1262,7 @@ function EditableCell({
             }}
             onBlur={handleSave}
             onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -1271,14 +1276,13 @@ function EditableCell({
               }
             }}
             className="px-2.5 py-2 text-xs border-2 border-[var(--primary)] rounded-lg focus:outline-none bg-[var(--background)] text-[var(--text-primary)] shadow-2xl resize-none overflow-hidden"
-            style={{ 
-              ...floatStyle, 
-              height: 'auto', // override to grow
+            style={{
+              ...floatStyle,
+              height: 'auto',
               boxSizing: 'border-box',
-              minHeight: floatStyle.height,
               lineHeight: '1.4',
               wordBreak: 'break-all',
-              overflowWrap: 'anywhere'
+              overflowWrap: 'anywhere',
             }}
           />
         </>

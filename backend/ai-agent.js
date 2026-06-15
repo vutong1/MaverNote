@@ -1,6 +1,6 @@
 /**
  * Server-side OpenAI agent with tool calls mapped to the PostgreSQL-backed API.
- * Requires OPENAI_API_KEY. Optional OPENAI_MODEL (default gpt-4o-mini).
+ * Requires OPENAI_API_KEY. Optional OPENAI_MODEL (default gpt-5.4-mini).
  */
 const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
@@ -207,14 +207,7 @@ function formatDuration(minutes) {
   return `${Math.floor(minutes / 60)} hours ${minutes % 60} min`;
 }
 
-function inferTaskDurationMinutes(title) {
-  const raw = String(title || '').toLowerCase();
-  const s = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0111/g, 'd');
-  if (/(doi lich|schedule|reschedule|lazada|qua|gift|email|nhan|call|goi|admin)/.test(s)) return 30;
-  if (/(live|meeting|hop|sync|review)/.test(s)) return 60;
-  if (/(video|edit|design|thiet ke|research|nghien cuu|report|proposal|deck|content)/.test(s)) return 120;
-  return 60;
-}
+
 
 function addMinutesToVnDatetime(dateStr, timeStr, minutes) {
   const d = parseVnDatetime(`${dateStr} ${timeStr}`);
@@ -226,7 +219,46 @@ function addMinutesToVnDatetime(dateStr, timeStr, minutes) {
   return `${String(jsDate.getUTCDate()).padStart(2, '0')}/${String(jsDate.getUTCMonth() + 1).padStart(2, '0')}/${jsDate.getUTCFullYear()} ${String(jsDate.getUTCHours()).padStart(2, '0')}:${String(jsDate.getUTCMinutes()).padStart(2, '0')}`;
 }
 
-function normalizeTaskScheduleFields(input) {
+async function aiEstimateDurationMinutes(title, description, apiKey, model) {
+  const key = apiKey || process.env.OPENAI_API_KEY;
+  if (!key) return null;
+  
+  const m = model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+  const system = `You are a productivity expert. Analyze the task title and optional description, and estimate the realistic time required to complete it in minutes.
+Return JSON only: {"duration_minutes": number}`;
+  
+  const userPrompt = `Task title: "${title}"\nDescription: "${description || ''}"`;
+  
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: m,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.1,
+        max_tokens: 100,
+        response_format: { type: 'json_object' }
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    const mins = Number(parsed.duration_minutes);
+    return mins > 0 ? Math.round(mins) : null;
+  } catch (e) {
+    console.error('aiEstimateDurationMinutes error:', e);
+    return null;
+  }
+}
+
+async function normalizeTaskScheduleFields(input, apiKey, model) {
   const t = { ...input };
   const start = parseVnDatetime(t.start_datetime);
   t.start_date = start.date || t.start_date || vnDateStr();
@@ -247,7 +279,7 @@ function normalizeTaskScheduleFields(input) {
   if (!t.estimate_deadline && t.end_date) t.estimate_deadline = t.end_date;
 
   const explicitMinutes = parseDurationMinutes(t.time_to_do);
-  const minutes = explicitMinutes || inferTaskDurationMinutes(t.title);
+  const minutes = explicitMinutes || (await aiEstimateDurationMinutes(t.title, t.description, apiKey, model)) || 30;
   if (!t.time_to_do) t.time_to_do = formatDuration(minutes);
 
   if (!t.end_datetime) {
@@ -390,7 +422,7 @@ async function loadTasksForCategory(categoryId, workspaceId) {
 // AI config — persisted in app_settings as JSON under key 'ai_config'
 // ---------------------------------------------------------------------------
 const AI_CONFIG_DEFAULTS = {
-  model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
   temperature: 0.2,
   max_rounds: 14,
   max_rounds_stream: 8,
@@ -721,7 +753,7 @@ function getTools(toolsDisabled = []) {
       function: {
         name: 'create_task',
         description:
-          'Create a task. Title required. Leave optional fields empty or omit if unknown. start_datetime is auto-set to Vietnam now if omitted. Use format “DD/MM/YYYY HH:mm” for start_datetime and end_datetime.',
+          'Create a task. Title required. Always analyze the task complexity to estimate a realistic time_to_do (e.g. "30 min", "1 hour", "4 hours", "2 days") and suggest a realistic start_datetime and end_datetime (format "DD/MM/YYYY HH:mm") so tasks do not all default to the same creation time.',
         parameters: {
           type: 'object',
           properties: {
@@ -757,7 +789,7 @@ function getTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'create_subtask',
-        description: 'Create one or more sub-tasks under a parent task. Use this whenever the user asks to break a task into sub-tasks or add child tasks.',
+        description: 'Create one or more sub-tasks under a parent task. Always analyze the subtask complexity to estimate time_to_do, start_datetime, and end_datetime in sequential, realistic blocks.',
         parameters: {
           type: 'object',
           properties: {
@@ -771,6 +803,9 @@ function getTools(toolsDisabled = []) {
                   title: { type: 'string' },
                   priority: { type: 'string', enum: ['Important', 'Normal', 'Low'] },
                   status: { type: 'string', enum: ['Completed', 'In process', 'Stalled', 'Todo'] },
+                  time_to_do: { type: 'string', description: 'Estimated duration, e.g. "30 min", "1 hour", "2 hours"' },
+                  start_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam start date+time' },
+                  end_datetime: { type: 'string', description: '"DD/MM/YYYY HH:mm" Vietnam end date+time' },
                   notes: { type: 'string' },
                   estimate_deadline: { type: 'string', description: 'DD/MM/YYYY' },
                   description: { type: 'string' },
@@ -1202,7 +1237,7 @@ function getTools(toolsDisabled = []) {
       type: 'function',
       function: {
         name: 'bulk_import_tasks',
-        description: 'Create multiple tasks at once from an array. Validates project names per item. Include time_to_do/start_datetime/end_datetime/end_time when the user gives timing or deadline intent; backend fills safe scheduling defaults for missing timing. Use this (not repeated create_task) whenever the user asks to create 2+ tasks in one message.',
+        description: 'Create multiple tasks at once from an array. Validates project names per item. Always analyze task complexity to estimate realistic time_to_do values and plan sequential, non-overlapping start_datetime and end_datetime blocks (format "DD/MM/YYYY HH:mm") during logical working hours (09:00-18:00) so tasks do not overlap. Use this (not repeated create_task) whenever the user asks to create 2+ tasks in one message.',
         parameters: {
           type: 'object',
           properties: {
@@ -1666,7 +1701,10 @@ async function executeTool(name, rawArgs, context) {
             cfJson = JSON.stringify(b.custom_fields);
           } catch (_) {}
         }
-        const scheduled = normalizeTaskScheduleFields(b);
+        const cfg = await getAiConfig();
+        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+        const rt = pickRuntimeConfig(cfg, {});
+        const scheduled = await normalizeTaskScheduleFields(b, apiKey, rt.model);
 
         await transaction(async (client) => {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
@@ -1834,38 +1872,53 @@ async function executeTool(name, rawArgs, context) {
         const bulkBytes = Buffer.byteLength(JSON.stringify(validSubtasks), 'utf8');
         const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
         if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
+        const cfg = await getAiConfig();
+        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+        const rt = pickRuntimeConfig(cfg, {});
+        
+        const scheduledSubtasks = await Promise.all(
+          validSubtasks.map(s => normalizeTaskScheduleFields(s, apiKey, rt.model))
+        );
+
         const created = [];
         await transaction(async (client) => {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
           const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
           const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE parent_task_id = $1', [parent_task_id])).next;
           let offset = 0;
-          for (const s of validSubtasks) {
+          for (const scheduled of scheduledSubtasks) {
             const id = uuidv4();
-            const autoSD = vnDateStr();
-            const autoST = vnTimeStr();
             await client.execute(
-              `INSERT INTO tasks (id, task_number, title, priority, status, work_for, assignees, notes, estimate_deadline, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '{}', $13, $14, '', $15, '', '[]', $16, $17)`,
+              `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, '{}', $20, $21, $22, $23, $24, '[]', $25, $26)`,
               [
                 id, baseNum + offset,
-                String(s.title).slice(0, 500),
-                s.priority || 'Normal',
-                s.status || 'Todo',
+                String(scheduled.title).slice(0, 500),
+                scheduled.priority || 'Normal',
+                scheduled.status || 'Todo',
+                scheduled.time_to_do || '',
                 parent.work_for || '',
-                s.assignees || '',
-                s.notes || '',
-                s.estimate_deadline || '',
-                s.description || '',
+                scheduled.assignees || '',
+                scheduled.notes || '',
+                scheduled.estimate_deadline || '',
+                scheduled.end_date || '',
+                scheduled.overdue || 'Normal',
+                scheduled.documents || '',
+                scheduled.result || '',
+                scheduled.external_links || '',
+                scheduled.description || '',
                 parent.category_id || null,
                 baseOrder + offset,
-                autoSD, autoST,
-                autoSD + ' ' + autoST,
+                scheduled.start_date,
+                scheduled.start_time,
+                scheduled.end_time || '',
+                scheduled.start_datetime,
+                scheduled.end_datetime || '',
                 workspaceId,
                 parent_task_id,
               ]
             );
-            created.push({ id, title: s.title });
+            created.push({ id, title: scheduled.title });
             offset++;
           }
         });
@@ -2467,6 +2520,14 @@ async function executeTool(name, rawArgs, context) {
           createdProjects.push(pName);
         }
 
+        const cfg = await getAiConfig();
+        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
+        const rt = pickRuntimeConfig(cfg, {});
+
+        const scheduledTasks = await Promise.all(
+          toCreate.map(t => normalizeTaskScheduleFields(t, apiKey, rt.model))
+        );
+
         const bulkBytes = Buffer.byteLength(JSON.stringify(toCreate), 'utf8');
         const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
         if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
@@ -2477,10 +2538,9 @@ async function executeTool(name, rawArgs, context) {
             const baseNum = (await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
             const baseOrder = (await client.queryOne('SELECT COALESCE(MAX(sort_order), 0) + 1 as next FROM tasks WHERE workspace_id = $1', [workspaceId])).next;
             let offset = 0;
-            for (const t of toCreate) {
-              if (!t.title) continue;
+            for (const scheduled of scheduledTasks) {
+              if (!scheduled.title) continue;
               const id = uuidv4();
-              const scheduled = normalizeTaskScheduleFields(t);
               await client.execute(
                 `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
@@ -2588,13 +2648,13 @@ Rules:
 - ALWAYS reply in the exact language the user used in their prompt. If they speak Vietnamese, reply entirely in Vietnamese. If English, reply entirely in English. DO NOT default to English if they use Vietnamese.
 - Project tasks: set work_for to the exact project name (use list_categories). Folder/section tasks: set category_id to that folder's id (tasks may also have work_for for attribution).
 - Priority: Important | Normal | Low. Status: Todo | In process | Stalled | Completed.
-- Scheduling intent:
+- Scheduling and timing (CRITICAL):
   - Interpret relative Vietnamese/English dates from the current Vietnam date/time above. "ngay mai"/"tomorrow" means the next calendar day in Vietnam.
-  - When the user gives a deadline with a time, set estimate_deadline to DD/MM/YYYY and end_datetime to "DD/MM/YYYY HH:mm" (also end_time if the tool supports it).
-  - When the user gives a deadline date without a time, set estimate_deadline and end_date to that DD/MM/YYYY; do not pretend a specific time was requested.
-  - Always provide a realistic time_to_do for newly created tasks unless the user explicitly says not to estimate.
-  - If no deadline is supplied, let start_datetime default to now and set end_datetime from start_datetime + time_to_do when possible.
-- If the user does not specify a field, omit it or leave it empty — do not invent data.
+  - You MUST analyze the title and description of each task to estimate a realistic, human-like duration (time_to_do) (e.g. '30 min', '1 hour', '4 hours', '2 days') for all newly created tasks.
+  - Suggest a logical, realistic start_datetime and end_datetime (format "DD/MM/YYYY HH:mm") for each task.
+  - For MULTI-TASK (bulk) creation, DO NOT let tasks start at the same time or overlap. Allocate them sequential, non-overlapping time blocks (e.g., Task 1: 09:00 - 10:30, Task 2: 10:30 - 12:00, etc.) during logical working hours (09:00 - 18:00), skipping non-working hours if they span across days.
+  - If the user explicitly requested a specific deadline, match that deadline, but still estimate and schedule the task duration/timing leading up to it.
+- If the user does not specify fields like assignees, description, category_id, or priority, you may omit or leave them empty. However, scheduling fields (time_to_do, start_datetime, end_datetime, estimate_deadline) are the EXCEPTION: you MUST always estimate and schedule them logically and sequentially to make them realistic. Do not leave them for the backend to fill.
 - For partial custom column values without replacing all custom fields, use merge_task_custom_fields.
 - Use preview_public_share to verify what recipients see for a share id.
 - New tools: duplicate_task (copy a task), set_task_reminders (replace reminders array), bulk_move_tasks (move multiple tasks at once), bulk_import_tasks (create many tasks in one call — use this instead of repeated create_task when the user provides 2+ tasks), suggest_task_schedules (AI proposes time_to_do, start/end times, estimate_deadline, reminders for task ids — use when the user wants auto time estimates or scheduling), execute_task (find task → do the actual work → write Markdown results to doc via update_doc → mark Completed via update_task → report doc id to user), create_subtask (create one or more sub-tasks under a parent task in one call — ALWAYS use this instead of calling create_task repeatedly when the user wants sub-tasks or task breakdown), list_subtasks (list all sub-tasks of a parent task).
@@ -2857,7 +2917,7 @@ async function openaiChat(messages, tools, { model: modelOpt, temperature: tempO
   const apiKey = apiKeyOpt || process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
 
-  const model = modelOpt || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const model = modelOpt || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
   const body = {
     model,
     messages,
@@ -3045,7 +3105,7 @@ async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
   const ctx = await enrichFinanceAssistantContext(context);
   const rt = pickRuntimeConfig(cfg, ctx);
-  const model = rt.model || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const model = rt.model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
   const tools = resolveToolsForContext(ctx, cfg);
   const systemContent = resolveSystemPrompt(ctx, cfg);
   const apiMessages = [{ role: 'system', content: systemContent }];
