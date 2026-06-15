@@ -92,7 +92,7 @@ type Tab = 'overview' | 'prompt' | 'tools' | 'settings';
 const AI_RESULT_PREFIX = 'AI Result:';
 
 const POPULAR_MODELS = [
-  'gpt-4o-mini',
+  'gpt-5.4-mini',
   'gpt-4o',
   'gpt-4-turbo',
   'gpt-4.1',
@@ -265,10 +265,10 @@ function AiAgentsInner() {
   const [disabledToolsMoney, setDisabledToolsMoney] = useState<Set<string>>(new Set());
   const [disabledToolsRelationship, setDisabledToolsRelationship] = useState<Set<string>>(new Set());
   const [disabledToolsAssets, setDisabledToolsAssets] = useState<Set<string>>(new Set());
-  const [cfgModelTasks, setCfgModelTasks] = useState('gpt-4o-mini');
-  const [cfgModelMoney, setCfgModelMoney] = useState('gpt-4o-mini');
-  const [cfgModelRelationship, setCfgModelRelationship] = useState('gpt-4o-mini');
-  const [cfgModelAssets, setCfgModelAssets] = useState('gpt-4o-mini');
+  const [cfgModelTasks, setCfgModelTasks] = useState('gpt-5.4-mini');
+  const [cfgModelMoney, setCfgModelMoney] = useState('gpt-5.4-mini');
+  const [cfgModelRelationship, setCfgModelRelationship] = useState('gpt-5.4-mini');
+  const [cfgModelAssets, setCfgModelAssets] = useState('gpt-5.4-mini');
   const [cfgTempTasks, setCfgTempTasks] = useState(0.2);
   const [cfgTempMoney, setCfgTempMoney] = useState(0.2);
   const [cfgTempRelationship, setCfgTempRelationship] = useState(0.2);
@@ -309,7 +309,7 @@ function AiAgentsInner() {
     setDisabledToolsMoney(new Set(cfg.tools_disabled_money ?? legacyTd.filter((n) => n.startsWith('finance_'))));
     setDisabledToolsRelationship(new Set(cfg.tools_disabled_relationship ?? []));
     setDisabledToolsAssets(new Set(cfg.tools_disabled_assets ?? []));
-    const m = cfg.model || 'gpt-4o-mini';
+    const m = cfg.model || 'gpt-5.4-mini';
     setCfgModelTasks(cfg.model_tasks ?? m);
     setCfgModelMoney(cfg.model_money ?? m);
     setCfgModelRelationship(cfg.model_relationship ?? m);

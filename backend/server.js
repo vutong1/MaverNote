@@ -4323,7 +4323,7 @@ Rules:
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+          model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: prompt },
@@ -8021,7 +8021,7 @@ ALWAYS reply in the same language the user uses (Vietnamese or English).`,
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: rt.model || 'gpt-4o-mini',
+        model: rt.model || 'gpt-5.4-mini',
         messages: openaiMessages,
         temperature: 0.4,
         max_tokens: 4000,
