@@ -26,7 +26,6 @@ import {
 } from 'recharts';
 import { api } from '@/lib/api';
 import AuthGuard from '@/components/AuthGuard';
-import NavWordmark from '@/components/NavWordmark';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
 import { useEntityChangeListener } from '@/lib/use-entity-change';
@@ -254,8 +253,7 @@ function DashboardInner() {
         style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}
       >
         <div className="relative flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1280px] mx-auto w-full">
-          <NavWordmark />
-          <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
             <Link
               href={getWorkspaceUrl(currentWorkspace)}
               className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors shrink-0"

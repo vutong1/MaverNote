@@ -35,7 +35,6 @@ import { useAuth } from '@/lib/auth-context';
 import type { Doc } from '@/types';
 import OrgChart, { AgentData } from './OrgChart';
 import { Plus } from 'lucide-react';
-import NavWordmark from '@/components/NavWordmark';
 
 interface ToolDef {
   name: string;
@@ -426,8 +425,7 @@ function AiAgentsInner() {
       {/* Sleek Header */}
       <header className="sticky top-0 z-20 bg-[var(--background)]/80 backdrop-blur-md border-b border-[var(--border-color)]">
         <div className="relative flex items-center gap-4 px-6 py-4 max-w-7xl mx-auto w-full">
-          <NavWordmark />
-          <Link
+                    <Link
             href={getWorkspaceUrl(currentWorkspace)}
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             aria-label="Back to Workspace"

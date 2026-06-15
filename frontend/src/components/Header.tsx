@@ -82,15 +82,7 @@ export default function Header({
   return (
     <div className="mav-workspace-header">
       <div className="relative flex items-center justify-between gap-4 px-4 sm:px-5 py-3">
-        {/* Absolutely-centered wordmark — never shifts left/right content */}
-        <div className="pointer-events-none absolute inset-x-0 hidden sm:flex justify-center">
-          <span
-            className="text-[11px] font-black uppercase select-none"
-            style={{ color: 'var(--text-tertiary)' }}
-          >
-            MAVERNOTE
-          </span>
-        </div>
+
         <div className="flex items-center gap-3">
           {onToggleSidebar && (
             <button

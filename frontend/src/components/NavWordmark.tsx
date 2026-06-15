@@ -1,12 +1,16 @@
-export default function NavWordmark({ className = 'hidden sm:flex' }: { className?: string }) {
+import Link from 'next/link';
+
+export default function NavWordmark() {
   return (
-    <div className={`pointer-events-none absolute inset-x-0 ${className} justify-center`}>
-      <span
-        className="text-[11px] font-black tracking-[0.2em] uppercase select-none"
-        style={{ color: 'var(--text-tertiary)' }}
-      >
-        MAVERNOTE
-      </span>
+    <div className="fixed bottom-6 right-24 z-[9998] select-none pointer-events-auto">
+      <Link href="/">
+        <span
+          className="text-[10px] font-black tracking-[0.2em] uppercase opacity-45 hover:opacity-100 transition-opacity cursor-pointer"
+          style={{ color: 'var(--text-tertiary)' }}
+        >
+          MAVERNOTE
+        </span>
+      </Link>
     </div>
   );
 }
