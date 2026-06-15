@@ -18,7 +18,6 @@ import {
   FINANCE_DISPLAY_CURRENCIES,
   normalizeFinanceCurrencyCode,
 } from '@/lib/finance-money-format';
-import NavWordmark from '@/components/NavWordmark';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1042,8 +1041,7 @@ export default function MoneyFlowPage() {
       {/* Header */}
       <div className="sticky top-0 z-50 border-b border-[var(--border-color)] px-6" style={{ background: 'color-mix(in srgb, var(--header-bg) 95%, transparent)', backdropFilter: 'var(--vibrancy)', WebkitBackdropFilter: 'var(--vibrancy)' }}>
         <div className="relative max-w-[1700px] mx-auto h-[60px] flex items-center justify-between gap-4">
-          <NavWordmark />
-          <div className="flex items-center gap-4 flex-1">
+                    <div className="flex items-center gap-4 flex-1">
             <button
               onClick={() => router.push(getWorkspaceUrl(currentWorkspace) || '/workspaces')}
               className="flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-[var(--sidebar-hover)] text-[13px] font-semibold text-[var(--text-secondary)] transition-all"

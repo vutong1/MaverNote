@@ -26,7 +26,6 @@ import MentionHints from '@/components/MentionHints';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
-import NavWordmark from '@/components/NavWordmark';
 
 type Role = 'user' | 'assistant';
 
@@ -438,8 +437,7 @@ function CeoInner() {
       <main className="flex-1 flex flex-col min-w-0 relative">
         {/* Top bar */}
         <header className="shrink-0 h-14 px-5 border-b border-[var(--border-color)] bg-[var(--background)]/80 backdrop-blur-md flex items-center gap-3 sticky top-0 z-10 relative">
-          <NavWordmark />
-          <button
+                    <button
             type="button"
             onClick={() => setSidebarOpen(v => !v)}
             className="p-2 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors text-[var(--text-secondary)]"

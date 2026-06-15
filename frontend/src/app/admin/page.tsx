@@ -13,7 +13,6 @@ import {
   UserPlus, Eye, EyeOff, Settings, BarChart3, Database, Download, Plus, AlertCircle, CreditCard,
   Mail,
 } from 'lucide-react';
-import NavWordmark from '@/components/NavWordmark';
 
 type BackupFile = { name: string; size: number; created_at: string };
 
@@ -295,8 +294,7 @@ export default function AdminPage() {
       {/* Header */}
       <header className="sticky top-0 z-10 border-b border-[var(--border-color)]" style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}>
         <div className="relative flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1400px] mx-auto w-full">
-          <NavWordmark />
-          <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3">
             <Link href={getWorkspaceUrl(currentWorkspace)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
               <ArrowLeft size={18} />
             </Link>

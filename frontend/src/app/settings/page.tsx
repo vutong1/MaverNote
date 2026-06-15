@@ -29,7 +29,6 @@ import type { ActivityEntry, UserProfileSettings, TotpSetupResponse } from '@/ty
 import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
 import AuthGuard from '@/components/AuthGuard';
-import NavWordmark from '@/components/NavWordmark';
 
 type TabId = 'general' | 'notifications' | 'integrations' | 'advanced' | 'profile' | 'data';
 
@@ -412,8 +411,7 @@ function SettingsInner() {
       <div className="flex-1 overflow-auto bg-[var(--background)] min-w-0">
         {/* Mobile top bar */}
         <div className="sticky top-0 z-30 relative flex items-center gap-3 px-4 py-3 border-b border-[var(--border-color)] bg-[var(--background)] md:hidden">
-          <NavWordmark />
-          <button
+                    <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
             className="p-2 rounded-lg hover:bg-[var(--sidebar-hover)] text-mav-secondary transition-colors"
