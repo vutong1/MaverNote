@@ -840,20 +840,18 @@ function AiAgentsInner() {
 function CompanyStructureTab({ execDocs, loading, agents, onEdit, onAddSubordinate }: { execDocs: Doc[]; loading: boolean; agents: AgentData[]; onEdit: (id: string) => void; onAddSubordinate: (id: string) => void; }) {
   return (
     <div className="p-8 space-y-10">
-      <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-3xl p-8 flex flex-col md:flex-row items-center md:items-start gap-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-[var(--primary)]/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
-        <div className="w-14 h-14 rounded-2xl bg-[var(--primary)] flex items-center justify-center shadow-lg shrink-0 z-10">
-          <Brain size={28} className="text-white" />
+      <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-2xl px-4 py-3 flex items-center gap-3 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--primary)]/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+        <div className="w-8 h-8 rounded-xl bg-[var(--primary)] flex items-center justify-center shadow-md shrink-0 z-10">
+          <Brain size={16} className="text-white" />
         </div>
-        <div className="text-center md:text-left z-10 flex-1">
-          <h2 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">AI Company Workspace</h2>
-          <p className="text-[14px] text-[var(--text-secondary)] mt-2 leading-relaxed">
-            Design your ideal AI-First company structure. Add specialized agents, assign them to departments, and connect them to specific tools.
-          </p>
+        <div className="z-10 flex-1 min-w-0">
+          <h2 className="text-[13px] font-bold text-[var(--text-primary)] tracking-tight leading-none">AI Company Workspace</h2>
+          <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug truncate">Design your AI-First company structure with specialized agents and departments.</p>
         </div>
         <div className="z-10 shrink-0">
-          <button onClick={() => onAddSubordinate('ceo')} className="bg-[var(--primary)] text-white px-5 py-2.5 rounded-xl font-bold text-[13px] shadow-lg shadow-[var(--primary)]/20 hover:opacity-90 flex items-center gap-2">
-             <Plus size={16} /> New Agent
+          <button onClick={() => onAddSubordinate('ceo')} className="bg-[var(--primary)] text-white px-3 py-1.5 rounded-lg font-semibold text-[12px] shadow-md shadow-[var(--primary)]/20 hover:opacity-90 flex items-center gap-1.5">
+            <Plus size={13} /> New Agent
           </button>
         </div>
       </div>
