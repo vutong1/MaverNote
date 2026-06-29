@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -741,7 +742,7 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
               </svg>
             </div>
             {/* Floating tooltip — fixed position, no layout shift */}
-            {hoveredSlot && tooltipPos && (
+            {hoveredSlot && tooltipPos && typeof document !== 'undefined' && createPortal(
               <div
                 style={{
                   position: 'fixed',
@@ -780,7 +781,8 @@ export default function TimeVisualView({ tasks, workspaceId, userId }: Props) {
                     {hoveredSlot.item.segment} · {hoveredSlot.taskData.priority}
                   </span>
                 </div>
-              </div>
+              </div>,
+              document.body
             )}
           </div>
 

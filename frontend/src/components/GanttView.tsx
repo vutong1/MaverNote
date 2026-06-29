@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Task, ColumnConfig } from '@/types';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { parseTaskDate } from '@/lib/task-buckets';
@@ -477,7 +478,7 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
         </div>
       )}
       {/* Interactive Progress Popover */}
-      {activePopover && (
+      {activePopover && createPortal(
         <div
           className="fixed z-50 rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[130px] flex flex-col mav-soft-popover"
           style={{
@@ -531,7 +532,8 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
               }}
             />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

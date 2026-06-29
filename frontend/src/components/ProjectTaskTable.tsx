@@ -1248,7 +1248,7 @@ function EditableCell({
         {strValue || <span className="text-gray-300">—</span>}
       </div>
 
-      {editing && (
+      {editing && createPortal(
         <>
           {/* Click-outside backdrop */}
           <div className="fixed inset-0 z-[9998]" onMouseDown={handleSave} />
@@ -1285,7 +1285,8 @@ function EditableCell({
               overflowWrap: 'anywhere',
             }}
           />
-        </>
+        </>,
+        document.body
       )}
 
     </>
@@ -2659,7 +2660,7 @@ function ContextMenu({
   const menuX = Math.min(state.x, (typeof window !== 'undefined' ? window.innerWidth : 800) - 180);
   const menuY = Math.min(state.y, (typeof window !== 'undefined' ? window.innerHeight : 600) - 200);
 
-  return (
+  return createPortal(
     <div
       ref={menuRef}
       className="fixed z-[100] rounded-xl shadow-xl border border-[var(--border-color)] py-1 min-w-[160px] context-menu-appear mav-soft-popover"
@@ -2678,7 +2679,8 @@ function ContextMenu({
           {item.label}
         </button>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 }
 
