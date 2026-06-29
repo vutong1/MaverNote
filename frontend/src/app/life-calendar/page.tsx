@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
@@ -687,7 +688,7 @@ export default function LifeCalendarPage() {
       </div>
 
       {/* ── Cell popup / bottom sheet ───────────────────────────────────────── */}
-      {popup && (
+      {popup && createPortal(
         <>
         {/* Overlay for mobile bottom sheet */}
         {isMobile && (
@@ -819,7 +820,8 @@ export default function LifeCalendarPage() {
             </div>
           )}
         </div>
-        </>
+        </>,
+        document.body
       )}
 
       {/* ── Settings modal ──────────────────────────────────────────────────── */}

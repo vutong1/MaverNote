@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
+import { createPortal } from 'react-dom';
 import { Clock, Plus, ExternalLink, Trash2, Edit2, Copy, Pencil, CalendarClock, Calendar } from 'lucide-react';
 import TaskDetailModal from '@/components/TaskDetailModal';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -118,7 +119,7 @@ function ContextMenu({ x, y, onCopy, onOpen, onAddSubtask, onDelete, onClose }: 
     ...(onDelete ? [{ label: 'Delete', icon: <Trash2 size={13} />, action: onDelete, cls: 'text-[var(--danger)] hover:!bg-[var(--danger-light)]' }] : []),
   ];
 
-  return (
+  return createPortal(
     <div
       ref={ref}
       className="fixed z-[200] rounded-xl border border-[var(--border-color)] shadow-2xl py-1 min-w-[170px] context-menu-appear mav-soft-popover"
@@ -135,7 +136,8 @@ function ContextMenu({ x, y, onCopy, onOpen, onAddSubtask, onDelete, onClose }: 
           {item.label}
         </button>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 }
 
