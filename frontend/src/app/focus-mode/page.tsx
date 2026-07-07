@@ -16,10 +16,8 @@ import {
   Gem,
   Loader2,
   MoreHorizontal,
-  Pencil,
   Plus,
   Rocket,
-  Save,
   Sparkles,
   Star,
   Target,
@@ -31,29 +29,6 @@ import {
 const COLORS = ['#007aff', '#30d158', '#ff9500', '#ff2d55', '#af52de', '#5ac8fa', '#ffd60a', '#00c7be'];
 const PLAN_ICONS = { target: Target, rocket: Rocket, brain: Brain, flame: Flame, star: Star, trophy: Trophy, gem: Gem, zap: Zap };
 const PRIORITY_COLOR: Record<FocusPriority, string> = { high: '#ff3b30', normal: '#007aff', low: '#8e8e93' };
-
-const QUESTIONS = [
-  'What is the clearest definition of success for this plan?',
-  'Why does this plan matter enough to keep returning to it?',
-  'What result would make the next 90 days successful?',
-  'What is the smallest weekly output that proves progress?',
-  'What skill must improve for this plan to work?',
-  'What habit must become automatic?',
-  'What should be stopped because it drains focus?',
-  'What metric should be checked every week?',
-  'What is the biggest predictable obstacle?',
-  'What will you do when motivation drops?',
-  'Who can help or hold you accountable?',
-  'What resources are already available?',
-  'What resource is still missing?',
-  'What does a strong day look like?',
-  'What does a recovery day look like?',
-  'Which tasks should never be skipped twice?',
-  'What should be reviewed every Sunday?',
-  'What reward makes progress feel real?',
-  'What warning sign means the plan needs adjustment?',
-  'What is the next concrete milestone?',
-];
 
 function todayIso() {
   return dateToLocalIso(new Date());
@@ -75,19 +50,6 @@ function shiftDate(date: string, delta: number) {
 function formatDateLabel(date: string) {
   const d = new Date(`${date}T00:00:00`);
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-function normalizeAnswers(raw: unknown): Record<string, string> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const out: Record<string, string> = {};
-  Object.entries(raw as Record<string, unknown>).forEach(([key, value]) => {
-    out[key] = String(value ?? '');
-  });
-  return out;
-}
-
-function answersKey(answers: Record<string, string>) {
-  return JSON.stringify(Object.keys(answers).sort().map(key => [key, answers[key] ?? '']));
 }
 
 function IconForPlan({ icon, size = 16 }: { icon: string; size?: number }) {
@@ -116,14 +78,10 @@ function FocusModeContent() {
   const [newPlanName, setNewPlanName] = useState('');
   const [newGoal, setNewGoal] = useState<Record<FocusGoalType, string>>({ short: '', long: '' });
   const [newTask, setNewTask] = useState('');
-  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Array<FocusTaskDraft & { selected: boolean }>>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
   const [confettiKey, setConfettiKey] = useState(0);
-  const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSavedAnswersKey = useRef('');
-  const currentPlanIdRef = useRef<string | null>(null);
   const detailRequestRef = useRef(0);
 
   const selectedPlan = useMemo(() => plans.find(p => p.id === selectedId) ?? null, [plans, selectedId]);
@@ -132,10 +90,7 @@ function FocusModeContent() {
   const longGoals = useMemo(() => goals.filter(g => g.goal_type === 'long' && g.status !== 'archived'), [goals]);
   const completedTasks = tasks.filter(t => t.is_completed).length;
   const progress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
-
-  useEffect(() => {
-    currentPlanIdRef.current = selectedPlanId;
-  }, [selectedPlanId]);
+  const selectedDraftCount = drafts.filter(d => d.selected).length;
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
@@ -192,41 +147,6 @@ function FocusModeContent() {
     }
     loadDetail(selectedPlanId, date);
   }, [selectedPlanId, date, loadDetail]);
-
-  useEffect(() => {
-    if (!selectedPlanId || !selectedPlan) {
-      lastSavedAnswersKey.current = '';
-      setAnswers({});
-      return;
-    }
-    const serverAnswers = normalizeAnswers(selectedPlan.planning_answers);
-    const serverKey = answersKey(serverAnswers);
-    lastSavedAnswersKey.current = serverKey;
-    setAnswers(serverAnswers);
-    // Hydrate only when switching plans. Server echoes from autosave update must not reset typing or reload column 3.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPlanId]);
-
-  useEffect(() => {
-    if (!selectedPlanId) return;
-    const nextKey = answersKey(answers);
-    if (nextKey === lastSavedAnswersKey.current) return;
-    if (answersTimer.current) clearTimeout(answersTimer.current);
-    answersTimer.current = setTimeout(async () => {
-      try {
-        const updated = await api.focusMode.updatePlanningAnswers(selectedPlanId, answers);
-        if (currentPlanIdRef.current === selectedPlanId) {
-          lastSavedAnswersKey.current = answersKey(normalizeAnswers(updated.planning_answers));
-        }
-        setPlans(prev => prev.map(p => p.id === updated.id ? updated : p));
-      } catch {
-        /* autosave retries on next edit */
-      }
-    }, 700);
-    return () => {
-      if (answersTimer.current) clearTimeout(answersTimer.current);
-    };
-  }, [answers, selectedPlanId]);
 
   async function createPlan(nameOverride?: string) {
     const planName = (nameOverride ?? newPlanName).trim();
@@ -458,10 +378,50 @@ function FocusModeContent() {
               </div>
             </div>
 
-            <div className="p-4 space-y-5">
+            <div className="p-4 space-y-4">
               {error && (
                 <div className="px-3 py-2 rounded-xl text-[12px] border border-red-500/20 text-red-500 bg-red-500/10">{error}</div>
               )}
+
+              <section className="rounded-2xl border border-[var(--border-color)] p-3 space-y-3" style={{ background: 'var(--card-bg)' }}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-[14px] font-bold flex items-center gap-2"><Sparkles size={15} /> AI Gen</h2>
+                    <p className="text-[12px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Draft tasks from the selected plan goals.</p>
+                  </div>
+                  <button onClick={generateDrafts} disabled={!selectedPlan || aiLoading} className="px-3 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
+                    {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Generate
+                  </button>
+                </div>
+                {drafts.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                      <span>{selectedDraftCount}/{drafts.length} selected</span>
+                      <button onClick={() => setDrafts(prev => prev.map(d => ({ ...d, selected: selectedDraftCount !== drafts.length })))} className="font-semibold" style={{ color: 'var(--primary)' }}>
+                        {selectedDraftCount === drafts.length ? 'Clear all' : 'Select all'}
+                      </button>
+                    </div>
+                    <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                      {drafts.map((draft, i) => (
+                        <label key={`${draft.title}-${i}`} className="flex gap-2 rounded-xl border border-[var(--border-color)] p-3 text-[13px]" style={{ background: 'var(--sidebar-bg)' }}>
+                          <input type="checkbox" checked={draft.selected} onChange={e => setDrafts(prev => prev.map((d, idx) => idx === i ? { ...d, selected: e.target.checked } : d))} />
+                          <span className="flex-1 min-w-0">
+                            <span className="font-semibold">{draft.title}</span>
+                            {draft.notes && <span className="block text-[12px] mt-1" style={{ color: 'var(--text-tertiary)' }}>{draft.notes}</span>}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <button onClick={acceptDrafts} disabled={selectedDraftCount === 0} className="w-full px-3 py-2 rounded-xl text-[13px] font-semibold disabled:opacity-50" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                      Accept {selectedDraftCount || ''} selected
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[var(--border-color)] px-3 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                    Generate a small set of tasks, then accept only the ones you want on today&apos;s checklist.
+                  </div>
+                )}
+              </section>
 
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -481,7 +441,7 @@ function FocusModeContent() {
                   <div className="py-8 flex justify-center"><Loader2 className="animate-spin" size={22} /></div>
                 ) : tasks.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--border-color)] p-6 text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
-                    Add tasks manually or use AI Gen.
+                    Add tasks manually or generate suggestions above.
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -490,53 +450,6 @@ function FocusModeContent() {
                     ))}
                   </div>
                 )}
-              </section>
-
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[14px] font-bold flex items-center gap-2"><Sparkles size={15} /> AI Gen</h2>
-                  <button onClick={generateDrafts} disabled={!selectedPlan || aiLoading} className="px-3 py-1.5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
-                    {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Generate
-                  </button>
-                </div>
-                {drafts.length > 0 && (
-                  <div className="rounded-2xl border border-[var(--border-color)] p-3 space-y-2" style={{ background: 'var(--card-bg)' }}>
-                    {drafts.map((draft, i) => (
-                      <label key={`${draft.title}-${i}`} className="flex gap-2 text-[13px]">
-                        <input type="checkbox" checked={draft.selected} onChange={e => setDrafts(prev => prev.map((d, idx) => idx === i ? { ...d, selected: e.target.checked } : d))} />
-                        <span className="flex-1">
-                          <span className="font-semibold">{draft.title}</span>
-                          {draft.notes && <span className="block text-[12px]" style={{ color: 'var(--text-tertiary)' }}>{draft.notes}</span>}
-                        </span>
-                      </label>
-                    ))}
-                    <button onClick={acceptDrafts} className="w-full px-3 py-2 rounded-xl text-[13px] font-semibold" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                      Accept selected
-                    </button>
-                  </div>
-                )}
-              </section>
-
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[14px] font-bold flex items-center gap-2"><Pencil size={15} /> Planning questions</h2>
-                  <Save size={14} style={{ color: 'var(--text-tertiary)' }} />
-                </div>
-                <div className="space-y-2">
-                  {QUESTIONS.map((q, idx) => (
-                    <label key={q} className="block rounded-xl border border-[var(--border-color)] p-3" style={{ background: 'var(--card-bg)' }}>
-                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>{idx + 1}. {q}</span>
-                      <textarea
-                        value={answers[`q${idx + 1}`] ?? ''}
-                        onChange={e => setAnswers(prev => ({ ...prev, [`q${idx + 1}`]: e.target.value }))}
-                        rows={2}
-                        disabled={!selectedPlan}
-                        className="mt-2 w-full resize-none bg-transparent outline-none text-[13px] disabled:opacity-50"
-                        placeholder="Answer..."
-                      />
-                    </label>
-                  ))}
-                </div>
               </section>
             </div>
           </aside>
