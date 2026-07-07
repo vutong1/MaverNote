@@ -512,7 +512,12 @@ function attachFocusModeRoutes(app, deps) {
           notes: String(item?.notes || '').trim().slice(0, 500),
           priority: cleanFocusPriority(item?.priority),
         }))
-        .filter(item => item.title && !seen.has(item.title.toLowerCase()))
+        .filter(item => {
+          const key = item.title.toLowerCase();
+          if (!item.title || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
         .slice(0, FOCUS_AI_TASK_LIMIT);
       res.json({ drafts, model: rt.model });
     } catch (err) {

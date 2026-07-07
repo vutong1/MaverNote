@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   ReactFlow,
-  MiniMap,
   Controls,
   Background,
   useNodesState,
@@ -10,7 +9,6 @@ import {
   Connection,
   Edge,
   Node,
-  Position,
   MarkerType,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -41,7 +39,7 @@ interface OrgChartProps {
 }
 
 // Very simple tree layout algorithm since dagre isn't installed
-function getLayoutedElements(nodes: Node[], edges: Edge[], direction = 'TB') {
+function getLayoutedElements(nodes: Node[], edges: Edge[]) {
   const nodeWidth = 280;
   const nodeHeight = 180;
   
@@ -65,8 +63,6 @@ function getLayoutedElements(nodes: Node[], edges: Edge[], direction = 'TB') {
   });
   
   const layoutedNodes: Node[] = [];
-  const currentY = 50;
-  
   const traverse = (nodeId: string, depth: number, xOffset: number) => {
     const node = nodes.find(n => n.id === nodeId);
     if (!node) return 0;
