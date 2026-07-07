@@ -15,6 +15,7 @@ import {
   Flag,
   Gem,
   Loader2,
+  MessageSquare,
   MoreHorizontal,
   Plus,
   Rocket,
@@ -23,6 +24,7 @@ import {
   Target,
   Trash2,
   Trophy,
+  Send,
   Zap,
 } from 'lucide-react';
 
@@ -80,6 +82,9 @@ function FocusModeContent() {
   const [newTask, setNewTask] = useState('');
   const [drafts, setDrafts] = useState<Array<FocusTaskDraft & { selected: boolean }>>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [focusChatMessages, setFocusChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [focusChatInput, setFocusChatInput] = useState('');
+  const [focusChatLoading, setFocusChatLoading] = useState(false);
   const [error, setError] = useState('');
   const [confettiKey, setConfettiKey] = useState(0);
   const detailRequestRef = useRef(0);
@@ -245,6 +250,42 @@ function FocusModeContent() {
     const res = await api.focusMode.createTasksBulk(selectedPlan.id, date, selected);
     setTasks(prev => [...prev, ...res.tasks]);
     setDrafts([]);
+  }
+
+  async function sendFocusChat() {
+    const text = focusChatInput.trim();
+    if (!text || focusChatLoading) return;
+    const nextMessages = [...focusChatMessages, { role: 'user' as const, content: text }];
+    setFocusChatMessages([...nextMessages, { role: 'assistant', content: '' }]);
+    setFocusChatInput('');
+    setFocusChatLoading(true);
+    setError('');
+    try {
+      const res = await api.ai.chat({
+        messages: nextMessages.slice(-8),
+        context: { assistant_mode: 'focus' },
+      });
+      const reply = res.reply || 'Done.';
+      setFocusChatMessages(prev => {
+        const copy = [...prev];
+        const idx = copy.findIndex((m, i) => m.role === 'assistant' && !m.content && i === copy.length - 1);
+        if (idx >= 0) copy[idx] = { role: 'assistant', content: reply };
+        return copy;
+      });
+      await Promise.all([loadPlans(), loadStats()]);
+      if (selectedPlanId) await loadDetail(selectedPlanId, date);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Focus Agent failed';
+      setError(msg);
+      setFocusChatMessages(prev => {
+        const copy = [...prev];
+        const idx = copy.findIndex((m, i) => m.role === 'assistant' && !m.content && i === copy.length - 1);
+        if (idx >= 0) copy[idx] = { role: 'assistant', content: msg };
+        return copy;
+      });
+    } finally {
+      setFocusChatLoading(false);
+    }
   }
 
   return (
@@ -421,6 +462,48 @@ function FocusModeContent() {
                     Generate a small set of tasks, then accept only the ones you want on today&apos;s checklist.
                   </div>
                 )}
+              </section>
+
+              <section className="rounded-2xl border border-[var(--border-color)] p-3 space-y-3" style={{ background: 'var(--card-bg)' }}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-[14px] font-bold flex items-center gap-2"><MessageSquare size={15} /> Focus Agent</h2>
+                    <p className="text-[12px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Chat to create plans, goals, tasks, rollover, or update progress.</p>
+                  </div>
+                  {focusChatLoading && <Loader2 size={15} className="animate-spin" style={{ color: 'var(--primary)' }} />}
+                </div>
+                <div className="max-h-[230px] overflow-y-auto space-y-2 pr-1">
+                  {focusChatMessages.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[var(--border-color)] px-3 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                      Try: Create a 90-day health plan and add 5 tasks for today.
+                    </div>
+                  ) : focusChatMessages.map((message, idx) => (
+                    <div
+                      key={`${message.role}-${idx}`}
+                      className={`rounded-xl px-3 py-2 text-[12px] leading-relaxed ${message.role === 'user' ? 'ml-8' : 'mr-8'}`}
+                      style={{
+                        background: message.role === 'user' ? 'var(--primary-light)' : 'var(--sidebar-bg)',
+                        color: message.role === 'user' ? 'var(--primary)' : 'var(--text-secondary)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      {message.content || 'Working...'}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={focusChatInput}
+                    onChange={e => setFocusChatInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') sendFocusChat(); }}
+                    disabled={focusChatLoading}
+                    placeholder="Ask Focus Agent..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-transparent text-[13px] outline-none disabled:opacity-50"
+                  />
+                  <button onClick={sendFocusChat} disabled={focusChatLoading || !focusChatInput.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
+                    {focusChatLoading ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                  </button>
+                </div>
               </section>
 
               <section className="space-y-3">

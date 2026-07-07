@@ -11,6 +11,7 @@ const { getRelationshipTools, executeRelationshipTool } = require('./relationshi
 const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('./assets-ai-tools');
 const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tools');
 const { getStudyTools, executeStudyTool } = require('./study-ai-tools');
+const { getFocusModeTools, executeFocusModeTool, buildFocusModeSystemPrompt } = require('./focus-mode-ai-tools');
 
 // Strip control characters (especially newlines) from strings interpolated into prompts.
 // This prevents prompt-injection via user-controlled fields embedded in template literals.
@@ -431,15 +432,18 @@ const AI_CONFIG_DEFAULTS = {
   system_prompt_extra_money: '',
   system_prompt_extra_relationship: '',
   system_prompt_extra_assets: '',
+  system_prompt_extra_focus: '',
   tools_disabled: [],
   tools_disabled_tasks: [],
   tools_disabled_money: [],
   tools_disabled_relationship: [],
   tools_disabled_assets: [],
+  tools_disabled_focus: [],
   model_tasks: '',
   model_money: '',
   model_relationship: '',
   model_assets: '',
+  model_focus: '',
   openai_api_key: '',
 };
 
@@ -463,9 +467,12 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_assets')) {
     c.system_prompt_extra_assets = '';
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'system_prompt_extra_focus')) {
+    c.system_prompt_extra_focus = '';
+  }
   const legacyTd = Array.isArray(c.tools_disabled) ? c.tools_disabled.filter((s) => typeof s === 'string') : [];
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_tasks')) {
-    c.tools_disabled_tasks = legacyTd.filter((n) => !n.startsWith('finance_') && !n.startsWith('relationship_'));
+    c.tools_disabled_tasks = legacyTd.filter((n) => !n.startsWith('finance_') && !n.startsWith('relationship_') && !n.startsWith('focus_'));
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_money')) {
     c.tools_disabled_money = legacyTd.filter((n) => n.startsWith('finance_'));
@@ -475,6 +482,9 @@ function normalizeAiConfig(raw) {
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_assets')) {
     c.tools_disabled_assets = [];
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_focus')) {
+    c.tools_disabled_focus = legacyTd.filter((n) => n.startsWith('focus_'));
   }
   const m = c.model || AI_CONFIG_DEFAULTS.model;
   const t = c.temperature ?? AI_CONFIG_DEFAULTS.temperature;
@@ -492,6 +502,9 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'model_assets') || !String(c.model_assets || '').trim()) {
     c.model_assets = m;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'model_focus') || !String(c.model_focus || '').trim()) {
+    c.model_focus = m;
+  }
   if (!Object.prototype.hasOwnProperty.call(r, 'temperature_tasks') || Number.isNaN(Number(c.temperature_tasks))) {
     c.temperature_tasks = t;
   }
@@ -503,6 +516,9 @@ function normalizeAiConfig(raw) {
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'temperature_assets') || Number.isNaN(Number(c.temperature_assets))) {
     c.temperature_assets = t;
+  }
+  if (!Object.prototype.hasOwnProperty.call(r, 'temperature_focus') || Number.isNaN(Number(c.temperature_focus))) {
+    c.temperature_focus = t;
   }
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_tasks') || Number.isNaN(Number(c.max_rounds_tasks))) {
     c.max_rounds_tasks = mr;
@@ -516,6 +532,9 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_assets') || Number.isNaN(Number(c.max_rounds_assets))) {
     c.max_rounds_assets = mr;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_focus') || Number.isNaN(Number(c.max_rounds_focus))) {
+    c.max_rounds_focus = mr;
+  }
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_tasks') || Number.isNaN(Number(c.max_rounds_stream_tasks))) {
     c.max_rounds_stream_tasks = mrs;
   }
@@ -528,23 +547,24 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_assets') || Number.isNaN(Number(c.max_rounds_stream_assets))) {
     c.max_rounds_stream_assets = mrs;
   }
+  if (!Object.prototype.hasOwnProperty.call(r, 'max_rounds_stream_focus') || Number.isNaN(Number(c.max_rounds_stream_focus))) {
+    c.max_rounds_stream_focus = mrs;
+  }
   return c;
 }
 
 function pickRuntimeConfig(cfg, context) {
-  const fin = context && context.assistant_mode === 'finance';
-  const model = fin
-    ? (cfg.model_money || cfg.model || AI_CONFIG_DEFAULTS.model)
-    : (cfg.model_tasks || cfg.model || AI_CONFIG_DEFAULTS.model);
-  const temperature = fin
-    ? (cfg.temperature_money ?? cfg.temperature ?? AI_CONFIG_DEFAULTS.temperature)
-    : (cfg.temperature_tasks ?? cfg.temperature ?? AI_CONFIG_DEFAULTS.temperature);
-  const maxRounds = fin
-    ? (cfg.max_rounds_money ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds)
-    : (cfg.max_rounds_tasks ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds);
-  const maxRoundsStream = fin
-    ? (cfg.max_rounds_stream_money ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream)
-    : (cfg.max_rounds_stream_tasks ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream);
+  const mode = context?.assistant_mode;
+  const suffix =
+    mode === 'finance' ? 'money' :
+    mode === 'relationship' ? 'relationship' :
+    mode === 'assets' ? 'assets' :
+    mode === 'focus' ? 'focus' :
+    'tasks';
+  const model = cfg[`model_${suffix}`] || cfg.model || AI_CONFIG_DEFAULTS.model;
+  const temperature = cfg[`temperature_${suffix}`] ?? cfg.temperature ?? AI_CONFIG_DEFAULTS.temperature;
+  const maxRounds = cfg[`max_rounds_${suffix}`] ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds;
+  const maxRoundsStream = cfg[`max_rounds_stream_${suffix}`] ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream;
   return {
     model: String(model).trim() || AI_CONFIG_DEFAULTS.model,
     temperature: Math.max(0, Math.min(2, Number(temperature))),
@@ -600,6 +620,9 @@ async function setAiConfig(patch) {
   if (patch.system_prompt_extra_assets !== undefined) {
     next.system_prompt_extra_assets = String(patch.system_prompt_extra_assets);
   }
+  if (patch.system_prompt_extra_focus !== undefined) {
+    next.system_prompt_extra_focus = String(patch.system_prompt_extra_focus);
+  }
   if (patch.tools_disabled !== undefined) {
     next.tools_disabled = Array.isArray(patch.tools_disabled)
       ? patch.tools_disabled.filter((s) => typeof s === 'string')
@@ -625,6 +648,11 @@ async function setAiConfig(patch) {
       ? patch.tools_disabled_assets.filter((s) => typeof s === 'string')
       : [];
   }
+  if (patch.tools_disabled_focus !== undefined) {
+    next.tools_disabled_focus = Array.isArray(patch.tools_disabled_focus)
+      ? patch.tools_disabled_focus.filter((s) => typeof s === 'string')
+      : [];
+  }
   if (patch.model_tasks !== undefined) {
     next.model_tasks = String(patch.model_tasks).trim() || AI_CONFIG_DEFAULTS.model;
   }
@@ -636,6 +664,9 @@ async function setAiConfig(patch) {
   }
   if (patch.model_assets !== undefined) {
     next.model_assets = String(patch.model_assets).trim() || AI_CONFIG_DEFAULTS.model;
+  }
+  if (patch.model_focus !== undefined) {
+    next.model_focus = String(patch.model_focus).trim() || AI_CONFIG_DEFAULTS.model;
   }
   if (patch.temperature_tasks !== undefined) {
     next.temperature_tasks = numOr(patch.temperature_tasks, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
@@ -649,6 +680,9 @@ async function setAiConfig(patch) {
   if (patch.temperature_assets !== undefined) {
     next.temperature_assets = numOr(patch.temperature_assets, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
   }
+  if (patch.temperature_focus !== undefined) {
+    next.temperature_focus = numOr(patch.temperature_focus, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
+  }
   if (patch.max_rounds_tasks !== undefined) {
     next.max_rounds_tasks = numOr(patch.max_rounds_tasks, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
   }
@@ -660,6 +694,9 @@ async function setAiConfig(patch) {
   }
   if (patch.max_rounds_assets !== undefined) {
     next.max_rounds_assets = numOr(patch.max_rounds_assets, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
+  }
+  if (patch.max_rounds_focus !== undefined) {
+    next.max_rounds_focus = numOr(patch.max_rounds_focus, AI_CONFIG_DEFAULTS.max_rounds, 1, 30, true);
   }
   if (patch.max_rounds_stream_tasks !== undefined) {
     next.max_rounds_stream_tasks = numOr(
@@ -691,6 +728,15 @@ async function setAiConfig(patch) {
   if (patch.max_rounds_stream_assets !== undefined) {
     next.max_rounds_stream_assets = numOr(
       patch.max_rounds_stream_assets,
+      AI_CONFIG_DEFAULTS.max_rounds_stream,
+      1,
+      20,
+      true
+    );
+  }
+  if (patch.max_rounds_stream_focus !== undefined) {
+    next.max_rounds_stream_focus = numOr(
+      patch.max_rounds_stream_focus,
       AI_CONFIG_DEFAULTS.max_rounds_stream,
       1,
       20,
@@ -1510,7 +1556,7 @@ async function executeTool(name, rawArgs, context) {
     const { agent, instructions } = args;
     try {
       if (agent === 'orchestrator') return { error: 'Cannot delegate to orchestrator' };
-      const CORE = ['tasks', 'money', 'relationship', 'assets', 'checklist'];
+      const CORE = ['tasks', 'money', 'relationship', 'assets', 'checklist', 'study', 'focus'];
       let subContext;
       if (CORE.includes(agent)) {
         subContext = { ...context, assistant_mode: agent };
@@ -1569,6 +1615,11 @@ async function executeTool(name, rawArgs, context) {
     const uid = context.user_id;
     if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Study Assistant' };
     return executeStudyTool(name, args, uid);
+  }
+  if (context?.assistant_mode === 'focus') {
+    const uid = context.user_id;
+    if (!uid || typeof uid !== 'string') return { error: 'Missing user context for Focus Mode Agent' };
+    return executeFocusModeTool(name, args, uid);
   }
   const workspaceId = context?.workspace_id || '';
   try {
@@ -2813,7 +2864,7 @@ ${extra ? `\nExtra instructions:\n${extra}\n` : ''}`;
 function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'orchestrator') {
     const customAgents = Array.isArray(context?.custom_agents) ? context.custom_agents : [];
-    const agentEnum = ['tasks', 'money', 'relationship', 'assets', ...customAgents.map(a => a.id)];
+    const agentEnum = ['tasks', 'money', 'relationship', 'assets', 'focus', 'checklist', ...customAgents.map(a => a.id)];
     return [
       {
         type: 'function',
@@ -2854,6 +2905,15 @@ function resolveToolsForContext(context, cfg) {
   if (context?.assistant_mode === 'study') {
     return getStudyTools();
   }
+  if (context?.assistant_mode === 'focus') {
+    let disabled = Array.isArray(cfg.tools_disabled_focus) ? cfg.tools_disabled_focus : [];
+    if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
+      const all = getFocusModeTools([]);
+      const allow = new Set(override.tools_allowed);
+      disabled = all.map(t => t.function.name).filter(n => !allow.has(n));
+    }
+    return getFocusModeTools(disabled);
+  }
   let disabled = Array.isArray(cfg.tools_disabled_tasks) ? cfg.tools_disabled_tasks : [];
   if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
     const all = getTools([]);
@@ -2874,6 +2934,7 @@ function resolveSystemPrompt(context, cfg) {
 - 'money': CFO (finances, jars, transactions)
 - 'relationship': CRM Director (contacts, karma)
 - 'assets': Assets Manager (personal/business asset portfolio, net worth tracking)
+- 'focus': Focus Mode Coach (long-term plans, goals, daily checklist, XP/streak)
 - 'checklist': Checklist Assistant (projects, checklists, to-do items, task tracking)${customList ? `\n${customList}` : ''}
 You do not perform the actions yourself. You must use the delegate_to_agent tool to tell the agents what to do. Provide them with ALL necessary context from the user's prompt. You can call multiple agents if needed. Once they finish, summarize the results for the user clearly.`;
   }
@@ -2882,6 +2943,7 @@ You do not perform the actions yourself. You must use the delegate_to_agent tool
   else if (context?.assistant_mode === 'relationship') base = buildRelationshipSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'assets') base = buildAssetsSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'checklist') base = buildChecklistSystemPrompt(context, cfg);
+  else if (context?.assistant_mode === 'focus') base = buildFocusModeSystemPrompt(context, cfg);
   else if (context?.assistant_mode === 'study') base = `You are an expert Study Assistant integrated into a personal learning management system.
 You help users track their learning journey, create quizzes, manage flashcards, and research topics.
 
@@ -3167,12 +3229,14 @@ module.exports = {
   getFinanceTools,
   getRelationshipTools,
   getAssetsTools,
+  getFocusModeTools,
   getAiConfig,
   setAiConfig,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
   buildRelationshipSystemPrompt,
   buildAssetsSystemPrompt,
+  buildFocusModeSystemPrompt,
   resolveToolsForContext,
   resolveSystemPrompt,
   pickRuntimeConfig,

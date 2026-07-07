@@ -18,10 +18,12 @@ const {
   getFinanceTools,
   getRelationshipTools,
   getAssetsTools,
+  getFocusModeTools,
   buildSystemPrompt,
   buildFinanceSystemPrompt,
   buildRelationshipSystemPrompt,
   buildAssetsSystemPrompt,
+  buildFocusModeSystemPrompt,
   pickRuntimeConfig,
   runSuggestTaskSchedules,
 } = require('./ai-agent');
@@ -4421,14 +4423,14 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
     // Prevent clients from injecting a custom_agent_override — the server builds this
     // internally when the orchestrator delegates to a sub-agent via tool call.
     delete mergedContext.custom_agent_override;
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study' || mergedContext.assistant_mode === 'focus') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
     } else if (mergedContext.workspace_id) {
       await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship)' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship/assets/checklist/study/focus)' });
     }
     const normalized = messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -4462,14 +4464,14 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   mergedContext.broadcastEntityChange = broadcastEntityChange;
   delete mergedContext.custom_agent_override;
   try {
-    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study') {
+    if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study' || mergedContext.assistant_mode === 'focus') {
       if (req.user.id === '__api_token__') {
         return res.status(403).json({ error: 'This assistant requires a logged-in user' });
       }
     } else if (mergedContext.workspace_id) {
       await assertWorkspaceAccess(req.user.id, mergedContext.workspace_id);
     } else {
-      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship)' });
+      return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship/assets/checklist/study/focus)' });
     }
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
@@ -4518,10 +4520,12 @@ function buildAiConfigResponse(cfg) {
   const allFinanceTools = getFinanceTools([]);
   const allRelationshipTools = getRelationshipTools([]);
   const allAssetsTools = getAssetsTools([]);
+  const allFocusTools = getFocusModeTools([]);
   const previewTasks = buildSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_tasks: '' });
   const previewMoney = buildFinanceSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_money: '' });
   const previewRelationship = buildRelationshipSystemPrompt({}, { ...cfg, system_prompt_extra: '', system_prompt_extra_relationship: '' });
   const previewAssets = buildAssetsSystemPrompt({}, { ...cfg });
+  const previewFocus = buildFocusModeSystemPrompt({}, { ...cfg, system_prompt_extra_focus: '' });
   return {
     ...safeCfg,
     openai_api_key_set: !!openai_api_key,
@@ -4542,11 +4546,16 @@ function buildAiConfigResponse(cfg) {
       name: t.function.name,
       description: t.function.description,
     })),
+    all_tools_focus: allFocusTools.map((t) => ({
+      name: t.function.name,
+      description: t.function.description,
+    })),
     base_prompt_preview: previewTasks,
     base_prompt_preview_tasks: previewTasks,
     base_prompt_preview_money: previewMoney,
     base_prompt_preview_relationship: previewRelationship,
     base_prompt_preview_assets: previewAssets,
+    base_prompt_preview_focus: previewFocus,
   };
 }
 
@@ -4557,7 +4566,7 @@ app.get('/api/ai/config', requireAuth, async (req, res) => {
     if (req.user.role !== 'admin') {
       // Strip internal system prompt previews — they reveal the full AI instructions
       // and are only needed by admins in the config UI.
-      const { base_prompt_preview, base_prompt_preview_money, base_prompt_preview_relationship, base_prompt_preview_assets, ...safe } = full;
+      const { base_prompt_preview, base_prompt_preview_money, base_prompt_preview_relationship, base_prompt_preview_assets, base_prompt_preview_focus, ...safe } = full;
       return res.json(safe);
     }
     res.json(full);
@@ -4579,7 +4588,7 @@ app.put('/api/ai/config', requireAdmin, async (req, res) => {
 });
 
 // ── AI Agents Org Chart (custom agents) ──────────────────────────────────────
-const CORE_AGENT_IDS = new Set(['ceo', 'tasks', 'money', 'relationship']);
+const CORE_AGENT_IDS = new Set(['ceo', 'tasks', 'money', 'relationship', 'assets', 'focus']);
 
 function mapAiAgentRow(row) {
   if (!row) return null;
