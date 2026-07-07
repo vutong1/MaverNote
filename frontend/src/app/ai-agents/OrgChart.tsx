@@ -159,7 +159,7 @@ export default function OrgChart({ agents, onEdit, onAddSubordinate }: OrgChartP
   );
 
   return (
-    <div className="w-full h-[600px] rounded-3xl overflow-hidden border border-[var(--border-color)] bg-[var(--background)]">
+    <div className="w-full h-[560px] xl:h-[calc(100vh-330px)] min-h-[520px] rounded-2xl overflow-hidden border border-[var(--border-color)] bg-[var(--background)]">
       <ReactFlow
         nodes={nodes}
         edges={edges}

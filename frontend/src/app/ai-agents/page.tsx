@@ -18,11 +18,9 @@ import {
   KeyRound,
   Landmark,
   ListChecks,
-  Play,
   RefreshCw,
   Save,
   Settings,
-  Sparkles,
   Target,
   MessageSquare,
   Wrench,
@@ -469,8 +467,8 @@ function AiAgentsInner() {
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col">
       {/* Sleek Header */}
       <header className="sticky top-0 z-20 bg-[var(--background)]/80 backdrop-blur-md border-b border-[var(--border-color)]">
-        <div className="relative flex items-center gap-4 px-6 py-4 max-w-7xl mx-auto w-full">
-                    <Link
+        <div className="relative flex items-center gap-4 px-4 sm:px-6 lg:px-8 py-4 w-full">
+          <Link
             href={getWorkspaceUrl(currentWorkspace)}
             className="p-2 hover:bg-[var(--sidebar-hover)] rounded-xl transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             aria-label="Back to Workspace"
@@ -507,7 +505,7 @@ function AiAgentsInner() {
       </header>
 
       {err && (
-        <div className="max-w-7xl mx-auto w-full px-6 mt-6">
+        <div className="w-full px-4 sm:px-6 lg:px-8 mt-5">
           <div className="flex items-center justify-between gap-3 rounded-2xl px-5 py-4 text-[14px] bg-red-500/10 border border-red-500/20 text-red-600 shadow-sm">
             {err}
             <button type="button" onClick={() => setErr(null)} className="p-1 hover:bg-red-500/10 rounded-lg transition-colors">
@@ -517,17 +515,14 @@ function AiAgentsInner() {
         </div>
       )}
 
-      {/* Main Layout */}
-      <div className="flex-1 max-w-7xl mx-auto w-full flex flex-col md:flex-row gap-8 px-6 py-8">
-        
-        {/* Sidebar Navigation */}
-        <nav className="w-full md:w-64 shrink-0 flex flex-row md:flex-col gap-2 overflow-x-auto md:overflow-visible pb-2 md:pb-0 scrollbar-hide">
+      <div className="sticky top-[65px] z-10 border-b border-[var(--border-color)] bg-[var(--background)]/85 backdrop-blur-md">
+        <nav className="w-full px-4 sm:px-6 lg:px-8 py-3 flex gap-2 overflow-x-auto scrollbar-hide">
           {TABS.map(t => (
             <button
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl text-[14px] font-medium transition-all whitespace-nowrap ${
+              className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-[13px] font-semibold transition-all whitespace-nowrap ${
                 tab === t.key
                   ? 'bg-[var(--primary)] text-white shadow-md shadow-[var(--primary)]/20'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]'
@@ -540,10 +535,11 @@ function AiAgentsInner() {
             </button>
           ))}
         </nav>
+      </div>
 
-        {/* Content Area */}
-        <main className="flex-1 min-w-0 pb-20">
-          <div className="bg-[var(--background)] rounded-3xl border border-[var(--border-color)] shadow-sm overflow-hidden min-h-[600px]">
+      <div className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6">
+        <main className="min-w-0 pb-16">
+          <div className="bg-[var(--background)] rounded-2xl border border-[var(--border-color)] shadow-sm overflow-hidden min-h-[calc(100vh-190px)]">
             {tab === 'overview' && (
               <CompanyStructureTab
                 execDocs={execDocs}
@@ -911,63 +907,62 @@ function AiAgentsInner() {
 
 function CompanyStructureTab({ execDocs, loading, agents, onEdit, onAddSubordinate }: { execDocs: Doc[]; loading: boolean; agents: AgentData[]; onEdit: (id: string) => void; onAddSubordinate: (id: string) => void; }) {
   return (
-    <div className="p-8 space-y-10">
-      <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-2xl px-4 py-3 flex items-center gap-3 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--primary)]/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
-        <div className="w-8 h-8 rounded-xl bg-[var(--primary)] flex items-center justify-center shadow-md shrink-0 z-10">
+    <div className="p-4 sm:p-5 lg:p-6 space-y-5">
+      <div className="bg-[var(--primary)]/5 border border-[var(--primary)]/10 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="w-8 h-8 rounded-xl bg-[var(--primary)] flex items-center justify-center shadow-md shrink-0">
           <Brain size={16} className="text-white" />
         </div>
-        <div className="z-10 flex-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <h2 className="text-[13px] font-bold text-[var(--text-primary)] tracking-tight leading-none">AI Company Workspace</h2>
-          <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug truncate">Design your AI-First company structure with specialized agents and departments.</p>
+          <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">Design your AI-First company structure with specialized agents and departments.</p>
         </div>
-        <div className="z-10 shrink-0">
+        <div className="shrink-0">
           <button onClick={() => onAddSubordinate('ceo')} className="bg-[var(--primary)] text-white px-3 py-1.5 rounded-lg font-semibold text-[12px] shadow-md shadow-[var(--primary)]/20 hover:opacity-90 flex items-center gap-1.5">
             <Plus size={13} /> New Agent
           </button>
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_420px]">
         <OrgChart agents={agents} onEdit={onEdit} onAddSubordinate={onAddSubordinate} />
-      </div>
 
-      <div className="pt-6 border-t border-[var(--border-color)]">
-        <h2 className="text-[16px] font-bold tracking-tight mb-6 flex items-center gap-2">
-          <FileText size={18} className="text-[var(--text-tertiary)]" />
-          Autonomous Execution Logs
-        </h2>
-        
-        {loading ? (
-          <div className="h-32 flex items-center justify-center text-[13px] text-[var(--text-tertiary)] animate-pulse">
-            Loading logs...
-          </div>
-        ) : execDocs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed border-[var(--border-color)] rounded-3xl bg-[var(--bg-secondary)]/50">
-            <FileText size={32} className="text-[var(--text-tertiary)] mb-3 opacity-50" />
-            <p className="text-[14px] text-[var(--text-secondary)]">No executions recorded.</p>
-            <p className="text-[12px] text-[var(--text-tertiary)] mt-1">Ask the Tasks Assistant to "execute task [name]" to begin.</p>
-          </div>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {execDocs.map(doc => (
-              <Link key={doc.id} href={`/?doc=${doc.id}`} className="group flex items-center gap-4 p-4 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--primary)] hover:shadow-md transition-all">
-                <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0 group-hover:bg-[var(--primary)] transition-colors">
-                  <FileText size={16} className="text-[var(--primary)] group-hover:text-white transition-colors" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-bold text-[var(--text-primary)] truncate">{doc.title}</p>
-                  {doc.created_at && (
-                    <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5 font-medium">
-                      {new Date(doc.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                    </p>
-                  )}
-                </div>
-                <ChevronRight size={16} className="text-[var(--text-tertiary)] opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-              </Link>
-            ))}
-          </div>
-        )}
+        <aside className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/40 p-4 min-h-[320px] 2xl:h-[calc(100vh-330px)] 2xl:min-h-[520px] overflow-hidden flex flex-col">
+          <h2 className="text-[15px] font-bold tracking-tight mb-4 flex items-center gap-2">
+            <FileText size={17} className="text-[var(--text-tertiary)]" />
+            Autonomous Execution Logs
+          </h2>
+          
+          {loading ? (
+            <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--text-tertiary)] animate-pulse">
+              Loading logs...
+            </div>
+          ) : execDocs.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-[var(--border-color)] rounded-2xl bg-[var(--background)]/60 px-5 text-center">
+              <FileText size={30} className="text-[var(--text-tertiary)] mb-3 opacity-50" />
+              <p className="text-[14px] text-[var(--text-secondary)]">No executions recorded.</p>
+              <p className="text-[12px] text-[var(--text-tertiary)] mt-1">Ask the Tasks Assistant to execute a task to begin.</p>
+            </div>
+          ) : (
+            <div className="space-y-3 overflow-y-auto pr-1">
+              {execDocs.map(doc => (
+                <Link key={doc.id} href={`/?doc=${doc.id}`} className="group flex items-center gap-3 p-3 rounded-xl border border-[var(--border-color)] bg-[var(--background)] hover:border-[var(--primary)] hover:shadow-md transition-all">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0 group-hover:bg-[var(--primary)] transition-colors">
+                    <FileText size={15} className="text-[var(--primary)] group-hover:text-white transition-colors" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[13px] font-bold text-[var(--text-primary)] truncate">{doc.title}</p>
+                    {doc.created_at && (
+                      <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5 font-medium">
+                        {new Date(doc.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                      </p>
+                    )}
+                  </div>
+                  <ChevronRight size={15} className="text-[var(--text-tertiary)] opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
+                </Link>
+              ))}
+            </div>
+          )}
+        </aside>
       </div>
     </div>
   );
@@ -977,7 +972,7 @@ function CompanyStructureTab({ execDocs, loading, agents, onEdit, onAddSubordina
 
 function AgentSelector({ value, onChange }: { value: AgentId; onChange: (id: AgentId) => void }) {
   return (
-    <div className="flex p-1 bg-[var(--sidebar-bg)] rounded-2xl mb-8 border border-[var(--border-color)]">
+    <div className="flex p-1 bg-[var(--sidebar-bg)] rounded-2xl mb-6 border border-[var(--border-color)] overflow-x-auto scrollbar-hide">
       {(Object.entries(AGENTS_META) as [AgentId, typeof AGENTS_META.tasks][]).map(([id, meta]) => {
         const isActive = value === id;
         return (
@@ -985,7 +980,7 @@ function AgentSelector({ value, onChange }: { value: AgentId; onChange: (id: Age
             key={id}
             type="button"
             onClick={() => onChange(id)}
-            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-[13px] font-bold transition-all duration-300 ${
+            className={`flex-1 min-w-[170px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-[12px] font-bold transition-all duration-300 ${
               isActive ? 'bg-[var(--background)] shadow-sm' : 'hover:bg-[var(--sidebar-hover)]'
             }`}
             style={{ color: isActive ? meta.color : 'var(--text-tertiary)' }}
@@ -1052,8 +1047,8 @@ function PromptTab({
   const onExtraChange = agentTab === 'tasks' ? onExtraTasksChange : agentTab === 'money' ? onExtraMoneyChange : agentTab === 'relationship' ? onExtraRelationshipChange : agentTab === 'assets' ? onExtraAssetsChange : onExtraFocusChange;
 
   return (
-    <div className="p-8">
-      <div className="mb-8">
+    <div className="p-4 sm:p-5 lg:p-6">
+      <div className="mb-6">
         <h2 className="text-[24px] font-bold tracking-tight">System Prompts</h2>
         <p className="text-[14px] text-[var(--text-secondary)] mt-2">
           Define foundational behavior and add custom instructions for specific agents.
@@ -1062,7 +1057,7 @@ function PromptTab({
 
       <AgentSelector value={agentTab} onChange={onAgentTabChange} />
 
-      <div className="space-y-6">
+      <div className="grid gap-5 xl:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
         <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl overflow-hidden">
           <button
             type="button"
@@ -1084,7 +1079,7 @@ function PromptTab({
           </button>
           {showBase && (
             <div className="p-5 border-t border-[var(--border-color)] bg-[var(--background)]">
-              <pre className="text-[12px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap font-mono overflow-auto max-h-[300px] p-4 rounded-xl bg-[var(--sidebar-bg)] border border-[var(--border-color)]">
+              <pre className="text-[12px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap font-mono overflow-auto max-h-[520px] p-4 rounded-xl bg-[var(--sidebar-bg)] border border-[var(--border-color)]">
                 {basePrompt || 'Loading architecture instructions...'}
               </pre>
             </div>
@@ -1104,7 +1099,7 @@ function PromptTab({
           <textarea
             value={extra}
             onChange={(e) => onExtraChange(e.target.value)}
-            rows={10}
+            rows={16}
             placeholder="Example: Always respond in English. Be concise and professional."
             className="w-full rounded-xl p-4 text-[13px] font-mono leading-relaxed resize-y border border-[var(--border-color)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all bg-[var(--background)] outline-none"
           />
@@ -1177,7 +1172,7 @@ function ToolsTab({
   const enabledCount = tools.filter((t: any) => !disabled.has(t.name)).length;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-5 lg:p-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
           <h2 className="text-[24px] font-bold tracking-tight">Agent Tools</h2>
@@ -1218,7 +1213,7 @@ function ToolsTab({
           <RefreshCw size={24} className="text-[var(--text-tertiary)] animate-spin" />
         </div>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {tools.map((t: any) => {
             const isActive = !disabled.has(t.name);
             return (
@@ -1371,7 +1366,7 @@ function ConfigTab({
   const meta = AGENTS_META[agentTab as AgentId];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-5 lg:p-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
           <h2 className="text-[24px] font-bold tracking-tight">Configuration</h2>
@@ -1399,7 +1394,7 @@ function ConfigTab({
       )}
 
       {/* Global Setting */}
-      <div className="mb-10">
+      <div className="mb-8">
         <h3 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-4">Global Security</h3>
         <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
@@ -1449,7 +1444,7 @@ function ConfigTab({
       <h3 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-4">Agent Parameters</h3>
       <AgentSelector value={agentTab} onChange={onAgentTabChange} />
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid lg:grid-cols-2 2xl:grid-cols-4 gap-5">
         <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6 flex flex-col justify-between">
           <div>
             <label className="text-[14px] font-bold mb-2 block text-[var(--text-primary)]">Intelligence Model</label>
