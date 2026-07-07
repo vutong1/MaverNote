@@ -4566,7 +4566,7 @@ app.get('/api/ai/config', requireAuth, async (req, res) => {
     if (req.user.role !== 'admin') {
       // Strip internal system prompt previews — they reveal the full AI instructions
       // and are only needed by admins in the config UI.
-      const { base_prompt_preview, base_prompt_preview_money, base_prompt_preview_relationship, base_prompt_preview_assets, base_prompt_preview_focus, ...safe } = full;
+      const { base_prompt_preview, base_prompt_preview_tasks, base_prompt_preview_money, base_prompt_preview_relationship, base_prompt_preview_assets, base_prompt_preview_focus, ...safe } = full;
       return res.json(safe);
     }
     res.json(full);
