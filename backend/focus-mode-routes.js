@@ -9,7 +9,8 @@ function normalizeFocusDate(raw) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const d = new Date(`${s}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  const iso = d.toISOString().slice(0, 10);
+  return iso === s ? iso : null;
 }
 
 function focusLevelForXp(xp) {
