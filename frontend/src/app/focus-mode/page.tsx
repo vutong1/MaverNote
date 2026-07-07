@@ -90,6 +90,9 @@ function FocusModeContent() {
   const longGoals = useMemo(() => goals.filter(g => g.goal_type === 'long' && g.status !== 'archived'), [goals]);
   const completedTasks = tasks.filter(t => t.is_completed).length;
   const progress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
+  const completedGoals = goals.filter(g => g.status === 'completed').length;
+  const activeGoals = goals.length - completedGoals;
+  const goalProgress = goals.length ? Math.round((completedGoals / goals.length) * 100) : 0;
   const selectedDraftCount = drafts.filter(d => d.selected).length;
 
   const loadPlans = useCallback(async () => {
@@ -248,14 +251,21 @@ function FocusModeContent() {
   }
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
       {confettiKey > 0 && <ConfettiBurst key={confettiKey} />}
 
-      <div className="flex flex-col lg:flex-row h-screen overflow-hidden">
-        <aside className="lg:w-[300px] 2xl:w-[340px] shrink-0 border-r border-[var(--border-color)] flex flex-col" style={{ background: 'var(--sidebar-bg)' }}>
-          <div className="px-4 py-4 border-b border-[var(--border-color)] flex items-center gap-2">
-            <Target size={18} style={{ color: 'var(--primary)' }} />
-            <h1 className="text-[15px] font-bold flex-1">Focus Mode</h1>
+      <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen">
+        <aside className="lg:w-[300px] 2xl:w-[340px] shrink-0 border-r border-[var(--border-color)] flex flex-col min-h-0" style={{ background: 'var(--sidebar-bg)' }}>
+          <div className="px-4 py-4 border-b border-[var(--border-color)]">
+            <div className="flex items-center gap-2">
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                <Target size={17} />
+              </span>
+              <div className="min-w-0">
+                <h1 className="text-[15px] font-bold leading-tight">Focus Mode</h1>
+                <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{plans.length} active plan{plans.length === 1 ? '' : 's'}</p>
+              </div>
+            </div>
           </div>
 
           <div className="p-3 border-b border-[var(--border-color)]">
@@ -265,7 +275,7 @@ function FocusModeContent() {
                 onChange={e => setNewPlanName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') createPlan(); }}
                 placeholder="New plan..."
-                className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-transparent text-[13px] outline-none"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all"
               />
               <button onClick={() => createPlan()} disabled={savingPlan || !newPlanName.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
                 {savingPlan ? <Loader2 size={15} className="animate-spin" /> : <Plus size={16} />}
@@ -285,8 +295,12 @@ function FocusModeContent() {
               <button
                 key={plan.id}
                 onClick={() => setSelectedId(plan.id)}
-                className="w-full text-left px-3 py-3 rounded-xl transition-colors"
-                style={{ background: selectedId === plan.id ? 'var(--primary-light)' : 'transparent' }}
+                className="w-full text-left px-3 py-3 rounded-xl border transition-all"
+                style={{
+                  background: selectedId === plan.id ? 'var(--background)' : 'transparent',
+                  borderColor: selectedId === plan.id ? plan.color : 'transparent',
+                  boxShadow: selectedId === plan.id ? '0 1px 3px color-mix(in srgb, var(--text-primary) 8%, transparent)' : 'none',
+                }}
               >
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${plan.color}22`, color: plan.color }}>
@@ -305,51 +319,56 @@ function FocusModeContent() {
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 flex flex-col lg:flex-row overflow-hidden">
+        <main className="flex-1 min-w-0 flex flex-col lg:flex-row lg:overflow-hidden">
           <section className="flex-1 min-w-0 overflow-y-auto p-4 lg:p-6">
             {!selectedPlan ? (
               <EmptyState onCreate={() => createPlan('Plan 1')} />
             ) : (
               <div className="w-full space-y-5">
-                <div className="flex flex-col xl:flex-row xl:items-center gap-4 justify-between">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style={{ background: `${selectedPlan.color}22`, color: selectedPlan.color }}>
-                      <IconForPlan icon={selectedPlan.icon} size={22} />
-                    </div>
-                    <div className="min-w-0">
-                      <input
-                        value={selectedPlan.name}
-                        onChange={e => setPlans(prev => prev.map(p => p.id === selectedPlan.id ? { ...p, name: e.target.value } : p))}
-                        onBlur={e => updatePlan({ name: e.target.value || 'Untitled plan' })}
-                        className="text-[24px] font-bold bg-transparent outline-none w-full"
-                      />
-                      <div className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-                        {goals.filter(g => g.status === 'completed').length}/{goals.length} goals completed
+                <div className="rounded-2xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--card-bg-solid)' }}>
+                  <div className="p-4 lg:p-5 flex flex-col 2xl:flex-row 2xl:items-center gap-4 justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style={{ background: `${selectedPlan.color}22`, color: selectedPlan.color }}>
+                        <IconForPlan icon={selectedPlan.icon} size={22} />
+                      </div>
+                      <div className="min-w-0">
+                        <input
+                          value={selectedPlan.name}
+                          onChange={e => setPlans(prev => prev.map(p => p.id === selectedPlan.id ? { ...p, name: e.target.value } : p))}
+                          onBlur={e => updatePlan({ name: e.target.value || 'Untitled plan' })}
+                          className="text-[24px] font-bold bg-transparent outline-none w-full leading-tight"
+                        />
+                        <div className="flex items-center gap-3 text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
+                          <span>{completedGoals}/{goals.length} goals completed</span>
+                          <span className="w-1 h-1 rounded-full" style={{ background: 'var(--text-tertiary)' }} />
+                          <span>{activeGoals} active</span>
+                          <span className="w-1 h-1 rounded-full" style={{ background: 'var(--text-tertiary)' }} />
+                          <span>{completedTasks}/{tasks.length} tasks today</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {COLORS.map(color => (
-                      <button key={color} onClick={() => updatePlan({ color })} className="w-7 h-7 rounded-full border" style={{ background: color, borderColor: selectedPlan.color === color ? 'var(--text-primary)' : 'transparent' }} title="Plan color" />
-                    ))}
-                    <div className="w-px h-7 bg-[var(--border-color)]" />
-                    {Object.keys(PLAN_ICONS).map(icon => (
-                      <button key={icon} onClick={() => updatePlan({ icon })} className="w-8 h-8 rounded-lg flex items-center justify-center border" style={{ borderColor: selectedPlan.icon === icon ? selectedPlan.color : 'var(--border-color)', color: selectedPlan.icon === icon ? selectedPlan.color : 'var(--text-tertiary)' }} title={icon}>
-                        <IconForPlan icon={icon} />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {COLORS.map(color => (
+                        <button key={color} onClick={() => updatePlan({ color })} className="w-7 h-7 rounded-full border transition-transform hover:scale-105" style={{ background: color, borderColor: selectedPlan.color === color ? 'var(--text-primary)' : 'transparent' }} title="Plan color" />
+                      ))}
+                      <div className="w-px h-7 bg-[var(--border-color)]" />
+                      {Object.keys(PLAN_ICONS).map(icon => (
+                        <button key={icon} onClick={() => updatePlan({ icon })} className="w-8 h-8 rounded-lg flex items-center justify-center border hover:bg-[var(--sidebar-hover)] transition-colors" style={{ borderColor: selectedPlan.icon === icon ? selectedPlan.color : 'var(--border-color)', color: selectedPlan.icon === icon ? selectedPlan.color : 'var(--text-tertiary)' }} title={icon}>
+                          <IconForPlan icon={icon} />
+                        </button>
+                      ))}
+                      <button onClick={deleteSelectedPlan} className="w-8 h-8 rounded-lg flex items-center justify-center border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors" title="Delete plan">
+                        <Trash2 size={15} />
                       </button>
-                    ))}
-                    <button onClick={deleteSelectedPlan} className="w-8 h-8 rounded-lg flex items-center justify-center border border-red-500/20 text-red-500" title="Delete plan">
-                      <Trash2 size={15} />
-                    </button>
+                    </div>
+                  </div>
+                  <div className="h-1.5 overflow-hidden" style={{ background: 'var(--sidebar-hover)' }}>
+                    <div className="h-full transition-all" style={{ width: `${goalProgress}%`, background: selectedPlan.color }} />
                   </div>
                 </div>
 
-                <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--sidebar-hover)' }}>
-                  <div className="h-full transition-all" style={{ width: `${Math.round((goals.filter(g => g.status === 'completed').length / Math.max(goals.length, 1)) * 100)}%`, background: selectedPlan.color }} />
-                </div>
-
-                <div className="grid xl:grid-cols-2 gap-4">
+                <div className="grid xl:grid-cols-2 gap-4 items-start">
                   <GoalSection title="Short-term goals" type="short" color={selectedPlan.color} goals={shortGoals} value={newGoal.short} setValue={v => setNewGoal(p => ({ ...p, short: v }))} onCreate={() => createGoal('short')} onUpdate={updateGoal} onDelete={deleteGoal} />
                   <GoalSection title="Long-term goals" type="long" color={selectedPlan.color} goals={longGoals} value={newGoal.long} setValue={v => setNewGoal(p => ({ ...p, long: v }))} onCreate={() => createGoal('long')} onUpdate={updateGoal} onDelete={deleteGoal} />
                 </div>
@@ -361,7 +380,7 @@ function FocusModeContent() {
             <div className="sticky top-0 z-10 border-b border-[var(--border-color)] px-4 py-4" style={{ background: 'var(--sidebar-bg)' }}>
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-tertiary)' }}>Today plan</div>
+                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-tertiary)' }}>Daily execution</div>
                   <div className="text-[18px] font-bold">{formatDateLabel(date)}</div>
                 </div>
                 <div className="flex items-center gap-1">
@@ -383,7 +402,7 @@ function FocusModeContent() {
                 <div className="px-3 py-2 rounded-xl text-[12px] border border-red-500/20 text-red-500 bg-red-500/10">{error}</div>
               )}
 
-              <section className="rounded-2xl border border-[var(--border-color)] p-3 space-y-3" style={{ background: 'var(--card-bg)' }}>
+              <section className="rounded-2xl border border-[var(--border-color)] p-3 space-y-3" style={{ background: 'var(--card-bg-solid)' }}>
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-[14px] font-bold flex items-center gap-2"><Sparkles size={15} /> AI Gen</h2>
@@ -433,7 +452,7 @@ function FocusModeContent() {
                 </div>
 
                 <div className="flex gap-2">
-                  <input value={newTask} onChange={e => setNewTask(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') createTask(); }} disabled={!selectedPlan} placeholder="Add daily task..." className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-transparent text-[13px] outline-none disabled:opacity-50" />
+                  <input value={newTask} onChange={e => setNewTask(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') createTask(); }} disabled={!selectedPlan} placeholder="Add daily task..." className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none disabled:opacity-50 focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all" />
                   <button onClick={createTask} disabled={!selectedPlan || !newTask.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}><Plus size={16} /></button>
                 </div>
 
@@ -471,20 +490,25 @@ function GoalSection({ title, type, color, goals, value, setValue, onCreate, onU
   onDelete: (goalId: string) => Promise<void>;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--card-bg)' }}>
+    <section className="rounded-2xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--card-bg-solid)' }}>
       <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between">
-        <h2 className="text-[14px] font-bold flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full" style={{ background: color }} /> {title}
-        </h2>
-        <span className="text-[11px] font-semibold" style={{ color: 'var(--text-tertiary)' }}>{goals.length}</span>
+        <div>
+          <h2 className="text-[14px] font-bold flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full" style={{ background: color }} /> {title}
+          </h2>
+          <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+            {type === 'short' ? 'Near-term outcomes and milestones' : 'Durable direction and identity-level outcomes'}
+          </p>
+        </div>
+        <span className="text-[11px] font-semibold px-2 py-1 rounded-full" style={{ color: 'var(--text-secondary)', background: 'var(--sidebar-hover)' }}>{goals.length}</span>
       </div>
       <div className="p-3 space-y-2">
         <div className="flex gap-2">
-          <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') onCreate(); }} placeholder={`Add ${type}-term goal...`} className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-transparent text-[13px] outline-none" />
+          <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') onCreate(); }} placeholder={`Add ${type}-term goal...`} className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all" />
           <button onClick={onCreate} disabled={!value.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: color, color: '#fff' }}><Plus size={16} /></button>
         </div>
         {goals.length === 0 ? (
-          <div className="py-8 text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>No goals yet</div>
+          <div className="py-10 text-center text-[13px] rounded-xl border border-dashed border-[var(--border-color)]" style={{ color: 'var(--text-tertiary)', background: 'var(--background)' }}>No goals yet</div>
         ) : goals.map(goal => (
           <GoalRow
             key={`${goal.id}-${goal.updated_at}`}
@@ -517,9 +541,9 @@ function GoalRow({ goal, onUpdate, onDelete }: {
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-color)] p-3 group" style={{ background: 'var(--sidebar-hover)' }}>
+    <div className="rounded-xl border border-[var(--border-color)] p-3 group transition-colors hover:border-[var(--primary)]/40" style={{ background: 'var(--background)' }}>
       <div className="flex items-start gap-2">
-        <button onClick={() => onUpdate(goal, { status: goal.status === 'completed' ? 'active' : 'completed' })} className="mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0" style={{ borderColor: goal.status === 'completed' ? '#30d158' : 'var(--border-color)', background: goal.status === 'completed' ? '#30d158' : 'transparent' }}>
+        <button onClick={() => onUpdate(goal, { status: goal.status === 'completed' ? 'active' : 'completed' })} className="mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-transform hover:scale-105" style={{ borderColor: goal.status === 'completed' ? '#30d158' : 'var(--border-color)', background: goal.status === 'completed' ? '#30d158' : 'transparent' }}>
           {goal.status === 'completed' && <Check size={12} color="#fff" strokeWidth={3} />}
         </button>
         <div className="flex-1 min-w-0">
@@ -541,7 +565,7 @@ function GoalRow({ goal, onUpdate, onDelete }: {
             style={{ color: 'var(--text-tertiary)' }}
           />
         </div>
-        <button onClick={() => onDelete(goal.id)} className="opacity-0 group-hover:opacity-100 transition-opacity text-red-500"><Trash2 size={14} /></button>
+        <button onClick={() => onDelete(goal.id)} className="opacity-0 group-hover:opacity-100 transition-opacity text-red-500 p-1 rounded-lg hover:bg-red-500/10"><Trash2 size={14} /></button>
       </div>
     </div>
   );
@@ -567,9 +591,9 @@ function TaskRow({ task, onToggle, onUpdate, onDelete }: {
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-color)] p-3" style={{ background: 'var(--card-bg)' }}>
+    <div className="rounded-xl border border-[var(--border-color)] p-3 transition-colors hover:border-[var(--primary)]/40" style={{ background: 'var(--card-bg-solid)' }}>
       <div className="flex items-start gap-2">
-        <button onClick={onToggle} className="mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0" style={{ borderColor: task.is_completed ? '#30d158' : PRIORITY_COLOR[task.priority], background: task.is_completed ? '#30d158' : 'transparent' }}>
+        <button onClick={onToggle} className="mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-transform hover:scale-105" style={{ borderColor: task.is_completed ? '#30d158' : PRIORITY_COLOR[task.priority], background: task.is_completed ? '#30d158' : 'transparent' }}>
           {task.is_completed ? <Check size={12} color="#fff" strokeWidth={3} /> : null}
         </button>
         <div className="flex-1 min-w-0">
@@ -604,7 +628,7 @@ function TaskRow({ task, onToggle, onUpdate, onDelete }: {
 
 function StatBox({ icon, label, value, color }: { icon: ReactNode; label: string; value: number; color: string }) {
   return (
-    <div className="rounded-xl border border-[var(--border-color)] px-3 py-2" style={{ background: 'var(--card-bg)' }}>
+    <div className="rounded-xl border border-[var(--border-color)] px-3 py-2" style={{ background: 'var(--card-bg-solid)' }}>
       <div className="flex items-center gap-1.5 text-[11px]" style={{ color }}>{icon}{label}</div>
       <div className="text-[18px] font-bold mt-0.5">{value}</div>
     </div>
