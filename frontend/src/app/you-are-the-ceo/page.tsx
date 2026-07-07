@@ -478,7 +478,7 @@ function CeoInner() {
               onPick={(p) => { setInput(p); inputRef.current?.focus(); }}
             />
           ) : (
-            <div className="max-w-3xl mx-auto w-full px-5 py-8 space-y-6">
+            <div className="max-w-5xl mx-auto w-full px-5 py-8 space-y-6">
               {active.messages.map((m, i) => (
                 <MessageRow key={i} msg={m} userName={user?.name || 'You'} thinking={sending && i === active.messages.length - 1 && m.role === 'assistant' && m.content === ''} />
               ))}
@@ -489,13 +489,13 @@ function CeoInner() {
         {/* Input */}
         <div className="shrink-0 border-t border-[var(--border-color)] bg-[var(--background)]">
           {error && (
-            <div className="max-w-3xl mx-auto w-full px-5 pt-3">
+            <div className="max-w-5xl mx-auto w-full px-5 pt-3">
               <div className="text-[12px] text-red-500 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-lg">
                 {error}
               </div>
             </div>
           )}
-          <div className="max-w-3xl mx-auto w-full px-5 py-4">
+          <div className="max-w-5xl mx-auto w-full px-5 py-4">
             <div className="relative flex items-end gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-sm focus-within:border-[var(--primary)] focus-within:ring-4 focus-within:ring-[var(--primary)]/10 transition-all">
               <MentionHints
                 query={AT_TRIGGER.exec(input)?.[1] ?? ''}
@@ -576,7 +576,7 @@ function CeoInner() {
 function EmptyState({ userName, onPick }: { userName: string; onPick: (p: string) => void }) {
   return (
     <div className="h-full flex items-center justify-center px-5 py-12">
-      <div className="w-full max-w-3xl">
+      <div className="w-full max-w-5xl">
         <div className="text-center mb-10">
           <div
             className="inline-flex w-14 h-14 rounded-2xl items-center justify-center mb-5 shadow-lg"
@@ -594,7 +594,7 @@ function EmptyState({ userName, onPick }: { userName: string; onPick: (p: string
           </p>
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {SUGGESTIONS.map(s => (
             <button
               key={s.title}

@@ -100,7 +100,7 @@ function PageContent() {
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-mav-primary">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <div className="flex items-center gap-3">
             <Link href={getWorkspaceUrl(currentWorkspace)} className="flex items-center gap-1.5 text-mav-secondary hover:text-[var(--primary)] text-sm font-medium">
@@ -136,7 +136,7 @@ function PageContent() {
               </div>
             </section>
 
-            <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <section className="grid grid-cols-1 md:grid-cols-3 2xl:grid-cols-4 gap-4 mb-6">
               {plans.map(plan => {
                 const active = subscription?.plan_id === plan.id && subscription.status !== 'cancelled';
                 const paid = plan.amount_cents > 0;
