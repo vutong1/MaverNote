@@ -546,7 +546,7 @@ function FocusModeContent() {
                 ) : (
                   <div className="space-y-2">
                     {tasks.map(task => (
-                      <TaskRow key={task.id} task={task} onToggle={() => toggleTask(task)} onUpdate={patch => updateTask(task, patch)} onDelete={() => deleteTask(task.id)} />
+                      <TaskRow key={`${task.id}-${task.updated_at}`} task={task} onToggle={() => toggleTask(task)} onUpdate={patch => updateTask(task, patch)} onDelete={() => deleteTask(task.id)} />
                     ))}
                   </div>
                 )}
@@ -587,7 +587,7 @@ function GoalSection({ title, type, color, goals, value, setValue, onCreate, onU
           <div className="py-8 text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>No goals yet</div>
         ) : goals.map(goal => (
           <GoalRow
-            key={goal.id}
+            key={`${goal.id}-${goal.updated_at}`}
             goal={goal}
             onUpdate={onUpdate}
             onDelete={onDelete}
