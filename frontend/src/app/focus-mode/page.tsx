@@ -56,13 +56,20 @@ const QUESTIONS = [
 ];
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return dateToLocalIso(new Date());
+}
+
+function dateToLocalIso(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function shiftDate(date: string, delta: number) {
   const d = new Date(`${date}T00:00:00`);
   d.setDate(d.getDate() + delta);
-  return d.toISOString().slice(0, 10);
+  return dateToLocalIso(d);
 }
 
 function formatDateLabel(date: string) {
@@ -116,6 +123,8 @@ function FocusModeContent() {
   const [confettiKey, setConfettiKey] = useState(0);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedAnswersKey = useRef('');
+  const currentPlanIdRef = useRef<string | null>(null);
+  const detailRequestRef = useRef(0);
 
   const selectedPlan = useMemo(() => plans.find(p => p.id === selectedId) ?? null, [plans, selectedId]);
   const selectedPlanId = selectedPlan?.id ?? null;
@@ -123,6 +132,10 @@ function FocusModeContent() {
   const longGoals = useMemo(() => goals.filter(g => g.goal_type === 'long' && g.status !== 'archived'), [goals]);
   const completedTasks = tasks.filter(t => t.is_completed).length;
   const progress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
+
+  useEffect(() => {
+    currentPlanIdRef.current = selectedPlanId;
+  }, [selectedPlanId]);
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
@@ -147,6 +160,7 @@ function FocusModeContent() {
   }, []);
 
   const loadDetail = useCallback(async (planId: string, day: string) => {
+    const requestId = ++detailRequestRef.current;
     setDetailLoading(true);
     setError('');
     try {
@@ -155,12 +169,14 @@ function FocusModeContent() {
         api.focusMode.listGoals(planId),
         api.focusMode.listTasks(planId, day),
       ]);
+      if (requestId !== detailRequestRef.current) return;
       setGoals(goalRes.goals);
       setTasks(taskRes.tasks);
     } catch (err) {
+      if (requestId !== detailRequestRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load focus data');
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequestRef.current) setDetailLoading(false);
     }
   }, []);
 
@@ -168,8 +184,10 @@ function FocusModeContent() {
 
   useEffect(() => {
     if (!selectedPlanId) {
+      detailRequestRef.current += 1;
       setGoals([]);
       setTasks([]);
+      setDetailLoading(false);
       return;
     }
     loadDetail(selectedPlanId, date);
@@ -197,7 +215,9 @@ function FocusModeContent() {
     answersTimer.current = setTimeout(async () => {
       try {
         const updated = await api.focusMode.updatePlanningAnswers(selectedPlanId, answers);
-        lastSavedAnswersKey.current = answersKey(normalizeAnswers(updated.planning_answers));
+        if (currentPlanIdRef.current === selectedPlanId) {
+          lastSavedAnswersKey.current = answersKey(normalizeAnswers(updated.planning_answers));
+        }
         setPlans(prev => prev.map(p => p.id === updated.id ? updated : p));
       } catch {
         /* autosave retries on next edit */
