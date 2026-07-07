@@ -79,6 +79,10 @@ function normalizeAnswers(raw: unknown): Record<string, string> {
   return out;
 }
 
+function answersKey(answers: Record<string, string>) {
+  return JSON.stringify(Object.keys(answers).sort().map(key => [key, answers[key] ?? '']));
+}
+
 function IconForPlan({ icon, size = 16 }: { icon: string; size?: number }) {
   const Icon = PLAN_ICONS[(icon as keyof typeof PLAN_ICONS) || 'target'] ?? Target;
   return <Icon size={size} />;
@@ -111,6 +115,7 @@ function FocusModeContent() {
   const [error, setError] = useState('');
   const [confettiKey, setConfettiKey] = useState(0);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedAnswersKey = useRef('');
 
   const selectedPlan = useMemo(() => plans.find(p => p.id === selectedId) ?? null, [plans, selectedId]);
   const selectedPlanId = selectedPlan?.id ?? null;
@@ -162,22 +167,37 @@ function FocusModeContent() {
   useEffect(() => { loadPlans(); loadStats(); }, [loadPlans, loadStats]);
 
   useEffect(() => {
-    if (!selectedPlan) {
+    if (!selectedPlanId) {
       setGoals([]);
       setTasks([]);
+      return;
+    }
+    loadDetail(selectedPlanId, date);
+  }, [selectedPlanId, date, loadDetail]);
+
+  useEffect(() => {
+    if (!selectedPlanId || !selectedPlan) {
+      lastSavedAnswersKey.current = '';
       setAnswers({});
       return;
     }
-    setAnswers(normalizeAnswers(selectedPlan.planning_answers));
-    loadDetail(selectedPlan.id, date);
-  }, [selectedPlan, date, loadDetail]);
+    const serverAnswers = normalizeAnswers(selectedPlan.planning_answers);
+    const serverKey = answersKey(serverAnswers);
+    lastSavedAnswersKey.current = serverKey;
+    setAnswers(serverAnswers);
+    // Hydrate only when switching plans. Server echoes from autosave update must not reset typing or reload column 3.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlanId]);
 
   useEffect(() => {
     if (!selectedPlanId) return;
+    const nextKey = answersKey(answers);
+    if (nextKey === lastSavedAnswersKey.current) return;
     if (answersTimer.current) clearTimeout(answersTimer.current);
     answersTimer.current = setTimeout(async () => {
       try {
         const updated = await api.focusMode.updatePlanningAnswers(selectedPlanId, answers);
+        lastSavedAnswersKey.current = answersKey(normalizeAnswers(updated.planning_answers));
         setPlans(prev => prev.map(p => p.id === updated.id ? updated : p));
       } catch {
         /* autosave retries on next edit */
