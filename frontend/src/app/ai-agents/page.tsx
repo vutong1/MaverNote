@@ -215,7 +215,7 @@ const CORE_AGENTS: AgentData[] = [
     gradient: '#8b5cf6',
     isCore: true,
     parentId: null,
-    toolsCount: 0,
+    toolsCount: 1,
   },
   {
     id: 'tasks',
@@ -383,16 +383,11 @@ function AiAgentsInner() {
 
   const loadAll = useCallback(async () => {
     setErr(null);
-    if (!workspaceId) {
-      setLoading(false);
-      setExecDocs([]);
-      return;
-    }
     try {
       const [cfgData, rawDocs, customAgentsRes] = await Promise.all([
         api.ai.getConfig() as unknown as Promise<AiConfig>,
-        api.docs.list(workspaceId).catch(() => [] as Doc[]),
-        api.ai.listAgents(workspaceId).catch(() => ({ agents: [] })),
+        workspaceId ? api.docs.list(workspaceId).catch(() => [] as Doc[]) : Promise.resolve([] as Doc[]),
+        workspaceId ? api.ai.listAgents(workspaceId).catch(() => ({ agents: [] })) : Promise.resolve({ agents: [] }),
       ]);
       applyConfig(cfgData);
       const allDocs: Doc[] = rawDocs;
