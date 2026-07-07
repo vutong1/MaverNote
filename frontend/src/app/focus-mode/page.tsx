@@ -263,7 +263,11 @@ function FocusModeContent() {
     try {
       const res = await api.ai.chat({
         messages: nextMessages.slice(-8),
-        context: { assistant_mode: 'focus' },
+        context: {
+          assistant_mode: 'focus',
+          focus_selected_plan_id: selectedPlanId,
+          focus_selected_date: date,
+        },
       });
       const reply = res.reply || 'Done.';
       setFocusChatMessages(prev => {
@@ -272,8 +276,21 @@ function FocusModeContent() {
         if (idx >= 0) copy[idx] = { role: 'assistant', content: reply };
         return copy;
       });
-      await Promise.all([loadPlans(), loadStats()]);
-      if (selectedPlanId) await loadDetail(selectedPlanId, date);
+      const [{ plans: latestPlans }, latestStats] = await Promise.all([
+        api.focusMode.listPlans(),
+        api.focusMode.stats(),
+      ]);
+      setPlans(latestPlans);
+      setStats(latestStats);
+      const nextPlanId = selectedPlanId && latestPlans.some(p => p.id === selectedPlanId)
+        ? selectedPlanId
+        : latestPlans[0]?.id ?? null;
+      setSelectedId(nextPlanId);
+      if (nextPlanId) await loadDetail(nextPlanId, date);
+      else {
+        setGoals([]);
+        setTasks([]);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Focus Agent failed';
       setError(msg);

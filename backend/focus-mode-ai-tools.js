@@ -53,6 +53,13 @@ function cleanIcon(raw) {
   return ICONS.has(s) ? s : 'target';
 }
 
+function asBool(raw) {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw !== 0;
+  const s = String(raw ?? '').trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes' || s === 'y';
+}
+
 function focusLevelForXp(xp) {
   return Math.floor(Math.max(0, Number(xp) || 0) / 100) + 1;
 }
@@ -352,7 +359,8 @@ function getFocusModeTools(toolsDisabled = []) {
   return tools.filter(t => !disabled.has(t.function.name));
 }
 
-async function executeFocusModeTool(name, args, userId) {
+async function executeFocusModeTool(name, rawArgs, userId) {
+  const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
   try {
     switch (name) {
       case 'focus_get_overview': {
@@ -377,7 +385,7 @@ async function executeFocusModeTool(name, args, userId) {
       }
 
       case 'focus_list_plans': {
-        const rows = args.include_archived
+        const rows = asBool(args.include_archived)
           ? await queryAll('SELECT * FROM focus_plans WHERE user_id = $1 ORDER BY sort_order, created_at', [userId])
           : await queryAll('SELECT * FROM focus_plans WHERE user_id = $1 AND is_archived = 0 ORDER BY sort_order, created_at', [userId]);
         return { plans: rows };
@@ -404,7 +412,7 @@ async function executeFocusModeTool(name, args, userId) {
         if (args.color !== undefined) { fields.push(`color = $${i++}`); vals.push(cleanColor(args.color)); }
         if (args.icon !== undefined) { fields.push(`icon = $${i++}`); vals.push(cleanIcon(args.icon)); }
         if (args.sort_order !== undefined) { fields.push(`sort_order = $${i++}`); vals.push(Number(args.sort_order)); }
-        if (args.is_archived !== undefined) { fields.push(`is_archived = $${i++}`); vals.push(args.is_archived ? 1 : 0); }
+        if (args.is_archived !== undefined) { fields.push(`is_archived = $${i++}`); vals.push(asBool(args.is_archived) ? 1 : 0); }
         if (fields.length === 0) return { error: 'No fields to update.' };
         fields.push('updated_at = NOW()');
         vals.push(args.plan_id);
@@ -422,7 +430,7 @@ async function executeFocusModeTool(name, args, userId) {
         await assertPlan(userId, args.plan_id);
         const params = [args.plan_id, userId];
         let where = 'plan_id = $1 AND user_id = $2';
-        if (!args.include_archived) where += " AND status <> 'archived'";
+        if (!asBool(args.include_archived)) where += " AND status <> 'archived'";
         if (args.goal_type && GOAL_TYPES.has(args.goal_type)) {
           params.push(args.goal_type);
           where += ` AND goal_type = $${params.length}`;
@@ -539,7 +547,7 @@ async function executeFocusModeTool(name, args, userId) {
           const fields = [];
           const vals = [];
           let i = 1;
-          const award = args.is_completed !== undefined && Boolean(args.is_completed) && !task.is_completed && !task.xp_awarded_at;
+          const award = args.is_completed !== undefined && asBool(args.is_completed) && !task.is_completed && !task.xp_awarded_at;
           if (args.title !== undefined) { fields.push(`title = $${i++}`); vals.push(String(args.title).trim().slice(0, 500) || task.title); }
           if (args.notes !== undefined) { fields.push(`notes = $${i++}`); vals.push(String(args.notes).slice(0, 2000)); }
           if (args.priority !== undefined) { fields.push(`priority = $${i++}`); vals.push(cleanPriority(args.priority)); }
@@ -551,7 +559,7 @@ async function executeFocusModeTool(name, args, userId) {
             fields.push(`goal_id = $${i++}`); vals.push(args.goal_id || null);
           }
           if (args.is_completed !== undefined) {
-            const completed = Boolean(args.is_completed);
+            const completed = asBool(args.is_completed);
             fields.push(`is_completed = $${i++}`); vals.push(completed ? 1 : 0);
             fields.push(`completed_at = $${i++}`); vals.push(completed ? new Date().toISOString() : null);
             if (award) { fields.push(`xp_awarded_at = $${i++}`); vals.push(new Date().toISOString()); }
@@ -630,9 +638,12 @@ async function executeFocusModeTool(name, args, userId) {
 function buildFocusModeSystemPrompt(context, cfg) {
   const extra = String(cfg?.system_prompt_extra_focus ?? '').trim();
   const today = todayIsoVietnam();
+  const selectedPlanId = context?.focus_selected_plan_id ? String(context.focus_selected_plan_id).replace(/[\r\n\t]/g, ' ').slice(0, 80) : '';
+  const selectedDate = strictIsoDate(context?.focus_selected_date);
   return `You are Focus Mode Agent, a long-term execution coach embedded in MaverNote.
 
 Current date in Vietnam timezone: ${today}
+${selectedPlanId ? `Current UI selected plan_id: ${selectedPlanId}\n` : ''}${selectedDate ? `Current UI selected date: ${selectedDate}\n` : ''}
 
 You control the user's personal Focus Mode workspace:
 - Plans: long-term or short-term life/business plans with custom name, color, and icon.
