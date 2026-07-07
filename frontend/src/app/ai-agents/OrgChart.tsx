@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   ReactFlow,
   MiniMap,
@@ -109,32 +109,40 @@ function getLayoutedElements(nodes: Node[], edges: Edge[], direction = 'TB') {
 }
 
 export default function OrgChart({ agents, onEdit, onAddSubordinate }: OrgChartProps) {
-  const initialNodes: Node[] = agents.map((agent) => ({
-    id: agent.id,
-    type: 'agentNode',
-    position: { x: 0, y: 0 }, // Will be set by layout
-    data: {
-      ...agent,
-      isRoot: !agent.parentId,
-      onEdit,
-      onAddSubordinate,
-    },
-  }));
+  const initialNodes: Node[] = useMemo(
+    () =>
+      agents.map((agent) => ({
+        id: agent.id,
+        type: 'agentNode',
+        position: { x: 0, y: 0 }, // Will be set by layout
+        data: {
+          ...agent,
+          isRoot: !agent.parentId,
+          onEdit,
+          onAddSubordinate,
+        },
+      })),
+    [agents, onEdit, onAddSubordinate],
+  );
 
-  const initialEdges: Edge[] = agents
-    .filter(a => a.parentId)
-    .map(a => ({
-      id: `e-${a.parentId}-${a.id}`,
-      source: a.parentId!,
-      target: a.id,
-      type: 'smoothstep',
-      animated: true,
-      style: { stroke: 'var(--primary)', strokeWidth: 2 },
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        color: 'var(--primary)',
-      },
-    }));
+  const initialEdges: Edge[] = useMemo(
+    () =>
+      agents
+        .filter(a => a.parentId)
+        .map(a => ({
+          id: `e-${a.parentId}-${a.id}`,
+          source: a.parentId!,
+          target: a.id,
+          type: 'smoothstep',
+          animated: true,
+          style: { stroke: 'var(--primary)', strokeWidth: 2 },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: 'var(--primary)',
+          },
+        })),
+    [agents],
+  );
 
   const { nodes: layoutedNodes, edges: layoutedEdges } = useMemo(
     () => getLayoutedElements(initialNodes, initialEdges),
@@ -143,6 +151,11 @@ export default function OrgChart({ agents, onEdit, onAddSubordinate }: OrgChartP
 
   const [nodes, setNodes, onNodesChange] = useNodesState(layoutedNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(layoutedEdges);
+
+  useEffect(() => {
+    setNodes(layoutedNodes);
+    setEdges(layoutedEdges);
+  }, [layoutedNodes, layoutedEdges, setNodes, setEdges]);
 
   const onConnect = useCallback(
     (params: Connection | Edge) => setEdges((eds) => addEdge(params, eds)),
