@@ -61,8 +61,8 @@ export default function StudyPage() {
     <div className="mav-study-page min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
       {/* Header */}
       <div className="sticky top-0 z-20 mav-workspace-header">
-        <div className="relative max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-[var(--primary-light)] flex items-center justify-center">
+        <div className="relative w-full px-4 sm:px-6 lg:px-8 py-4 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[var(--primary-light)] flex items-center justify-center">
             <GraduationCap className="w-5 h-5 text-[var(--primary)]" />
           </div>
           <div>
@@ -71,7 +71,7 @@ export default function StudyPage() {
           </div>
         </div>
         {/* Tabs */}
-        <div className="max-w-5xl mx-auto px-4 flex gap-1 pb-3 overflow-x-auto dock-scroll">
+        <div className="w-full px-4 sm:px-6 lg:px-8 flex gap-1 pb-3 overflow-x-auto dock-scroll">
           {tabs.map(t => (
             <button
               key={t.id}
@@ -90,7 +90,7 @@ export default function StudyPage() {
       </div>
 
       {/* Content */}
-      <div className="max-w-5xl mx-auto px-4 py-6">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         {tab === 'subjects' && <SubjectsTab />}
         {tab === 'quiz' && <QuizTab />}
         {tab === 'flashcards' && <FlashcardsTab />}

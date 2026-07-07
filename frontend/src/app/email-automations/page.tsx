@@ -110,7 +110,7 @@ function PageContent() {
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-mav-primary">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <div className="flex items-center gap-3">
             <Link href={getWorkspaceUrl(currentWorkspace)} className="flex items-center gap-1.5 text-mav-secondary hover:text-[var(--primary)] text-sm font-medium">
@@ -143,7 +143,7 @@ function PageContent() {
 
         <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] overflow-hidden">
           <div className="p-4 border-b border-[var(--border-color)] flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
-            <div className="relative flex-1 max-w-xl">
+            <div className="relative flex-1 min-w-[240px]">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-mav-tertiary" />
               <input
                 value={query}

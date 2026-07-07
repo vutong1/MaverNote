@@ -252,7 +252,7 @@ function FocusModeContent() {
       {confettiKey > 0 && <ConfettiBurst key={confettiKey} />}
 
       <div className="flex flex-col lg:flex-row h-screen overflow-hidden">
-        <aside className="lg:w-[280px] shrink-0 border-r border-[var(--border-color)] flex flex-col" style={{ background: 'var(--sidebar-bg)' }}>
+        <aside className="lg:w-[300px] 2xl:w-[340px] shrink-0 border-r border-[var(--border-color)] flex flex-col" style={{ background: 'var(--sidebar-bg)' }}>
           <div className="px-4 py-4 border-b border-[var(--border-color)] flex items-center gap-2">
             <Target size={18} style={{ color: 'var(--primary)' }} />
             <h1 className="text-[15px] font-bold flex-1">Focus Mode</h1>
@@ -310,7 +310,7 @@ function FocusModeContent() {
             {!selectedPlan ? (
               <EmptyState onCreate={() => createPlan('Plan 1')} />
             ) : (
-              <div className="max-w-4xl mx-auto space-y-5">
+              <div className="w-full space-y-5">
                 <div className="flex flex-col xl:flex-row xl:items-center gap-4 justify-between">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style={{ background: `${selectedPlan.color}22`, color: selectedPlan.color }}>
@@ -357,7 +357,7 @@ function FocusModeContent() {
             )}
           </section>
 
-          <aside className="lg:w-[420px] shrink-0 border-l border-[var(--border-color)] overflow-y-auto" style={{ background: 'var(--sidebar-bg)' }}>
+          <aside className="lg:w-[430px] 2xl:w-[500px] shrink-0 border-l border-[var(--border-color)] overflow-y-auto" style={{ background: 'var(--sidebar-bg)' }}>
             <div className="sticky top-0 z-10 border-b border-[var(--border-color)] px-4 py-4" style={{ background: 'var(--sidebar-bg)' }}>
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>

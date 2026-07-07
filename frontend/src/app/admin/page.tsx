@@ -293,8 +293,8 @@ export default function AdminPage() {
     <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
       {/* Header */}
       <header className="sticky top-0 z-10 border-b border-[var(--border-color)]" style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}>
-        <div className="relative flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1400px] mx-auto w-full">
-                    <div className="flex items-center gap-3">
+        <div className="relative flex items-center justify-between px-4 sm:px-6 lg:px-8 py-3 w-full">
+          <div className="flex items-center gap-3">
             <Link href={getWorkspaceUrl(currentWorkspace)} className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} aria-label="Back">
               <ArrowLeft size={18} />
             </Link>
@@ -322,7 +322,7 @@ export default function AdminPage() {
 
       {/* Tabs */}
       <div className="border-b border-[var(--border-color)]">
-        <div className="flex gap-0 max-w-[1400px] mx-auto px-4 sm:px-6">
+        <div className="flex gap-0 px-4 sm:px-6 lg:px-8 overflow-x-auto">
           {([['overview', 'Overview', BarChart3], ['users', 'All Users', Users], ['pending', `Pending (${pendingUsers.length})`, Clock], ['backups', 'Backups', Database]] as [Tab, string, typeof Users][]).map(([key, label, Icon]) => (
             <button
               key={key}
@@ -340,7 +340,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <main className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 py-6 space-y-6">
+      <main className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {error && (
           <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-[13px] text-red-700 dark:text-red-300">
             {error}
@@ -415,7 +415,7 @@ export default function AdminPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4">
               <div className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] p-5">
                 <h3 className="text-[14px] font-semibold mb-3 flex items-center gap-2">
                   <Database size={15} className="text-[var(--primary)]" /> System Resources

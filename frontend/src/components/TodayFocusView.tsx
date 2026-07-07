@@ -497,7 +497,7 @@ export default function TodayFocusView({ tasks, onUpdateTask, onOpenDetail, onCr
 
   return (
     <div className="flex-1 overflow-auto min-h-0">
-      <div className="max-w-2xl mx-auto px-6 py-8 pb-32">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6 pb-32">
 
         <div className="mb-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
