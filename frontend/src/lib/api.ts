@@ -798,6 +798,45 @@ export const api = {
       fetchJSON<{ success: boolean }>(`/sprints/${id}`, { method: 'DELETE' }),
   },
 
+  focusMode: {
+    listPlans: () =>
+      fetchJSON<{ plans: import('@/types').FocusPlan[] }>('/focus-mode/plans'),
+    createPlan: (data: { name: string; color?: string; icon?: string }) =>
+      fetchJSON<import('@/types').FocusPlan>('/focus-mode/plans', { method: 'POST', body: JSON.stringify(data) }),
+    updatePlan: (id: string, data: Partial<Pick<import('@/types').FocusPlan, 'name' | 'color' | 'icon' | 'planning_answers' | 'sort_order' | 'is_archived'>>) =>
+      fetchJSON<import('@/types').FocusPlan>(`/focus-mode/plans/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    updatePlanningAnswers: (id: string, planning_answers: Record<string, string>) =>
+      fetchJSON<import('@/types').FocusPlan>(`/focus-mode/plans/${id}/planning-answers`, { method: 'PUT', body: JSON.stringify({ planning_answers }) }),
+    deletePlan: (id: string) =>
+      fetchJSON<{ success: boolean }>(`/focus-mode/plans/${id}`, { method: 'DELETE' }),
+
+    listGoals: (planId: string) =>
+      fetchJSON<{ goals: import('@/types').FocusGoal[] }>(`/focus-mode/plans/${planId}/goals`),
+    createGoal: (planId: string, data: { title: string; description?: string; goal_type: import('@/types').FocusGoalType }) =>
+      fetchJSON<import('@/types').FocusGoal>(`/focus-mode/plans/${planId}/goals`, { method: 'POST', body: JSON.stringify(data) }),
+    updateGoal: (goalId: string, data: Partial<Pick<import('@/types').FocusGoal, 'title' | 'description' | 'goal_type' | 'status' | 'sort_order'>>) =>
+      fetchJSON<import('@/types').FocusGoal>(`/focus-mode/goals/${goalId}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteGoal: (goalId: string) =>
+      fetchJSON<{ success: boolean }>(`/focus-mode/goals/${goalId}`, { method: 'DELETE' }),
+
+    listTasks: (planId: string, date: string) =>
+      fetchJSON<{ tasks: import('@/types').FocusDailyTask[] }>(`/focus-mode/plans/${planId}/tasks?date=${encodeURIComponent(date)}`),
+    createTask: (planId: string, data: { task_date: string; title: string; notes?: string; priority?: import('@/types').FocusPriority; goal_id?: string | null }) =>
+      fetchJSON<import('@/types').FocusDailyTask>(`/focus-mode/plans/${planId}/tasks`, { method: 'POST', body: JSON.stringify(data) }),
+    createTasksBulk: (planId: string, task_date: string, tasks: import('@/types').FocusTaskDraft[]) =>
+      fetchJSON<{ tasks: import('@/types').FocusDailyTask[] }>(`/focus-mode/plans/${planId}/tasks/bulk`, { method: 'POST', body: JSON.stringify({ task_date, tasks }) }),
+    updateTask: (taskId: string, data: Partial<Pick<import('@/types').FocusDailyTask, 'title' | 'notes' | 'priority' | 'is_completed' | 'sort_order' | 'goal_id'>>) =>
+      fetchJSON<import('@/types').FocusDailyTask>(`/focus-mode/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteTask: (taskId: string) =>
+      fetchJSON<{ success: boolean }>(`/focus-mode/tasks/${taskId}`, { method: 'DELETE' }),
+    rollover: (planId: string, date: string) =>
+      fetchJSON<{ moved: import('@/types').FocusDailyTask[] }>(`/focus-mode/plans/${planId}/rollover`, { method: 'POST', body: JSON.stringify({ date }) }),
+    stats: () =>
+      fetchJSON<import('@/types').FocusStats>('/focus-mode/stats'),
+    generateDailyTasks: (planId: string, date: string) =>
+      fetchJSON<{ drafts: import('@/types').FocusTaskDraft[]; model?: string }>(`/focus-mode/plans/${planId}/ai/daily-tasks`, { method: 'POST', body: JSON.stringify({ date }) }),
+  },
+
   relationships: {
     list: (params?: { search?: string; type?: string; importance?: string; archived?: boolean }) => {
       const qp = new URLSearchParams();

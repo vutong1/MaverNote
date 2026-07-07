@@ -63,6 +63,7 @@ const rateLimitStore = require('./rate-limit-store');
 const { logPoolConfigOnce } = require('./storage-pool');
 const workspaceInvites = require('./workspace-invites');
 const { sendEmailEvent } = require('./email-events');
+const { attachFocusModeRoutes } = require('./focus-mode-routes');
 
 function appUrl(pathname) {
   return `${String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '')}${pathname}`;
@@ -446,6 +447,7 @@ if (AUTH_TOKEN) {
 // Mount auth routes (login, register, me, profile, admin)
 app.use('/api/auth', authRouter);
 app.use('/api', authRouter); // admin routes at /api/admin/*
+attachFocusModeRoutes(app, { db, requireAuth, writeLimiter, aiLimiter, getAiConfig, pickRuntimeConfig, uuidv4 });
 
 // ── Health check (used by Docker HEALTHCHECK)
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));

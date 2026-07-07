@@ -455,6 +455,72 @@ export interface Sprint {
   completed_count?: number;
 }
 
+export type FocusGoalType = 'short' | 'long';
+export type FocusPriority = 'high' | 'normal' | 'low';
+
+export interface FocusPlan {
+  id: string;
+  user_id: string;
+  name: string;
+  color: string;
+  icon: string;
+  planning_answers: Record<string, string>;
+  sort_order: number;
+  is_archived: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FocusGoal {
+  id: string;
+  plan_id: string;
+  user_id: string;
+  title: string;
+  description: string;
+  goal_type: FocusGoalType;
+  status: 'active' | 'completed' | 'archived';
+  sort_order: number;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FocusDailyTask {
+  id: string;
+  plan_id: string;
+  goal_id: string | null;
+  user_id: string;
+  task_date: string;
+  title: string;
+  notes: string;
+  priority: FocusPriority;
+  is_completed: number;
+  source: 'manual' | 'ai';
+  rolled_from_task_id: string | null;
+  rolled_over_to: string | null;
+  xp_awarded_at: string | null;
+  sort_order: number;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FocusStats {
+  user_id: string;
+  total_xp: number;
+  level: number;
+  streak_count: number;
+  last_active_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FocusTaskDraft {
+  title: string;
+  notes: string;
+  priority: FocusPriority;
+}
+
 // ── WebSocket & Real-time Collaboration Types ──────────────────────────────
 
 export interface WsAuthOk {
@@ -705,4 +771,3 @@ export interface StudyStats {
   currentStreak: number;
   recentActivity: Array<{ session_date: string; minutes: number }>;
 }
-
