@@ -130,7 +130,7 @@ function ConnectorInner() {
       className="min-h-screen"
       style={{ background: 'var(--app-bg)', color: 'var(--text-primary)' }}
     >
-      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+      <div className="w-full px-4 py-6 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-6 flex items-center gap-3">
           <Link
