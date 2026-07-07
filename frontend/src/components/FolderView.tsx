@@ -71,7 +71,7 @@ export default function FolderView({
 
   return (
     <div className="flex-1 overflow-auto p-6 sm:p-8 pb-28">
-      <div className="max-w-3xl mx-auto">
+      <div className="w-full">
         <div className="flex items-center gap-3.5 mb-8">
           <div
             className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm"
@@ -146,7 +146,7 @@ export default function FolderView({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
               {children.map((child) => (
                 <button
                   key={child.id}

@@ -422,7 +422,7 @@ function SettingsInner() {
           <span className="text-sm font-semibold text-mav-primary">{TAB_LABELS[activeTab]}</span>
         </div>
 
-        <div className="max-w-3xl mx-auto py-8 md:py-10 px-4 md:px-8">
+        <div className="w-full py-6 md:py-8 px-4 md:px-8">
           {activeTab === 'general' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <div>
@@ -430,7 +430,7 @@ function SettingsInner() {
                 <p className="text-[13px] text-mav-tertiary">Manage application appearance and core preferences.</p>
               </div>
 
-              <div className="space-y-5">
+              <div className="grid gap-5 xl:grid-cols-2">
                 <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
                   <div className="flex items-center gap-3 mb-4 text-mav-primary font-semibold">
                     <Palette size={18} className="text-[var(--primary)]" />

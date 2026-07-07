@@ -66,7 +66,7 @@ export default function DeadlineView({ tasks, onUpdateTask }: DeadlineViewProps)
 
   return (
     <div className="flex-1 overflow-auto p-4 sm:p-6 pb-28 bg-[var(--background)]">
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="w-full space-y-6">
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>
             <h1 className="text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">

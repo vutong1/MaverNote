@@ -252,8 +252,8 @@ function DashboardInner() {
         className="sticky top-0 z-10 border-b border-[var(--border-color)]"
         style={{ background: 'var(--header-bg)', backdropFilter: 'var(--vibrancy)' }}
       >
-        <div className="relative flex items-center justify-between px-4 sm:px-6 py-3 max-w-[1280px] mx-auto w-full">
-                    <div className="flex items-center gap-3 min-w-0">
+        <div className="relative flex items-center justify-between px-4 sm:px-6 lg:px-8 py-3 w-full">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               href={getWorkspaceUrl(currentWorkspace)}
               className="p-2 rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors shrink-0"
@@ -296,7 +296,7 @@ function DashboardInner() {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto w-full px-4 sm:px-6 py-8 sm:py-10 space-y-8 sm:space-y-10">
+      <main className="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
         {stats && (
           <p className="text-[13px] text-mav-secondary">
             Synced · {stats.total} tasks · {stats.inProgress} in progress · {stats.stalled} stalled · {stats.completed}{' '}
@@ -304,7 +304,7 @@ function DashboardInner() {
           </p>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-4 gap-3 sm:gap-4">
           <HeroStat label="Total tasks" value={ex.totalTasks} />
           <HeroStat label="Active" value={ex.activeTasks} sub="Open work" />
           <HeroStat
@@ -369,7 +369,7 @@ function DashboardInner() {
           title="Volume by project"
           description="Counts use project label from work_for or category. Treemap shows share of all tasks."
         >
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-6">
             <div className="h-[300px] sm:h-[320px] -mx-1">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barData} margin={{ top: 8, right: 8, left: 4, bottom: 48 }}>
@@ -437,7 +437,7 @@ function DashboardInner() {
         </SectionCard>
 
         <SectionCard title="Where work lives" description="Density = count. Scan rows and columns in one pass.">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             <div>
               <h3 className="text-[13px] font-semibold mb-2 text-mav-secondary">
                 Project × status (top projects)
@@ -667,7 +667,7 @@ function DashboardInner() {
           </div>
         </SectionCard>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 pb-10">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 pb-10">
           <SectionCard title="Risk signals" description="Rule-based flags from stall and overdue share.">
             {(metrics?.riskAlerts ?? []).length === 0 ? (
               <p className="text-[14px] text-mav-tertiary">No threshold alerts.</p>

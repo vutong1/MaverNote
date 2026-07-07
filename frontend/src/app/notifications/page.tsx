@@ -197,7 +197,7 @@ function PageContent() {
 
   return (
     <div className="flex min-h-screen bg-[var(--background)]">
-      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <div className="flex items-center gap-3">
             <Link href={getWorkspaceUrl(currentWorkspace)} className="flex items-center gap-1.5 text-mav-secondary hover:text-[var(--primary)] text-sm font-medium">
@@ -305,7 +305,7 @@ function PageContent() {
                 <h2 className="text-base font-bold flex items-center gap-2 mb-6">
                   <Activity size={18} className="text-[var(--primary)]" /> System Overview
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4 gap-4">
                   <div className="bg-[var(--background)] rounded-lg p-4 border border-[var(--border-color)]">
                     <h3 className="text-xs font-semibold text-mav-secondary uppercase tracking-wider mb-3 flex items-center gap-1.5"><Server size={14} /> Times & Schedule</h3>
                     <ul className="space-y-3 text-sm">
@@ -339,7 +339,7 @@ function PageContent() {
                     <button type="submit" disabled={saving || Object.keys(dirtySettings).length === 0} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors">{saving ? 'Saving...' : 'Save Changes'}</button>
                   </div>
                 </div>
-                <div className="space-y-6 max-w-2xl">
+                <div className="space-y-6 max-w-none xl:max-w-4xl">
                   {/* Email Settings Fields */ }
                   <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--background)]">
                     <label className="flex items-center gap-3 mb-4 cursor-pointer">
@@ -445,7 +445,7 @@ function PageContent() {
                     <button type="submit" disabled={saving || Object.keys(dirtySettings).length === 0} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors">{saving ? 'Saving...' : 'Save Changes'}</button>
                   </div>
                 </div>
-                <div className="max-w-2xl space-y-5">
+                <div className="max-w-none xl:max-w-4xl space-y-5">
                   <div>
                     <label className="block text-xs font-semibold text-mav-secondary mb-1">Target URL</label>
                     <input type="url" placeholder="https://api.yourserver.com/hooks/maver" className="w-full bg-[var(--background)] border border-[var(--border-color)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
