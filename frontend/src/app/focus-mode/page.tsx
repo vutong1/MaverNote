@@ -8,27 +8,35 @@ import type { FocusDailyTask, FocusGoal, FocusGoalType, FocusPlan, FocusPriority
 import {
   ArrowRight,
   Brain,
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Flame,
   Flag,
   Gem,
   Loader2,
   MoreHorizontal,
+  Pencil,
   Plus,
   Rocket,
+  Settings2,
   Sparkles,
   Star,
   Target,
   Trash2,
   Trophy,
+  WandSparkles,
+  X,
   Zap,
 } from 'lucide-react';
+import styles from './focus-mode.module.css';
 
-const COLORS = ['#007aff', '#30d158', '#ff9500', '#ff2d55', '#af52de', '#5ac8fa', '#ffd60a', '#00c7be'];
+const COLORS = ['#0b57d0', '#188038', '#e37400', '#d93025', '#9334e6', '#007b83', '#c5221f', '#5f6368'];
 const PLAN_ICONS = { target: Target, rocket: Rocket, brain: Brain, flame: Flame, star: Star, trophy: Trophy, gem: Gem, zap: Zap };
-const PRIORITY_COLOR: Record<FocusPriority, string> = { high: '#ff3b30', normal: '#007aff', low: '#8e8e93' };
+const PRIORITY_COLOR: Record<FocusPriority, string> = { high: '#d93025', normal: '#0b57d0', low: '#5f6368' };
+const PRIORITY_LABEL: Record<FocusPriority, string> = { high: 'High', normal: 'Normal', low: 'Low' };
 
 function todayIso() {
   return dateToLocalIso(new Date());
@@ -42,19 +50,22 @@ function dateToLocalIso(date: Date) {
 }
 
 function shiftDate(date: string, delta: number) {
-  const d = new Date(`${date}T00:00:00`);
-  d.setDate(d.getDate() + delta);
-  return dateToLocalIso(d);
+  const next = new Date(`${date}T00:00:00`);
+  next.setDate(next.getDate() + delta);
+  return dateToLocalIso(next);
 }
 
 function formatDateLabel(date: string) {
-  const d = new Date(`${date}T00:00:00`);
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
-function IconForPlan({ icon, size = 16 }: { icon: string; size?: number }) {
+function IconForPlan({ icon, size = 18 }: { icon: string; size?: number }) {
   const Icon = PLAN_ICONS[(icon as keyof typeof PLAN_ICONS) || 'target'] ?? Target;
-  return <Icon size={size} />;
+  return <Icon size={size} aria-hidden="true" />;
 }
 
 export default function FocusModePage() {
@@ -75,25 +86,33 @@ function FocusModeContent() {
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
+  const [showPlanComposer, setShowPlanComposer] = useState(false);
   const [newPlanName, setNewPlanName] = useState('');
   const [newGoal, setNewGoal] = useState<Record<FocusGoalType, string>>({ short: '', long: '' });
   const [newTask, setNewTask] = useState('');
   const [drafts, setDrafts] = useState<Array<FocusTaskDraft & { selected: boolean }>>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [showAi, setShowAi] = useState(false);
   const [error, setError] = useState('');
   const [confettiKey, setConfettiKey] = useState(0);
   const detailRequestRef = useRef(0);
+  const planInputRef = useRef<HTMLInputElement>(null);
+  const mobilePlanInputRef = useRef<HTMLInputElement>(null);
+  const taskInputRef = useRef<HTMLInputElement>(null);
 
-  const selectedPlan = useMemo(() => plans.find(p => p.id === selectedId) ?? null, [plans, selectedId]);
+  const selectedPlan = useMemo(() => plans.find(plan => plan.id === selectedId) ?? null, [plans, selectedId]);
   const selectedPlanId = selectedPlan?.id ?? null;
-  const shortGoals = useMemo(() => goals.filter(g => g.goal_type === 'short' && g.status !== 'archived'), [goals]);
-  const longGoals = useMemo(() => goals.filter(g => g.goal_type === 'long' && g.status !== 'archived'), [goals]);
-  const completedTasks = tasks.filter(t => t.is_completed).length;
+  const visibleGoals = useMemo(() => goals.filter(goal => goal.status !== 'archived'), [goals]);
+  const shortGoals = useMemo(() => visibleGoals.filter(goal => goal.goal_type === 'short'), [visibleGoals]);
+  const longGoals = useMemo(() => visibleGoals.filter(goal => goal.goal_type === 'long'), [visibleGoals]);
+  const sortedTasks = useMemo(() => [...tasks].sort((a, b) => Number(a.is_completed) - Number(b.is_completed) || a.sort_order - b.sort_order), [tasks]);
+  const completedTasks = tasks.filter(task => task.is_completed).length;
   const progress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
-  const completedGoals = goals.filter(g => g.status === 'completed').length;
-  const activeGoals = goals.length - completedGoals;
-  const goalProgress = goals.length ? Math.round((completedGoals / goals.length) * 100) : 0;
-  const selectedDraftCount = drafts.filter(d => d.selected).length;
+  const completedGoals = visibleGoals.filter(goal => goal.status === 'completed').length;
+  const goalProgress = visibleGoals.length ? Math.round((completedGoals / visibleGoals.length) * 100) : 0;
+  const nextTask = sortedTasks.find(task => !task.is_completed);
+  const selectedDraftCount = drafts.filter(draft => draft.selected).length;
+  const isToday = date === todayIso();
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
@@ -101,9 +120,9 @@ function FocusModeContent() {
     try {
       const { plans: list } = await api.focusMode.listPlans();
       setPlans(list);
-      setSelectedId(prev => prev && list.some(p => p.id === prev) ? prev : list[0]?.id ?? null);
+      setSelectedId(previous => previous && list.some(plan => plan.id === previous) ? previous : list[0]?.id ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load plans');
+      setError(err instanceof Error ? err.message : 'Unable to load your plans.');
     } finally {
       setLoading(false);
     }
@@ -113,7 +132,7 @@ function FocusModeContent() {
     try {
       setStats(await api.focusMode.stats());
     } catch {
-      /* non-critical */
+      // Stats are supplementary; the focus workflow remains available.
     }
   }, []);
 
@@ -123,16 +142,16 @@ function FocusModeContent() {
     setError('');
     try {
       await api.focusMode.rollover(planId, day);
-      const [goalRes, taskRes] = await Promise.all([
+      const [goalResult, taskResult] = await Promise.all([
         api.focusMode.listGoals(planId),
         api.focusMode.listTasks(planId, day),
       ]);
       if (requestId !== detailRequestRef.current) return;
-      setGoals(goalRes.goals);
-      setTasks(taskRes.tasks);
+      setGoals(goalResult.goals);
+      setTasks(taskResult.tasks);
     } catch (err) {
       if (requestId !== detailRequestRef.current) return;
-      setError(err instanceof Error ? err.message : 'Failed to load focus data');
+      setError(err instanceof Error ? err.message : 'Unable to load focus data.');
     } finally {
       if (requestId === detailRequestRef.current) setDetailLoading(false);
     }
@@ -148,18 +167,34 @@ function FocusModeContent() {
       setDetailLoading(false);
       return;
     }
+    setDrafts([]);
+    setShowAi(false);
     loadDetail(selectedPlanId, date);
   }, [selectedPlanId, date, loadDetail]);
+
+  useEffect(() => {
+    if (!showPlanComposer) return;
+    if (window.matchMedia('(max-width: 760px)').matches) mobilePlanInputRef.current?.focus();
+    else planInputRef.current?.focus();
+  }, [showPlanComposer]);
 
   async function createPlan(nameOverride?: string) {
     const planName = (nameOverride ?? newPlanName).trim();
     if (!planName) return;
     setSavingPlan(true);
+    setError('');
     try {
-      const created = await api.focusMode.createPlan({ name: planName, color: COLORS[plans.length % COLORS.length], icon: 'target' });
-      setPlans(prev => [...prev, created]);
+      const created = await api.focusMode.createPlan({
+        name: planName,
+        color: COLORS[plans.length % COLORS.length],
+        icon: 'target',
+      });
+      setPlans(previous => [...previous, created]);
       setSelectedId(created.id);
       setNewPlanName('');
+      setShowPlanComposer(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create the plan.');
     } finally {
       setSavingPlan(false);
     }
@@ -167,63 +202,104 @@ function FocusModeContent() {
 
   async function updatePlan(patch: Partial<Pick<FocusPlan, 'name' | 'color' | 'icon'>>) {
     if (!selectedPlan) return;
-    const updated = await api.focusMode.updatePlan(selectedPlan.id, patch);
-    setPlans(prev => prev.map(p => p.id === updated.id ? updated : p));
+    try {
+      const updated = await api.focusMode.updatePlan(selectedPlan.id, patch);
+      setPlans(previous => previous.map(plan => plan.id === updated.id ? updated : plan));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update the plan.');
+      loadPlans();
+    }
   }
 
   async function deleteSelectedPlan() {
-    if (!selectedPlan) return;
-    if (!confirm(`Delete plan "${selectedPlan.name}"?`)) return;
-    await api.focusMode.deletePlan(selectedPlan.id);
-    setPlans(prev => {
-      const next = prev.filter(p => p.id !== selectedPlan.id);
-      setSelectedId(next[0]?.id ?? null);
-      return next;
-    });
+    if (!selectedPlan || !confirm(`Delete “${selectedPlan.name}”? This cannot be undone.`)) return;
+    try {
+      await api.focusMode.deletePlan(selectedPlan.id);
+      setPlans(previous => {
+        const next = previous.filter(plan => plan.id !== selectedPlan.id);
+        setSelectedId(next[0]?.id ?? null);
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete the plan.');
+    }
   }
 
   async function createGoal(type: FocusGoalType) {
     if (!selectedPlan || !newGoal[type].trim()) return;
-    const created = await api.focusMode.createGoal(selectedPlan.id, { title: newGoal[type].trim(), goal_type: type });
-    setGoals(prev => [...prev, created]);
-    setNewGoal(prev => ({ ...prev, [type]: '' }));
+    try {
+      const created = await api.focusMode.createGoal(selectedPlan.id, { title: newGoal[type].trim(), goal_type: type });
+      setGoals(previous => [...previous, created]);
+      setNewGoal(previous => ({ ...previous, [type]: '' }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create the goal.');
+    }
   }
 
   async function updateGoal(goal: FocusGoal, patch: Partial<FocusGoal>) {
-    const updated = await api.focusMode.updateGoal(goal.id, patch);
-    setGoals(prev => prev.map(g => g.id === updated.id ? updated : g));
+    try {
+      const updated = await api.focusMode.updateGoal(goal.id, patch);
+      setGoals(previous => previous.map(item => item.id === updated.id ? updated : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update the goal.');
+    }
   }
 
   async function deleteGoal(goalId: string) {
-    await api.focusMode.deleteGoal(goalId);
-    setGoals(prev => prev.filter(g => g.id !== goalId));
+    try {
+      await api.focusMode.deleteGoal(goalId);
+      setGoals(previous => previous.filter(goal => goal.id !== goalId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete the goal.');
+    }
   }
 
   async function createTask() {
     if (!selectedPlan || !newTask.trim()) return;
-    const created = await api.focusMode.createTask(selectedPlan.id, { task_date: date, title: newTask.trim(), priority: 'normal' });
-    setTasks(prev => [...prev, created]);
-    setNewTask('');
+    try {
+      const created = await api.focusMode.createTask(selectedPlan.id, {
+        task_date: date,
+        title: newTask.trim(),
+        priority: 'normal',
+      });
+      setTasks(previous => [...previous, created]);
+      setNewTask('');
+      taskInputRef.current?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add the task.');
+    }
   }
 
   async function toggleTask(task: FocusDailyTask) {
     const next = task.is_completed ? 0 : 1;
-    const updated = await api.focusMode.updateTask(task.id, { is_completed: next });
-    setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
-    if (next) {
-      setConfettiKey(k => k + 1);
-      loadStats();
+    try {
+      const updated = await api.focusMode.updateTask(task.id, { is_completed: next });
+      setTasks(previous => previous.map(item => item.id === updated.id ? updated : item));
+      if (next) {
+        setConfettiKey(key => key + 1);
+        loadStats();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update the task.');
     }
   }
 
   async function updateTask(task: FocusDailyTask, patch: Partial<FocusDailyTask>) {
-    const updated = await api.focusMode.updateTask(task.id, patch);
-    setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
+    try {
+      const updated = await api.focusMode.updateTask(task.id, patch);
+      setTasks(previous => previous.map(item => item.id === updated.id ? updated : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update the task.');
+    }
   }
 
   async function deleteTask(taskId: string) {
-    await api.focusMode.deleteTask(taskId);
-    setTasks(prev => prev.filter(t => t.id !== taskId));
+    try {
+      await api.focusMode.deleteTask(taskId);
+      setTasks(previous => previous.filter(task => task.id !== taskId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete the task.');
+    }
   }
 
   async function generateDrafts() {
@@ -231,11 +307,11 @@ function FocusModeContent() {
     setAiLoading(true);
     setError('');
     try {
-      const res = await api.focusMode.generateDailyTasks(selectedPlan.id, date);
-      setDrafts(res.drafts.map(d => ({ ...d, selected: true })));
-      if (res.drafts.length === 0) setError('AI did not return new task drafts for this day.');
+      const result = await api.focusMode.generateDailyTasks(selectedPlan.id, date);
+      setDrafts(result.drafts.map(draft => ({ ...draft, selected: true })));
+      if (result.drafts.length === 0) setError('No new suggestions were found for this day.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate task drafts');
+      setError(err instanceof Error ? err.message : 'Unable to generate suggestions.');
     } finally {
       setAiLoading(false);
     }
@@ -243,280 +319,409 @@ function FocusModeContent() {
 
   async function acceptDrafts() {
     if (!selectedPlan) return;
-    const selected = drafts.filter(d => d.selected).map(d => ({ title: d.title, notes: d.notes, priority: d.priority }));
-    if (selected.length === 0) return;
-    const res = await api.focusMode.createTasksBulk(selectedPlan.id, date, selected);
-    setTasks(prev => [...prev, ...res.tasks]);
-    setDrafts([]);
+    const selected = drafts
+      .filter(draft => draft.selected)
+      .map(({ title, notes, priority }) => ({ title, notes, priority }));
+    if (!selected.length) return;
+    try {
+      const result = await api.focusMode.createTasksBulk(selectedPlan.id, date, selected);
+      setTasks(previous => [...previous, ...result.tasks]);
+      setDrafts([]);
+      setShowAi(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add the selected tasks.');
+    }
   }
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden" style={{ background: 'var(--background)', color: 'var(--text-primary)' }}>
+    <div className={styles.page}>
       {confettiKey > 0 && <ConfettiBurst key={confettiKey} />}
 
-      <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen">
-        <aside className="lg:w-[300px] 2xl:w-[340px] shrink-0 border-r border-[var(--border-color)] flex flex-col min-h-0" style={{ background: 'var(--sidebar-bg)' }}>
-          <div className="px-4 py-4 border-b border-[var(--border-color)]">
-            <div className="flex items-center gap-2">
-              <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                <Target size={17} />
-              </span>
-              <div className="min-w-0">
-                <h1 className="text-[15px] font-bold leading-tight">Focus Mode</h1>
-                <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{plans.length} active plan{plans.length === 1 ? '' : 's'}</p>
-              </div>
-            </div>
+      <aside className={styles.planRail} aria-label="Focus plans">
+        <div className={styles.brandBlock}>
+          <span className={styles.brandIcon}><Target size={20} aria-hidden="true" /></span>
+          <div>
+            <h1>Focus</h1>
+            <p>Make progress, one thing at a time</p>
           </div>
+        </div>
 
-          <div className="p-3 border-b border-[var(--border-color)]">
-            <div className="flex gap-2">
-              <input
-                value={newPlanName}
-                onChange={e => setNewPlanName(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') createPlan(); }}
-                placeholder="New plan..."
-                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all"
-              />
-              <button onClick={() => createPlan()} disabled={savingPlan || !newPlanName.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
-                {savingPlan ? <Loader2 size={15} className="animate-spin" /> : <Plus size={16} />}
-              </button>
-            </div>
+        <div className={styles.planRailHeader}>
+          <span>Your plans</span>
+          <button className={styles.iconButton} onClick={() => setShowPlanComposer(true)} aria-label="Create a plan" title="Create a plan">
+            <Plus size={18} />
+          </button>
+        </div>
+
+        {showPlanComposer && (
+          <div className={styles.planComposer}>
+            <input
+              ref={planInputRef}
+              value={newPlanName}
+              onChange={event => setNewPlanName(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') createPlan();
+                if (event.key === 'Escape') setShowPlanComposer(false);
+              }}
+              placeholder="Plan name"
+              aria-label="Plan name"
+            />
+            <button onClick={() => createPlan()} disabled={savingPlan || !newPlanName.trim()} aria-label="Save plan">
+              {savingPlan ? <Loader2 size={16} className={styles.spin} /> : <ArrowRight size={16} />}
+            </button>
           </div>
+        )}
 
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {loading ? (
-              <div className="py-10 flex justify-center"><Loader2 className="animate-spin" size={22} /></div>
-            ) : plans.length === 0 ? (
-              <div className="text-center px-4 py-10">
-                <Target size={34} className="mx-auto mb-3 opacity-30" />
-                <p className="text-[13px]" style={{ color: 'var(--text-tertiary)' }}>Create first plan</p>
-              </div>
-            ) : plans.map(plan => (
+        <nav className={styles.planList}>
+          {loading ? (
+            <div className={styles.centerLoader}><Loader2 size={22} className={styles.spin} /></div>
+          ) : plans.length === 0 ? (
+            <button className={styles.emptyPlanPrompt} onClick={() => setShowPlanComposer(true)}>
+              <Plus size={18} /> Create your first plan
+            </button>
+          ) : plans.map(plan => {
+            const selected = plan.id === selectedId;
+            return (
               <button
                 key={plan.id}
+                className={`${styles.planItem} ${selected ? styles.planItemSelected : ''}`}
                 onClick={() => setSelectedId(plan.id)}
-                className="w-full text-left px-3 py-3 rounded-xl border transition-all"
-                style={{
-                  background: selectedId === plan.id ? 'var(--background)' : 'transparent',
-                  borderColor: selectedId === plan.id ? plan.color : 'transparent',
-                  boxShadow: selectedId === plan.id ? '0 1px 3px color-mix(in srgb, var(--text-primary) 8%, transparent)' : 'none',
-                }}
+                style={{ '--plan-color': plan.color } as CSSProperties}
+                aria-current={selected ? 'page' : undefined}
               >
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${plan.color}22`, color: plan.color }}>
-                    <IconForPlan icon={plan.icon} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-semibold truncate" style={{ color: selectedId === plan.id ? 'var(--primary)' : 'var(--text-primary)' }}>{plan.name}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                      {goals.length && selectedId === plan.id ? `${goals.length} goals` : 'Personal plan'}
-                    </div>
-                  </div>
-                  {selectedId === plan.id && <ChevronRight size={14} style={{ color: 'var(--primary)' }} />}
-                </div>
+                <span className={styles.planItemIcon}><IconForPlan icon={plan.icon} /></span>
+                <span className={styles.planItemText}>
+                  <strong>{plan.name}</strong>
+                  <small>{selected ? `${visibleGoals.length} goals · ${tasks.length} tasks` : 'Focus plan'}</small>
+                </span>
+                {selected && <ChevronRight size={16} className={styles.planChevron} />}
               </button>
-            ))}
+            );
+          })}
+        </nav>
+
+        <div className={styles.railStats} aria-label="Your focus stats">
+          <MiniStat icon={<Flame size={15} />} value={stats?.streak_count ?? 0} label="day streak" color="#e37400" />
+          <MiniStat icon={<Zap size={15} />} value={stats?.total_xp ?? 0} label="total XP" color="#0b57d0" />
+        </div>
+      </aside>
+
+      <main className={styles.main}>
+        <header className={styles.topBar}>
+          <div className={styles.mobileBrand}><Target size={19} /><strong>Focus</strong></div>
+          <div className={styles.dateNavigator}>
+            <button className={styles.iconButton} onClick={() => setDate(shiftDate(date, -1))} aria-label="Previous day"><ChevronLeft size={18} /></button>
+            <label className={styles.dateButton}>
+              <CalendarDays size={16} />
+              <span>{isToday ? 'Today' : formatDateLabel(date)}</span>
+              <input type="date" value={date} onChange={event => setDate(event.target.value)} aria-label="Choose date" />
+            </label>
+            <button className={styles.iconButton} onClick={() => setDate(shiftDate(date, 1))} aria-label="Next day"><ChevronRight size={18} /></button>
+            {!isToday && <button className={styles.todayButton} onClick={() => setDate(todayIso())}>Go to today</button>}
           </div>
-        </aside>
+          <div className={styles.levelPill} title="Your current focus level"><Trophy size={15} /><span>Level {stats?.level ?? 1}</span></div>
+        </header>
 
-        <main className="flex-1 min-w-0 flex flex-col lg:flex-row lg:overflow-hidden">
-          <section className="flex-1 min-w-0 overflow-y-auto p-4 lg:p-6">
-            {!selectedPlan ? (
-              <EmptyState onCreate={() => createPlan('Plan 1')} />
-            ) : (
-              <div className="w-full space-y-5">
-                <div className="rounded-2xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--card-bg-solid)' }}>
-                  <div className="p-4 lg:p-5 flex flex-col 2xl:flex-row 2xl:items-center gap-4 justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style={{ background: `${selectedPlan.color}22`, color: selectedPlan.color }}>
-                        <IconForPlan icon={selectedPlan.icon} size={22} />
-                      </div>
-                      <div className="min-w-0">
-                        <input
-                          value={selectedPlan.name}
-                          onChange={e => setPlans(prev => prev.map(p => p.id === selectedPlan.id ? { ...p, name: e.target.value } : p))}
-                          onBlur={e => updatePlan({ name: e.target.value || 'Untitled plan' })}
-                          className="text-[24px] font-bold bg-transparent outline-none w-full leading-tight"
-                        />
-                        <div className="flex items-center gap-3 text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-                          <span>{completedGoals}/{goals.length} goals completed</span>
-                          <span className="w-1 h-1 rounded-full" style={{ background: 'var(--text-tertiary)' }} />
-                          <span>{activeGoals} active</span>
-                          <span className="w-1 h-1 rounded-full" style={{ background: 'var(--text-tertiary)' }} />
-                          <span>{completedTasks}/{tasks.length} tasks today</span>
-                        </div>
-                      </div>
-                    </div>
+        <div className={styles.mobilePlanStrip} aria-label="Choose a focus plan">
+          {plans.map(plan => (
+            <button
+              key={plan.id}
+              onClick={() => setSelectedId(plan.id)}
+              className={plan.id === selectedId ? styles.mobilePlanSelected : ''}
+              style={{ '--plan-color': plan.color } as CSSProperties}
+            >
+              <IconForPlan icon={plan.icon} size={15} /> {plan.name}
+            </button>
+          ))}
+          <button onClick={() => setShowPlanComposer(true)}><Plus size={15} /> New</button>
+        </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {COLORS.map(color => (
-                        <button key={color} onClick={() => updatePlan({ color })} className="w-7 h-7 rounded-full border transition-transform hover:scale-105" style={{ background: color, borderColor: selectedPlan.color === color ? 'var(--text-primary)' : 'transparent' }} title="Plan color" />
-                      ))}
-                      <div className="w-px h-7 bg-[var(--border-color)]" />
-                      {Object.keys(PLAN_ICONS).map(icon => (
-                        <button key={icon} onClick={() => updatePlan({ icon })} className="w-8 h-8 rounded-lg flex items-center justify-center border hover:bg-[var(--sidebar-hover)] transition-colors" style={{ borderColor: selectedPlan.icon === icon ? selectedPlan.color : 'var(--border-color)', color: selectedPlan.icon === icon ? selectedPlan.color : 'var(--text-tertiary)' }} title={icon}>
-                          <IconForPlan icon={icon} />
-                        </button>
-                      ))}
-                      <button onClick={deleteSelectedPlan} className="w-8 h-8 rounded-lg flex items-center justify-center border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors" title="Delete plan">
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="h-1.5 overflow-hidden" style={{ background: 'var(--sidebar-hover)' }}>
-                    <div className="h-full transition-all" style={{ width: `${goalProgress}%`, background: selectedPlan.color }} />
-                  </div>
-                </div>
-
-                <div className="grid xl:grid-cols-2 gap-4 items-start">
-                  <GoalSection title="Short-term goals" type="short" color={selectedPlan.color} goals={shortGoals} value={newGoal.short} setValue={v => setNewGoal(p => ({ ...p, short: v }))} onCreate={() => createGoal('short')} onUpdate={updateGoal} onDelete={deleteGoal} />
-                  <GoalSection title="Long-term goals" type="long" color={selectedPlan.color} goals={longGoals} value={newGoal.long} setValue={v => setNewGoal(p => ({ ...p, long: v }))} onCreate={() => createGoal('long')} onUpdate={updateGoal} onDelete={deleteGoal} />
-                </div>
-              </div>
-            )}
-          </section>
-
-          <aside className="lg:w-[430px] 2xl:w-[500px] shrink-0 border-l border-[var(--border-color)] overflow-y-auto" style={{ background: 'var(--sidebar-bg)' }}>
-            <div className="sticky top-0 z-10 border-b border-[var(--border-color)] px-4 py-4" style={{ background: 'var(--sidebar-bg)' }}>
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div>
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-tertiary)' }}>Daily execution</div>
-                  <div className="text-[18px] font-bold">{formatDateLabel(date)}</div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => setDate(shiftDate(date, -1))} className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--sidebar-hover)]"><ChevronLeft size={16} /></button>
-                  <input type="date" value={date} onChange={e => setDate(e.target.value)} className="px-2 py-1.5 rounded-lg border border-[var(--border-color)] bg-transparent text-[12px]" />
-                  <button onClick={() => setDate(shiftDate(date, 1))} className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--sidebar-hover)]"><ChevronRight size={16} /></button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <StatBox icon={<Zap size={15} />} label="XP" value={stats?.total_xp ?? 0} color="#ffd60a" />
-                <StatBox icon={<Trophy size={15} />} label="Level" value={stats?.level ?? 1} color="#af52de" />
-                <StatBox icon={<Flame size={15} />} label="Streak" value={stats?.streak_count ?? 0} color="#ff9500" />
-              </div>
+        <div className={styles.scrollArea}>
+          {error && (
+            <div className={styles.errorBanner} role="alert">
+              <CircleAlert size={18} />
+              <span>{error}</span>
+              <button onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button>
             </div>
+          )}
 
-            <div className="p-4 space-y-4">
-              {error && (
-                <div className="px-3 py-2 rounded-xl text-[12px] border border-red-500/20 text-red-500 bg-red-500/10">{error}</div>
-              )}
-
-              <section className="rounded-2xl border border-[var(--border-color)] p-3 space-y-3" style={{ background: 'var(--card-bg-solid)' }}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-[14px] font-bold flex items-center gap-2"><Sparkles size={15} /> AI Gen</h2>
-                    <p className="text-[12px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Draft tasks from the selected plan goals.</p>
+          {!selectedPlan ? (
+            <EmptyState onCreate={() => { setShowPlanComposer(true); }} />
+          ) : (
+            <div className={styles.content}>
+              <section className={styles.planOverview} style={{ '--plan-color': selectedPlan.color } as CSSProperties}>
+                <div className={styles.overviewIdentity}>
+                  <span className={styles.overviewIcon}><IconForPlan icon={selectedPlan.icon} size={24} /></span>
+                  <div className={styles.overviewText}>
+                    <span className={styles.eyebrow}>Current plan</span>
+                    <input
+                      value={selectedPlan.name}
+                      onChange={event => setPlans(previous => previous.map(plan => plan.id === selectedPlan.id ? { ...plan, name: event.target.value } : plan))}
+                      onBlur={event => updatePlan({ name: event.target.value.trim() || 'Untitled plan' })}
+                      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                      aria-label="Plan name"
+                    />
+                    <p>{completedGoals} of {visibleGoals.length} goals complete · {completedTasks} of {tasks.length} tasks done</p>
                   </div>
-                  <button onClick={generateDrafts} disabled={!selectedPlan || aiLoading} className="px-3 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}>
-                    {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Generate
-                  </button>
                 </div>
-                {drafts.length > 0 ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                      <span>{selectedDraftCount}/{drafts.length} selected</span>
-                      <button onClick={() => setDrafts(prev => prev.map(d => ({ ...d, selected: selectedDraftCount !== drafts.length })))} className="font-semibold" style={{ color: 'var(--primary)' }}>
-                        {selectedDraftCount === drafts.length ? 'Clear all' : 'Select all'}
-                      </button>
-                    </div>
-                    <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                      {drafts.map((draft, i) => (
-                        <label key={`${draft.title}-${i}`} className="flex gap-2 rounded-xl border border-[var(--border-color)] p-3 text-[13px]" style={{ background: 'var(--sidebar-bg)' }}>
-                          <input type="checkbox" checked={draft.selected} onChange={e => setDrafts(prev => prev.map((d, idx) => idx === i ? { ...d, selected: e.target.checked } : d))} />
-                          <span className="flex-1 min-w-0">
-                            <span className="font-semibold">{draft.title}</span>
-                            {draft.notes && <span className="block text-[12px] mt-1" style={{ color: 'var(--text-tertiary)' }}>{draft.notes}</span>}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                    <button onClick={acceptDrafts} disabled={selectedDraftCount === 0} className="w-full px-3 py-2 rounded-xl text-[13px] font-semibold disabled:opacity-50" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                      Accept {selectedDraftCount || ''} selected
+
+                <div className={styles.overviewActions}>
+                  {nextTask && (
+                    <button className={styles.primaryButton} onClick={() => taskInputRef.current?.focus()}>
+                      <Zap size={16} /> Keep going
                     </button>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-[var(--border-color)] px-3 py-3 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-                    Generate a small set of tasks, then accept only the ones you want on today&apos;s checklist.
-                  </div>
-                )}
+                  )}
+                  <details className={styles.settingsMenu}>
+                    <summary className={styles.iconButton} aria-label="Plan settings" title="Plan settings"><Settings2 size={18} /></summary>
+                    <div className={styles.settingsPopover}>
+                      <div className={styles.settingsTitle}><Pencil size={15} /> Personalize</div>
+                      <span className={styles.settingsLabel}>Color</span>
+                      <div className={styles.colorGrid}>
+                        {COLORS.map(color => (
+                          <button
+                            key={color}
+                            onClick={() => updatePlan({ color })}
+                            className={selectedPlan.color === color ? styles.optionSelected : ''}
+                            style={{ background: color }}
+                            aria-label={`Use ${color} as plan color`}
+                          />
+                        ))}
+                      </div>
+                      <span className={styles.settingsLabel}>Icon</span>
+                      <div className={styles.iconGrid}>
+                        {Object.keys(PLAN_ICONS).map(icon => (
+                          <button
+                            key={icon}
+                            onClick={() => updatePlan({ icon })}
+                            className={selectedPlan.icon === icon ? styles.iconOptionSelected : ''}
+                            aria-label={`Use ${icon} icon`}
+                          >
+                            <IconForPlan icon={icon} />
+                          </button>
+                        ))}
+                      </div>
+                      <button className={styles.deletePlanButton} onClick={deleteSelectedPlan}><Trash2 size={15} /> Delete plan</button>
+                    </div>
+                  </details>
+                </div>
+
+                <div className={styles.planProgressTrack} aria-label={`${goalProgress}% of goals complete`}>
+                  <span style={{ width: `${goalProgress}%` }} />
+                </div>
               </section>
 
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[14px] font-bold flex items-center gap-2"><Check size={15} /> Daily checklist</h2>
-                  <span className="text-[12px] font-semibold" style={{ color: progress === 100 && tasks.length ? '#30d158' : 'var(--text-secondary)' }}>{completedTasks}/{tasks.length} done</span>
-                </div>
-                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--sidebar-hover)' }}>
-                  <div className="h-full transition-all" style={{ width: `${progress}%`, background: progress === 100 ? '#30d158' : 'var(--primary)' }} />
-                </div>
-
-                <div className="flex gap-2">
-                  <input value={newTask} onChange={e => setNewTask(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') createTask(); }} disabled={!selectedPlan} placeholder="Add daily task..." className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none disabled:opacity-50 focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all" />
-                  <button onClick={createTask} disabled={!selectedPlan || !newTask.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: 'var(--primary)', color: '#fff' }}><Plus size={16} /></button>
-                </div>
-
-                {detailLoading ? (
-                  <div className="py-8 flex justify-center"><Loader2 className="animate-spin" size={22} /></div>
-                ) : tasks.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--border-color)] p-6 text-center text-[13px]" style={{ color: 'var(--text-tertiary)' }}>
-                    Add tasks manually or generate suggestions above.
+              <div className={styles.workspaceGrid}>
+                <section className={styles.todayCard} aria-labelledby="today-heading">
+                  <div className={styles.sectionHeader}>
+                    <div>
+                      <span className={styles.eyebrow}>{isToday ? 'Today' : 'Daily plan'}</span>
+                      <h2 id="today-heading">{formatDateLabel(date)}</h2>
+                      <p>{nextTask ? `Next up: ${nextTask.title}` : tasks.length ? 'Everything is complete. Nice work.' : 'Choose a small, concrete next step.'}</p>
+                    </div>
+                    <ProgressRing value={progress} completed={completedTasks} total={tasks.length} />
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    {tasks.map(task => (
-                      <TaskRow key={`${task.id}-${task.updated_at}`} task={task} onToggle={() => toggleTask(task)} onUpdate={patch => updateTask(task, patch)} onDelete={() => deleteTask(task.id)} />
-                    ))}
+
+                  <div className={styles.quickAdd}>
+                    <span className={styles.quickAddIcon}><Plus size={18} /></span>
+                    <input
+                      ref={taskInputRef}
+                      value={newTask}
+                      onChange={event => setNewTask(event.target.value)}
+                      onKeyDown={event => { if (event.key === 'Enter') createTask(); }}
+                      disabled={detailLoading}
+                      placeholder="Add a task and press Enter"
+                      aria-label="Add a task"
+                    />
+                    <button onClick={createTask} disabled={!newTask.trim() || detailLoading}>Add</button>
                   </div>
-                )}
-              </section>
+
+                  <div className={styles.smartActions}>
+                    <button onClick={() => setShowAi(value => !value)} className={showAi ? styles.smartActionActive : ''}>
+                      <WandSparkles size={16} /> Suggest tasks with AI
+                    </button>
+                    <span>Use goals from this plan</span>
+                  </div>
+
+                  {showAi && (
+                    <AiSuggestions
+                      loading={aiLoading}
+                      drafts={drafts}
+                      selectedCount={selectedDraftCount}
+                      onGenerate={generateDrafts}
+                      onToggle={(index, selected) => setDrafts(previous => previous.map((draft, draftIndex) => draftIndex === index ? { ...draft, selected } : draft))}
+                      onToggleAll={() => setDrafts(previous => previous.map(draft => ({ ...draft, selected: selectedDraftCount !== drafts.length })))}
+                      onAccept={acceptDrafts}
+                    />
+                  )}
+
+                  {detailLoading ? (
+                    <div className={styles.taskLoading}><Loader2 size={24} className={styles.spin} /><span>Loading your focus list…</span></div>
+                  ) : sortedTasks.length === 0 ? (
+                    <div className={styles.emptyTasks}>
+                      <span><Check size={22} /></span>
+                      <h3>Clear day, clear mind</h3>
+                      <p>Add one meaningful task above, or let AI suggest a short list from your goals.</p>
+                    </div>
+                  ) : (
+                    <div className={styles.taskList}>
+                      {sortedTasks.map(task => (
+                        <TaskRow
+                          key={`${task.id}-${task.updated_at}`}
+                          task={task}
+                          onToggle={() => toggleTask(task)}
+                          onUpdate={patch => updateTask(task, patch)}
+                          onDelete={() => deleteTask(task.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <aside className={styles.goalsColumn} aria-label="Plan goals">
+                  <div className={styles.goalsIntro}>
+                    <div>
+                      <span className={styles.eyebrow}>Direction</span>
+                      <h2>Goals</h2>
+                    </div>
+                    <span>{completedGoals}/{visibleGoals.length} complete</span>
+                  </div>
+                  <GoalSection
+                    title="Now"
+                    description="Outcomes you can move this week"
+                    type="short"
+                    color={selectedPlan.color}
+                    goals={shortGoals}
+                    value={newGoal.short}
+                    setValue={value => setNewGoal(previous => ({ ...previous, short: value }))}
+                    onCreate={() => createGoal('short')}
+                    onUpdate={updateGoal}
+                    onDelete={deleteGoal}
+                  />
+                  <GoalSection
+                    title="Later"
+                    description="The bigger direction you are building toward"
+                    type="long"
+                    color={selectedPlan.color}
+                    goals={longGoals}
+                    value={newGoal.long}
+                    setValue={value => setNewGoal(previous => ({ ...previous, long: value }))}
+                    onCreate={() => createGoal('long')}
+                    onUpdate={updateGoal}
+                    onDelete={deleteGoal}
+                  />
+                </aside>
+              </div>
             </div>
-          </aside>
-        </main>
-      </div>
+          )}
+        </div>
+      </main>
+
+      {showPlanComposer && (
+        <div className={styles.mobileComposerOverlay} onMouseDown={event => { if (event.target === event.currentTarget) setShowPlanComposer(false); }}>
+          <div className={styles.mobileComposer} role="dialog" aria-modal="true" aria-labelledby="new-plan-title">
+            <div>
+              <span><Target size={19} /></span>
+              <div><strong id="new-plan-title">Create a focus plan</strong><small>Give this area of focus a clear name.</small></div>
+              <button onClick={() => setShowPlanComposer(false)} aria-label="Close"><X size={18} /></button>
+            </div>
+            <input
+              ref={mobilePlanInputRef}
+              value={newPlanName}
+              onChange={event => setNewPlanName(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') createPlan();
+                if (event.key === 'Escape') setShowPlanComposer(false);
+              }}
+              placeholder="e.g. Launch my portfolio"
+              aria-label="Plan name"
+            />
+            <button onClick={() => createPlan()} disabled={savingPlan || !newPlanName.trim()}>
+              {savingPlan ? <Loader2 size={16} className={styles.spin} /> : <Plus size={16} />}
+              Create plan
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function GoalSection({ title, type, color, goals, value, setValue, onCreate, onUpdate, onDelete }: {
+function AiSuggestions({ loading, drafts, selectedCount, onGenerate, onToggle, onToggleAll, onAccept }: {
+  loading: boolean;
+  drafts: Array<FocusTaskDraft & { selected: boolean }>;
+  selectedCount: number;
+  onGenerate: () => void;
+  onToggle: (index: number, selected: boolean) => void;
+  onToggleAll: () => void;
+  onAccept: () => void;
+}) {
+  return (
+    <div className={styles.aiPanel}>
+      <div className={styles.aiHeader}>
+        <div><Sparkles size={18} /><span><strong>Smart suggestions</strong><small>Built from your active goals</small></span></div>
+        <button onClick={onGenerate} disabled={loading}>
+          {loading ? <Loader2 size={15} className={styles.spin} /> : <Sparkles size={15} />}
+          {drafts.length ? 'Refresh' : 'Generate'}
+        </button>
+      </div>
+      {drafts.length === 0 ? (
+        <p className={styles.aiEmpty}>Generate a focused list, review it, then add only what feels useful.</p>
+      ) : (
+        <>
+          <div className={styles.aiSelectBar}>
+            <span>{selectedCount} of {drafts.length} selected</span>
+            <button onClick={onToggleAll}>{selectedCount === drafts.length ? 'Clear all' : 'Select all'}</button>
+          </div>
+          <div className={styles.draftList}>
+            {drafts.map((draft, index) => (
+              <label key={`${draft.title}-${index}`} className={draft.selected ? styles.draftSelected : ''}>
+                <input type="checkbox" checked={draft.selected} onChange={event => onToggle(index, event.target.checked)} />
+                <span><strong>{draft.title}</strong>{draft.notes && <small>{draft.notes}</small>}</span>
+                <i style={{ color: PRIORITY_COLOR[draft.priority] }}>{PRIORITY_LABEL[draft.priority]}</i>
+              </label>
+            ))}
+          </div>
+          <button className={styles.acceptButton} onClick={onAccept} disabled={!selectedCount}>
+            <Check size={16} /> Add {selectedCount} to this day
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function GoalSection({ title, description, type, color, goals, value, setValue, onCreate, onUpdate, onDelete }: {
   title: string;
+  description: string;
   type: FocusGoalType;
   color: string;
   goals: FocusGoal[];
   value: string;
-  setValue: (v: string) => void;
+  setValue: (value: string) => void;
   onCreate: () => void;
   onUpdate: (goal: FocusGoal, patch: Partial<FocusGoal>) => Promise<void>;
   onDelete: (goalId: string) => Promise<void>;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--border-color)] overflow-hidden" style={{ background: 'var(--card-bg-solid)' }}>
-      <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between">
-        <div>
-          <h2 className="text-[14px] font-bold flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full" style={{ background: color }} /> {title}
-          </h2>
-          <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
-            {type === 'short' ? 'Near-term outcomes and milestones' : 'Durable direction and identity-level outcomes'}
-          </p>
-        </div>
-        <span className="text-[11px] font-semibold px-2 py-1 rounded-full" style={{ color: 'var(--text-secondary)', background: 'var(--sidebar-hover)' }}>{goals.length}</span>
+    <section className={styles.goalSection} style={{ '--plan-color': color } as CSSProperties}>
+      <div className={styles.goalSectionHeader}>
+        <span className={styles.goalMarker}>{type === 'short' ? <Zap size={16} /> : <Target size={16} />}</span>
+        <div><h3>{title}</h3><p>{description}</p></div>
+        <span className={styles.goalCount}>{goals.length}</span>
       </div>
-      <div className="p-3 space-y-2">
-        <div className="flex gap-2">
-          <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') onCreate(); }} placeholder={`Add ${type}-term goal...`} className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--background)] text-[13px] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all" />
-          <button onClick={onCreate} disabled={!value.trim()} className="w-10 rounded-xl flex items-center justify-center disabled:opacity-50" style={{ background: color, color: '#fff' }}><Plus size={16} /></button>
-        </div>
-        {goals.length === 0 ? (
-          <div className="py-10 text-center text-[13px] rounded-xl border border-dashed border-[var(--border-color)]" style={{ color: 'var(--text-tertiary)', background: 'var(--background)' }}>No goals yet</div>
-        ) : goals.map(goal => (
-          <GoalRow
-            key={`${goal.id}-${goal.updated_at}`}
-            goal={goal}
-            onUpdate={onUpdate}
-            onDelete={onDelete}
-          />
-        ))}
+      <div className={styles.goalList}>
+        {goals.map(goal => <GoalRow key={`${goal.id}-${goal.updated_at}`} goal={goal} onUpdate={onUpdate} onDelete={onDelete} />)}
+      </div>
+      <div className={styles.goalAdd}>
+        <Plus size={16} />
+        <input
+          value={value}
+          onChange={event => setValue(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter') onCreate(); }}
+          placeholder={type === 'short' ? 'Add a near-term goal' : 'Add a long-term goal'}
+          aria-label={`Add ${type}-term goal`}
+        />
+        {value.trim() && <button onClick={onCreate}>Add</button>}
       </div>
     </section>
   );
@@ -529,44 +734,51 @@ function GoalRow({ goal, onUpdate, onDelete }: {
 }) {
   const [titleDraft, setTitleDraft] = useState(goal.title);
   const [descriptionDraft, setDescriptionDraft] = useState(goal.description || '');
+  const [open, setOpen] = useState(false);
 
   async function saveText() {
     const nextTitle = titleDraft.trim() || goal.title;
-    const nextDescription = descriptionDraft;
-    if (nextTitle !== goal.title || nextDescription !== (goal.description || '')) {
-      await onUpdate(goal, { title: nextTitle, description: nextDescription });
+    if (nextTitle !== goal.title || descriptionDraft !== (goal.description || '')) {
+      await onUpdate(goal, { title: nextTitle, description: descriptionDraft });
     }
-    if (!titleDraft.trim()) setTitleDraft(goal.title);
-    else setTitleDraft(nextTitle);
+    setTitleDraft(nextTitle);
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-color)] p-3 group transition-colors hover:border-[var(--primary)]/40" style={{ background: 'var(--background)' }}>
-      <div className="flex items-start gap-2">
-        <button onClick={() => onUpdate(goal, { status: goal.status === 'completed' ? 'active' : 'completed' })} className="mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-transform hover:scale-105" style={{ borderColor: goal.status === 'completed' ? '#30d158' : 'var(--border-color)', background: goal.status === 'completed' ? '#30d158' : 'transparent' }}>
-          {goal.status === 'completed' && <Check size={12} color="#fff" strokeWidth={3} />}
-        </button>
-        <div className="flex-1 min-w-0">
-          <input
-            value={titleDraft}
-            onChange={e => setTitleDraft(e.target.value)}
-            onBlur={saveText}
-            onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }}
-            className="w-full bg-transparent outline-none text-[14px] font-semibold"
-            style={{ color: goal.status === 'completed' ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: goal.status === 'completed' ? 'line-through' : 'none' }}
-          />
+    <div className={`${styles.goalRow} ${goal.status === 'completed' ? styles.goalComplete : ''}`}>
+      <button
+        className={styles.goalCheck}
+        onClick={() => onUpdate(goal, { status: goal.status === 'completed' ? 'active' : 'completed' })}
+        aria-label={goal.status === 'completed' ? `Mark ${goal.title} active` : `Complete ${goal.title}`}
+      >
+        {goal.status === 'completed' && <Check size={12} />}
+      </button>
+      <div className={styles.goalContent}>
+        <input
+          value={titleDraft}
+          onChange={event => setTitleDraft(event.target.value)}
+          onBlur={saveText}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          aria-label="Goal title"
+        />
+        {(descriptionDraft || open) && (
           <textarea
             value={descriptionDraft}
-            onChange={e => setDescriptionDraft(e.target.value)}
+            onChange={event => setDescriptionDraft(event.target.value)}
             onBlur={saveText}
-            rows={1}
-            placeholder="Notes..."
-            className="mt-1 w-full resize-none bg-transparent outline-none text-[12px]"
-            style={{ color: 'var(--text-tertiary)' }}
+            rows={2}
+            placeholder="Add context"
+            aria-label="Goal notes"
           />
-        </div>
-        <button onClick={() => onDelete(goal.id)} className="opacity-0 group-hover:opacity-100 transition-opacity text-red-500 p-1 rounded-lg hover:bg-red-500/10"><Trash2 size={14} /></button>
+        )}
       </div>
+      <button className={styles.rowMenuButton} onClick={() => setOpen(value => !value)} aria-label={`More options for ${goal.title}`}><MoreHorizontal size={16} /></button>
+      {open && (
+        <div className={styles.goalRowActions}>
+          {!descriptionDraft && <button onClick={() => setOpen(true)}><Pencil size={14} /> Add note</button>}
+          <button className={styles.dangerAction} onClick={() => onDelete(goal.id)}><Trash2 size={14} /> Delete</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -579,115 +791,131 @@ function TaskRow({ task, onToggle, onUpdate, onDelete }: {
 }) {
   const [open, setOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
+  const [notesDraft, setNotesDraft] = useState(task.notes || '');
 
-  async function saveTitle() {
-    const nextTitle = titleDraft.trim();
-    if (!nextTitle) {
+  async function saveTask() {
+    const title = titleDraft.trim();
+    if (!title) {
       setTitleDraft(task.title);
       return;
     }
-    if (nextTitle !== task.title) await onUpdate({ title: nextTitle });
-    setTitleDraft(nextTitle);
+    const patch: Partial<FocusDailyTask> = {};
+    if (title !== task.title) patch.title = title;
+    if (notesDraft !== (task.notes || '')) patch.notes = notesDraft;
+    if (Object.keys(patch).length) await onUpdate(patch);
+    setTitleDraft(title);
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-color)] p-3 transition-colors hover:border-[var(--primary)]/40" style={{ background: 'var(--card-bg-solid)' }}>
-      <div className="flex items-start gap-2">
-        <button onClick={onToggle} className="mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-transform hover:scale-105" style={{ borderColor: task.is_completed ? '#30d158' : PRIORITY_COLOR[task.priority], background: task.is_completed ? '#30d158' : 'transparent' }}>
-          {task.is_completed ? <Check size={12} color="#fff" strokeWidth={3} /> : null}
-        </button>
-        <div className="flex-1 min-w-0">
-          <input
-            value={titleDraft}
-            onChange={e => setTitleDraft(e.target.value)}
-            onBlur={saveTitle}
-            onKeyDown={e => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }}
-            className="w-full bg-transparent outline-none text-[13px] font-semibold"
-            style={{ color: task.is_completed ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: task.is_completed ? 'line-through' : 'none' }}
+    <article className={`${styles.taskRow} ${task.is_completed ? styles.taskComplete : ''}`} style={{ '--priority-color': PRIORITY_COLOR[task.priority] } as CSSProperties}>
+      <button className={styles.taskCheck} onClick={onToggle} aria-label={task.is_completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}>
+        {task.is_completed ? <Check size={15} /> : <span />}
+      </button>
+      <div className={styles.taskContent}>
+        <input
+          value={titleDraft}
+          onChange={event => setTitleDraft(event.target.value)}
+          onBlur={saveTask}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          aria-label="Task title"
+        />
+        {(task.notes || open) && (
+          <textarea
+            value={notesDraft}
+            onChange={event => setNotesDraft(event.target.value)}
+            onBlur={saveTask}
+            rows={2}
+            placeholder="Add notes"
+            aria-label="Task notes"
           />
-          {task.notes && <p className="text-[12px] mt-1" style={{ color: 'var(--text-tertiary)' }}>{task.notes}</p>}
-          <div className="flex items-center gap-2 mt-2 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            <span className="flex items-center gap-1"><Flag size={10} style={{ color: PRIORITY_COLOR[task.priority] }} />{task.priority}</span>
-            {task.source === 'ai' && <span className="flex items-center gap-1"><Sparkles size={10} />AI</span>}
-            {task.rolled_from_task_id && <span className="flex items-center gap-1"><ArrowRight size={10} />Rolled</span>}
-          </div>
+        )}
+        <div className={styles.taskMeta}>
+          <span style={{ color: PRIORITY_COLOR[task.priority] }}><Flag size={11} />{PRIORITY_LABEL[task.priority]}</span>
+          {task.source === 'ai' && <span><Sparkles size={11} />Suggested</span>}
+          {task.rolled_from_task_id && <span><ArrowRight size={11} />Moved from earlier</span>}
         </div>
-        <button onClick={() => setOpen(o => !o)} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-[var(--sidebar-hover)]"><MoreHorizontal size={14} /></button>
       </div>
+      <button className={styles.rowMenuButton} onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label={`More options for ${task.title}`}><MoreHorizontal size={18} /></button>
       {open && (
-        <div className="mt-3 pt-3 border-t border-[var(--border-color)] flex items-center gap-2">
-          {(['high', 'normal', 'low'] as FocusPriority[]).map(p => (
-            <button key={p} onClick={() => onUpdate({ priority: p })} className="px-2 py-1 rounded-lg text-[11px] font-semibold border" style={{ color: task.priority === p ? PRIORITY_COLOR[p] : 'var(--text-tertiary)', borderColor: task.priority === p ? PRIORITY_COLOR[p] : 'var(--border-color)' }}>{p}</button>
+        <div className={styles.taskActions}>
+          <span>Priority</span>
+          {(['high', 'normal', 'low'] as FocusPriority[]).map(priority => (
+            <button
+              key={priority}
+              className={task.priority === priority ? styles.prioritySelected : ''}
+              onClick={() => onUpdate({ priority })}
+              style={{ '--priority-option': PRIORITY_COLOR[priority] } as CSSProperties}
+            >
+              {PRIORITY_LABEL[priority]}
+            </button>
           ))}
-          <button onClick={onDelete} className="ml-auto px-2 py-1 rounded-lg text-[11px] font-semibold text-red-500 border border-red-500/20"><Trash2 size={12} className="inline mr-1" />Delete</button>
+          {!notesDraft && <button onClick={() => setOpen(true)}><Pencil size={14} /> Note</button>}
+          <button className={styles.dangerAction} onClick={onDelete}><Trash2 size={14} /> Delete</button>
         </div>
       )}
+    </article>
+  );
+}
+
+function ProgressRing({ value, completed, total }: { value: number; completed: number; total: number }) {
+  return (
+    <div className={styles.progressRing} style={{ '--progress': `${value * 3.6}deg` } as CSSProperties} aria-label={`${completed} of ${total} tasks complete`}>
+      <div><strong>{value}%</strong><span>{completed}/{total}</span></div>
     </div>
   );
 }
 
-function StatBox({ icon, label, value, color }: { icon: ReactNode; label: string; value: number; color: string }) {
+function MiniStat({ icon, value, label, color }: { icon: ReactNode; value: number; label: string; color: string }) {
   return (
-    <div className="rounded-xl border border-[var(--border-color)] px-3 py-2" style={{ background: 'var(--card-bg-solid)' }}>
-      <div className="flex items-center gap-1.5 text-[11px]" style={{ color }}>{icon}{label}</div>
-      <div className="text-[18px] font-bold mt-0.5">{value}</div>
+    <div className={styles.miniStat}>
+      <span style={{ color }}>{icon}</span>
+      <strong>{value}</strong>
+      <small>{label}</small>
     </div>
   );
 }
 
 function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="h-full flex items-center justify-center">
-      <div className="text-center">
-        <Target size={46} className="mx-auto mb-4 opacity-30" />
-        <h2 className="text-[20px] font-bold mb-2">Focus Mode</h2>
-        <p className="text-[14px] mb-5" style={{ color: 'var(--text-secondary)' }}>Create a plan to start tracking goals and daily execution.</p>
-        <button onClick={onCreate} className="px-4 py-2 rounded-xl font-semibold" style={{ background: 'var(--primary)', color: '#fff' }}>Create first plan</button>
-      </div>
+    <div className={styles.emptyState}>
+      <span><Target size={30} /></span>
+      <h2>Create a space for what matters</h2>
+      <p>Start with one plan. Add a direction, then turn it into a short list for today.</p>
+      <button onClick={onCreate}><Plus size={17} /> Create a plan</button>
     </div>
   );
 }
 
 function ConfettiBurst() {
-  const particles = Array.from({ length: 28 }).map((_, i) => {
-    const wave = Math.sin(i * 12.9898) * 43758.5453;
-    const frac = wave - Math.floor(wave);
-    const wave2 = Math.sin(i * 78.233) * 24634.6345;
-    const frac2 = wave2 - Math.floor(wave2);
+  const particles = Array.from({ length: 22 }).map((_, index) => {
+    const wave = Math.sin(index * 12.9898) * 43758.5453;
+    const fraction = wave - Math.floor(wave);
+    const wave2 = Math.sin(index * 78.233) * 24634.6345;
+    const fraction2 = wave2 - Math.floor(wave2);
     return {
-      left: `${45 + frac * 10}%`,
-      top: `${35 + frac2 * 10}%`,
-      x: `${(frac - 0.5) * 520}px`,
-      y: `${160 + frac2 * 260}px`,
-      delay: `${(frac2 * 0.12).toFixed(3)}s`,
+      left: `${45 + fraction * 10}%`,
+      top: `${35 + fraction2 * 10}%`,
+      x: `${(fraction - 0.5) * 520}px`,
+      y: `${160 + fraction2 * 260}px`,
+      delay: `${(fraction2 * 0.12).toFixed(3)}s`,
     };
   });
+
   return (
-    <div className="fixed inset-0 pointer-events-none z-[9999] overflow-hidden">
-      {particles.map((particle, i) => (
+    <div className={styles.confetti} aria-hidden="true">
+      {particles.map((particle, index) => (
         <span
-          key={i}
-          className="absolute w-2 h-3 rounded-sm animate-focus-confetti"
+          key={index}
           style={{
             left: particle.left,
             top: particle.top,
-            background: COLORS[i % COLORS.length],
-            transform: `rotate(${i * 17}deg)`,
+            background: COLORS[index % COLORS.length],
             '--x': particle.x,
             '--y': particle.y,
             animationDelay: particle.delay,
           } as CSSProperties}
         />
       ))}
-      <style jsx>{`
-        @keyframes focus-confetti {
-          0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
-          100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(720deg) scale(0.6); }
-        }
-        .animate-focus-confetti {
-          animation: focus-confetti 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-      `}</style>
     </div>
   );
 }
