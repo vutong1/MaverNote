@@ -700,89 +700,97 @@ export default function Toolbar({
           )}
         </button>
         <DropdownPanel open={showViewSettings} onClose={() => setShowViewSettings(false)} title="View Settings">
-          <div className="space-y-0.5">
-            {/* ADHD Mode toggle */}
-            <button
-              type="button"
-              onClick={() => { onAdhdModeChange?.(!adhdMode); }}
-              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
-            >
-              <div className="flex items-start gap-2.5">
-                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'rgba(175,82,222,0.12)' }}>
-                  <Brain size={16} style={{ color: '#af52de' }} />
-                </div>
-                <div className="text-left">
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>ADHD Mode</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Smart grouping: Overdue, Today, Upcoming</div>
-                </div>
-              </div>
-              {/* Toggle switch */}
-              <div
-                className={`relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200 ${
-                  adhdMode ? '' : ''
-                }`}
-                style={{ background: adhdMode ? 'var(--primary)' : 'var(--border-color)' }}
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wide px-2 pb-1" style={{ color: 'var(--text-tertiary)' }}>
+              View Layout
+            </p>
+            <div className="space-y-1">
+              {/* ADHD Mode toggle */}
+              <button
+                type="button"
+                onClick={() => { onAdhdModeChange?.(!adhdMode); }}
+                className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
               >
+                <div className="flex items-start gap-2.5">
+                  <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'var(--primary-light)' }}>
+                    <Brain size={16} style={{ color: 'var(--primary)' }} />
+                  </div>
+                  <div className="text-left">
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>ADHD Mode</div>
+                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Smart grouping: Overdue, Today, Upcoming</div>
+                  </div>
+                </div>
+                {/* Toggle switch */}
                 <div
-                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
-                  style={{ transform: adhdMode ? 'translateX(17px)' : 'translateX(2px)' }}
-                />
-              </div>
-            </button>
+                  className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ background: adhdMode ? 'var(--primary)' : 'var(--border-color)' }}
+                >
+                  <div
+                    className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                    style={{ transform: adhdMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                  />
+                </div>
+              </button>
 
-            {/* List Mode toggle */}
-            <button
-              type="button"
-              onClick={() => { onListModeChange?.(!listMode); }}
-              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
-            >
-              <div className="flex items-start gap-2.5">
-                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'rgba(0,122,255,0.10)' }}>
-                  <TableProperties size={16} style={{ color: 'var(--primary)' }} />
-                </div>
-                <div className="text-left">
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>List Mode</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Classic spreadsheet-style project list</div>
-                </div>
-              </div>
-              <div
-                className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
-                style={{ background: listMode ? 'var(--primary)' : 'var(--border-color)' }}
+              {/* List Mode toggle */}
+              <button
+                type="button"
+                onClick={() => { onListModeChange?.(!listMode); }}
+                className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
               >
+                <div className="flex items-start gap-2.5">
+                  <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'var(--primary-light)' }}>
+                    <TableProperties size={16} style={{ color: 'var(--primary)' }} />
+                  </div>
+                  <div className="text-left">
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>List Mode</div>
+                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Classic spreadsheet-style project list</div>
+                  </div>
+                </div>
                 <div
-                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
-                  style={{ transform: listMode ? 'translateX(17px)' : 'translateX(2px)' }}
-                />
-              </div>
-            </button>
+                  className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ background: listMode ? 'var(--primary)' : 'var(--border-color)' }}
+                >
+                  <div
+                    className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                    style={{ transform: listMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                  />
+                </div>
+              </button>
+            </div>
 
-            {/* Hide completed toggle */}
-            <button
-              type="button"
-              onClick={() => { onHideCompletedChange?.(!hideCompleted); }}
-              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
-            >
-              <div className="flex items-start gap-2.5">
-                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'color-mix(in srgb, var(--success) 12%, transparent)' }}>
-                  <EyeOff size={16} style={{ color: 'var(--success)' }} />
-                </div>
-                <div className="text-left">
-                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>Hide Completed</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Completed tasks move to the Completed tab</div>
-                </div>
-              </div>
-              <div
-                className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
-                style={{ background: hideCompleted ? 'var(--primary)' : 'var(--border-color)' }}
+            <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border-color)' }}>
+              <p className="text-[10px] font-semibold uppercase tracking-wide px-2 pb-1" style={{ color: 'var(--text-tertiary)' }}>
+                Filtering
+              </p>
+              {/* Hide completed toggle */}
+              <button
+                type="button"
+                onClick={() => { onHideCompletedChange?.(!hideCompleted); }}
+                className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
               >
+                <div className="flex items-start gap-2.5">
+                  <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'var(--primary-light)' }}>
+                    <EyeOff size={16} style={{ color: 'var(--primary)' }} />
+                  </div>
+                  <div className="text-left">
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>Hide Completed</div>
+                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Completed tasks move to the Completed tab</div>
+                  </div>
+                </div>
                 <div
-                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
-                  style={{ transform: hideCompleted ? 'translateX(17px)' : 'translateX(2px)' }}
-                />
-              </div>
-            </button>
+                  className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ background: hideCompleted ? 'var(--primary)' : 'var(--border-color)' }}
+                >
+                  <div
+                    className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                    style={{ transform: hideCompleted ? 'translateX(17px)' : 'translateX(2px)' }}
+                  />
+                </div>
+              </button>
+            </div>
 
-            <div className="mt-1 pt-1 border-t" style={{ borderColor: 'var(--border-color)' }}>
+            <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border-color)' }}>
               <p className="text-[10px] px-2 pb-1" style={{ color: 'var(--text-tertiary)' }}>
                 This setting is saved automatically
               </p>
