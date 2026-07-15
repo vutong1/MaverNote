@@ -82,11 +82,11 @@ function DropdownPanel({
   return (
     <>
       <div
-        className="fixed inset-0 z-30 transition-opacity"
+        className="fixed inset-0 z-[9990] transition-opacity"
         style={{ background: 'color-mix(in srgb, var(--background) 35%, transparent)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
         onClick={onClose}
       />
-      <div className="mav-dropdown-panel absolute top-full left-0 mt-2 rounded-2xl z-40 min-w-[260px] context-menu-appear glass-surface-strong">
+      <div className="mav-dropdown-panel absolute top-full left-0 mt-2 rounded-2xl z-[9991] min-w-[260px] context-menu-appear glass-surface-strong">
         <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-color)]">
           <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>{title}</span>
           <button onClick={onClose} className="p-1 hover:bg-[var(--sidebar-hover)] rounded-lg transition-colors">
