@@ -423,10 +423,10 @@ function ReminderModal({
 
         {/* Urgency groups */}
         <div className="overflow-y-auto max-h-[56vh] px-5 py-4 space-y-4">
-          <AlertGroup title="🔴 Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
         </div>
 
         {/* Footer */}
@@ -479,10 +479,10 @@ function ReminderPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-          <AlertGroup title="🔴 Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟠 Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🟡 Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
-          <AlertGroup title="🔵 This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Overdue"          items={groups.overdue}  level="overdue"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Today / Tomorrow" items={groups.critical} level="danger"   onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="Next 3 days"      items={groups.warning}  level="warning"  onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
+          <AlertGroup title="This week"        items={groups.info}     level="info"     onDismiss={onDismiss} onSnooze={onSnooze} onComplete={onComplete} onTaskClick={onTaskClick} />
           {alerts.length === 0 && (
             <div className="text-center py-12" style={{ color: 'var(--text-tertiary)' }}>
               <AlarmClock size={28} className="mx-auto mb-2 opacity-30" />
@@ -523,7 +523,8 @@ function AlertGroup({
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] font-bold uppercase tracking-wide px-1" style={{ color: cfg.color }}>
+      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide px-1" style={{ color: cfg.color }}>
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: cfg.color }} aria-hidden />
         {title}
       </p>
       {items.map(alert => (

@@ -984,7 +984,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateTask, onOpenDoc
                           <button type="button" onClick={async () => {
                             await api.dependencies.delete(task.id, dep.id);
                             setDeps(prev => prev ? { ...prev, blocked_by: prev.blocked_by.filter(d => d.id !== dep.id) } : prev);
-                          }} className="text-[11px] text-red-500 hover:text-red-700 px-1">✕</button>
+                          }} className="text-red-500 hover:text-red-700 px-1" aria-label="Remove dependency"><X size={12} /></button>
                         </div>
                       ))}
                     </div>

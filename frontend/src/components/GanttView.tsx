@@ -3,7 +3,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Task, ColumnConfig } from '@/types';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { parseTaskDate } from '@/lib/task-buckets';
 
 interface GanttViewProps {
@@ -509,7 +509,7 @@ export default function GanttView({ tasks, onUpdateTask, columns, onUpdateCustom
               >
                 <span>{pct}%</span>
                 {pct === currentPct && (
-                  <span style={{ color: 'var(--primary)', fontWeight: 'bold' }}>✓</span>
+                  <Check size={13} strokeWidth={3} style={{ color: 'var(--primary)' }} aria-hidden />
                 )}
               </button>
             );

@@ -43,6 +43,7 @@ import {
   Square,
   Link,
   Timer,
+  Star,
 } from 'lucide-react';
 
 interface ProjectTaskTableProps {
@@ -1857,10 +1858,10 @@ function RatingCell({ value, onSave, max = 5 }: { value: string; onSave: (val: s
     <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
       {Array.from({ length: max }, (_, i) => i + 1).map((star) => (
         <button key={star} type="button"
-          className={`text-base leading-none transition-transform hover:scale-110 ${star <= (hover || current) ? 'text-amber-400' : 'text-[var(--border-color)]'}`}
+          className={`leading-none transition-transform hover:scale-110 ${star <= (hover || current) ? 'text-amber-400' : 'text-[var(--border-color)]'}`}
           onClick={(e) => { e.stopPropagation(); onSave(star === current ? '0' : String(star)); }}
           onMouseEnter={() => setHover(star)} onMouseLeave={() => setHover(0)}
-          aria-label={`${star} star`}>★</button>
+          aria-label={`${star} star`}><Star size={15} fill="currentColor" strokeWidth={0} /></button>
       ))}
     </div>
   );
@@ -3933,7 +3934,7 @@ export default function ProjectTaskTable({
                 { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-[var(--orange)]" />, label: 'Time Estimate' },
                 { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-[var(--purple)]" />, label: 'Dropdown List' },
                 { type: 'multi_select' as ColumnDataType, icon: <List size={14} className="text-pink-500" />, label: 'Multi-Select' },
-                { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[14px]">★</span>, label: 'Rating' },
+                { type: 'rating' as ColumnDataType, icon: <Star size={14} fill="currentColor" strokeWidth={0} className="text-amber-400" />, label: 'Rating' },
                 { type: 'progress' as ColumnDataType, icon: <span className="text-[11px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress' },
                 { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-purple-500 inline-block" />, label: 'Color Label' },
               ]).map((t) => (
@@ -3987,7 +3988,7 @@ export default function ProjectTaskTable({
                     { type: 'time_estimate' as ColumnDataType, icon: <Clock size={14} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
                     { type: 'dropdown' as ColumnDataType, icon: <List size={14} className="text-purple-500" />, label: 'Dropdown List', desc: 'Custom options with colors' },
                     { type: 'multi_select' as ColumnDataType, icon: <List size={14} className="text-pink-500" />, label: 'Multi-Select', desc: 'Multiple tags at once' },
-                    { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[14px]">★</span>, label: 'Rating', desc: 'Star rating (1–5)' },
+                    { type: 'rating' as ColumnDataType, icon: <Star size={14} fill="currentColor" strokeWidth={0} className="text-amber-400" />, label: 'Rating', desc: 'Star rating (1–5)' },
                     { type: 'progress' as ColumnDataType, icon: <span className="text-[11px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress', desc: '0–100% progress bar' },
                     { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-purple-500 inline-block" />, label: 'Color Label', desc: 'Color swatch picker' },
                   ]).map((t) => (

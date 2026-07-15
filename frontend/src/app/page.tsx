@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
+import { Bot, Asterisk } from 'lucide-react';
 import './landing.css';
 
 /* ─── Scroll-reveal hook ──────────────────────────────────────────── */
@@ -1156,9 +1157,9 @@ export default function LandingPage() {
         <Reveal delay={100}>
           <div className="landing-logos">
             {[
-              { name: 'Agentify', icon: '🤖' },
+              { name: 'Agentify', icon: <Bot size={16} aria-hidden /> },
               { name: 'Codify', icon: '◆' },
-              { name: 'Identify', icon: '✳' },
+              { name: 'Identify', icon: <Asterisk size={16} aria-hidden /> },
               { name: 'Flexify', icon: '◻' },
               { name: 'Landify', icon: '◈' },
             ].map((logo) => (

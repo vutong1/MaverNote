@@ -9,7 +9,7 @@ import {
   RefreshCw, Send, Loader2, Star, Award, Flame, CheckCircle2,
   Circle, AlertCircle, SkipForward, BookMarked, FileText,
   Upload, ChevronLeft, ThumbsUp, ThumbsDown, Minus, RotateCcw,
-  FlipHorizontal, Sparkles, Timer,
+  FlipHorizontal, Sparkles, Timer, Lightbulb,
 } from 'lucide-react';
 import type {
   StudySubject, StudyRoadmapNode, StudySession, QuizSet, QuizQuestion,
@@ -671,8 +671,8 @@ function QuizTab() {
         {isAnswered && (
           <div className="mt-4">
             {q.explanation && (
-              <div className="bg-blue-500/10 rounded-xl p-3 mb-3 text-sm text-blue-200 border border-blue-500/20">
-                💡 {q.explanation}
+              <div className="bg-blue-500/10 rounded-xl p-3 mb-3 text-sm text-blue-200 border border-blue-500/20 flex items-start gap-2">
+                <Lightbulb size={15} className="shrink-0 mt-0.5" aria-hidden /> <span>{q.explanation}</span>
               </div>
             )}
             <button onClick={handleNext} className="w-full py-2.5 rounded-xl bg-purple-600/20 text-purple-300 font-medium hover:bg-purple-600/30 transition-all">

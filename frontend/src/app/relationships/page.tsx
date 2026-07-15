@@ -13,6 +13,7 @@ import {
   Heart, TrendingUp, TrendingDown, AlertCircle,
   Filter, BarChart2, Loader2, ChevronDown, ChevronUp,
   UserCheck, Award, Flame, Handshake, Sparkles, MessageSquare, Cake,
+  LayoutGrid, List,
 } from 'lucide-react';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -1184,7 +1185,7 @@ function RelationshipsInner() {
                   <div style={{ display: 'flex', gap: 4 }}>
                     {(['grid', 'list'] as ViewMode[]).map(v => (
                       <button key={v} onClick={() => setViewMode(v)} style={{ padding: '7px 10px', borderRadius: 8, border: `1px solid ${viewMode === v ? 'var(--primary)' : 'var(--border-color)'}`, background: viewMode === v ? 'color-mix(in srgb, var(--primary) 10%, transparent)' : 'var(--sidebar-hover)', cursor: 'pointer', color: viewMode === v ? 'var(--primary)' : 'var(--text-tertiary)', fontSize: 12 }}>
-                        {v === 'grid' ? '⊞' : '☰'}
+                        {v === 'grid' ? <LayoutGrid size={13} /> : <List size={13} />}
                       </button>
                     ))}
                   </div>
