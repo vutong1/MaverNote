@@ -1393,7 +1393,7 @@ section > div {
 .modal-dialog-animate,
 [role="dialog"] {
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 97%, transparent), color-mix(in srgb, var(--surface-elevated) 94%, transparent)) !important;
+    linear-gradient(145deg, color-mix(in srgb, var(--card-bg-solid) 78%, transparent), color-mix(in srgb, var(--surface-elevated) 75%, transparent)) !important;
   -webkit-backdrop-filter: saturate(200%) blur(30px);
   backdrop-filter: saturate(200%) blur(30px);
   box-shadow:
