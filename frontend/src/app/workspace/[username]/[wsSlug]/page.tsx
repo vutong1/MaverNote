@@ -153,6 +153,7 @@ function WorkspaceInner() {
   const [filters, setFilters] = useState<FilterConfig[]>([]);
   const [sort, setSort] = useState<SortConfig | null>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
+  const [completedSort, setCompletedSort] = useState<SortConfig | null>(null);
   const [rowHeight, setRowHeight] = useState<'compact' | 'default' | 'comfortable'>('default');
   const [showAddTask, setShowAddTask] = useState(false);
   const [stats, setStats] = useState<{ total: number; completed: number; inProgress: number; stalled: number } | null>(null);
@@ -812,10 +813,20 @@ function WorkspaceInner() {
     return filteredTasks.filter((t) => t.status !== 'Completed');
   }, [filteredTasks, hideCompleted]);
 
-  const completedTasks = useMemo(
-    () => filteredTasks.filter((t) => t.status === 'Completed'),
-    [filteredTasks]
-  );
+  // The Completed tab is an independent view — it intentionally ignores the
+  // Project tab's Filter panel so tasks don't silently disappear when switching tabs.
+  const completedTasks = useMemo(() => {
+    const result = tasks.filter((t) => t.status === 'Completed');
+    if (completedSort) {
+      result.sort((a, b) => {
+        const aVal = getFieldValue(a, completedSort.field);
+        const bVal = getFieldValue(b, completedSort.field);
+        const cmp = aVal.localeCompare(bVal);
+        return completedSort.direction === 'asc' ? cmp : -cmp;
+      });
+    }
+    return result;
+  }, [tasks, completedSort, getFieldValue]);
 
   const groupedTasks = useMemo(() => {
     if (!groupBy) return null;
@@ -1058,6 +1069,8 @@ function WorkspaceInner() {
                     onAddSubtask={handleAddSubtask}
                     workspaceId={workspaceId}
                     userId={userId}
+                    sort={completedSort}
+                    onSortChange={setCompletedSort}
                   />
                 </div>
               ) : (
