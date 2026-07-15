@@ -23,6 +23,7 @@ import PreviewDashboard from '@/components/PreviewDashboard';
 import EisenhowerMatrix from '@/components/EisenhowerMatrix';
 import DeadlineView from '@/components/DeadlineView';
 import GanttView from '@/components/GanttView';
+import { CheckCircle2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useAuth } from '@/lib/auth-context';
@@ -1076,7 +1077,13 @@ function WorkspaceInner() {
               ) : (
                 <div className="flex-1 flex items-center justify-center">
                   <div className="flex flex-col items-center gap-2 text-center px-6">
-                    <span className="text-[28px]" aria-hidden>✅</span>
+                    <span
+                      className="flex items-center justify-center w-12 h-12 rounded-2xl"
+                      style={{ background: 'color-mix(in srgb, var(--success) 10%, transparent)' }}
+                      aria-hidden
+                    >
+                      <CheckCircle2 size={26} style={{ color: 'var(--success)' }} />
+                    </span>
                     <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>No completed tasks yet</span>
                     <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>Tasks you mark as Completed will show up here.</span>
                   </div>
