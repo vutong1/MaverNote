@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { api } from '@/lib/api';
 import type { Task } from '@/types';
-import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, ZoomIn, ZoomOut } from 'lucide-react';
+import { X, ChevronLeft, Calendar, CheckCircle2, Clock, AlertCircle, Circle, Settings, ZoomIn, ZoomOut } from 'lucide-react';
 
 // ── Config ───────────────────────────────────────────────────────────────────
 const LIFE_EXPECTANCY_DEFAULT = 90;
@@ -401,7 +401,7 @@ export default function LifeCalendarPage() {
           className="px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-xs font-medium hover:bg-[var(--bg-hover)] border border-[var(--border-color)] transition shrink-0"
           style={{ color: 'var(--text-secondary)' }}
         >
-          {isMobile ? <span style={{ fontSize: 14 }}>⚙</span> : 'Settings'}
+          {isMobile ? <Settings size={14} aria-label="Settings" /> : 'Settings'}
         </button>
       </div>
 

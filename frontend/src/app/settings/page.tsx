@@ -23,6 +23,8 @@ import {
   ShieldOff,
   Trash2,
   Menu,
+  Check,
+  AlertTriangle,
   PanelBottom,
   PanelTop,
   PanelLeft,
@@ -526,7 +528,7 @@ function SettingsInner() {
                         ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
                         : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
                     }`}>
-                      {generalMsg.isError ? '⚠️' : '✓'} {generalMsg.text}
+                      {generalMsg.isError ? <AlertTriangle size={13} className="shrink-0" aria-hidden /> : <Check size={13} strokeWidth={3} className="shrink-0" aria-hidden />} {generalMsg.text}
                     </div>
                   )}
                   <div className="flex items-center justify-between mb-4">
@@ -662,7 +664,7 @@ function SettingsInner() {
                       ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
                       : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
                   }`}>
-                    {notifMsg.toLowerCase().includes('fail') || notifMsg.toLowerCase().includes('error') ? '⚠️' : '✓'} {notifMsg}
+                    {notifMsg.toLowerCase().includes('fail') || notifMsg.toLowerCase().includes('error') ? <AlertTriangle size={13} className="shrink-0" aria-hidden /> : <Check size={13} strokeWidth={3} className="shrink-0" aria-hidden />} {notifMsg}
                   </div>
                 )}
               </div>
@@ -858,7 +860,7 @@ function SettingsInner() {
                       ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700'
                       : 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-700'
                   }`}>
-                    {profileMsg.toLowerCase().includes('fail') || profileMsg.toLowerCase().includes('error') ? '⚠️' : '✓'} {profileMsg}
+                    {profileMsg.toLowerCase().includes('fail') || profileMsg.toLowerCase().includes('error') ? <AlertTriangle size={13} className="shrink-0" aria-hidden /> : <Check size={13} strokeWidth={3} className="shrink-0" aria-hidden />} {profileMsg}
                   </div>
                 )}
               </div>

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ShieldCheck, CheckSquare } from 'lucide-react';
+import { ShieldCheck, CheckSquare, Check } from 'lucide-react';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -114,7 +114,7 @@ export default function PrivacyPolicy() {
                 'We never send unsolicited marketing emails.',
               ].map((item, i) => (
                 <li key={i} className="flex items-start gap-3 text-[15px]" style={{ color: 'var(--text-secondary)' }}>
-                  <span className="text-[#22c55e] font-bold mt-0.5 flex-shrink-0">✓</span>
+                  <Check size={16} strokeWidth={3} className="text-[#22c55e] mt-0.5 flex-shrink-0" aria-hidden />
                   {item}
                 </li>
               ))}

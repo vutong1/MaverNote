@@ -10,6 +10,7 @@ import {
   Wallet, Zap, ArrowUpRight, ArrowDownLeft,
   DollarSign, CreditCard, Repeat,
   BarChart3, PiggyBank, Flame, Info, Coins,
+  ShieldCheck, Siren,
 } from 'lucide-react';
 import {
   FinanceMoneyFormatProvider,
@@ -573,7 +574,7 @@ function HealthScore({ events, summary, jars, debts }: {
 
   const color = score >= 75 ? '#34c759' : score >= 50 ? '#ff9500' : '#ff3b30';
   const label = score >= 75 ? 'Healthy' : score >= 50 ? 'Fair' : score >= 25 ? 'At Risk' : 'Critical';
-  const emoji = score >= 75 ? '💪' : score >= 50 ? '⚠️' : score >= 25 ? '🚨' : '💥';
+  const ScoreIcon = score >= 75 ? ShieldCheck : score >= 50 ? AlertTriangle : score >= 25 ? Siren : Flame;
 
   // Arc SVG: 180° semicircle
   const r = 44, cx = 60, cy = 56, sw = 10;
@@ -585,7 +586,7 @@ function HealthScore({ events, summary, jars, debts }: {
   return (
     <div style={card}>
       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span>{emoji}</span> Financial Health Score
+        <ScoreIcon size={15} style={{ color, flexShrink: 0 }} aria-hidden /> Financial Health Score
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <svg width={120} height={70} style={{ flexShrink: 0 }}>

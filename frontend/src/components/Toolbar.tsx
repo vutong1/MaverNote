@@ -24,6 +24,7 @@ import {
   Bookmark,
   BookmarkPlus,
   Share2,
+  Star,
 } from 'lucide-react';
 import { ColumnConfig, ColumnDataType, DropdownOption, FilterConfig, SortConfig, ViewMode, SavedView } from '@/types';
 import { FileText, Clock, Calendar, List, Type, Hash, CheckSquare, Link, Timer } from 'lucide-react';
@@ -544,7 +545,7 @@ export default function Toolbar({
                           { type: 'time_estimate' as ColumnDataType, icon: <Clock size={13} className="text-orange-500" />, label: 'Time Estimate', desc: 'Hours / Days picker' },
                           { type: 'dropdown' as ColumnDataType, icon: <List size={13} className="text-purple-500" />, label: 'Dropdown', desc: 'Single-select with colors' },
                           { type: 'multi_select' as ColumnDataType, icon: <List size={13} className="text-pink-500" />, label: 'Multi-Select', desc: 'Multiple tags at once' },
-                          { type: 'rating' as ColumnDataType, icon: <span className="text-amber-400 leading-none text-[13px]">★</span>, label: 'Rating', desc: 'Star rating (1–5)' },
+                          { type: 'rating' as ColumnDataType, icon: <Star size={13} fill="currentColor" strokeWidth={0} className="text-amber-400" />, label: 'Rating', desc: 'Star rating (1–5)' },
                           { type: 'progress' as ColumnDataType, icon: <span className="text-[10px] font-bold text-blue-500 leading-none">%</span>, label: 'Progress', desc: '0–100% progress bar' },
                           { type: 'color_label' as ColumnDataType, icon: <span className="w-3 h-3 rounded-sm bg-purple-500 inline-block" />, label: 'Color Label', desc: 'Color swatch picker' },
                           { type: 'task' as ColumnDataType, icon: <FileText size={13} className="text-blue-500" />, label: 'Task Reference', desc: 'Linked task reference' },

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsLeft,
@@ -835,7 +836,7 @@ export default function Sidebar({
                       </div>
                       <span className="truncate flex-1">{ws.name}</span>
                       {currentWorkspace?.id === ws.id && (
-                        <span className="text-[10px] font-medium text-[var(--primary)]">✓</span>
+                        <Check size={12} strokeWidth={3} className="text-[var(--primary)] shrink-0" aria-hidden />
                       )}
                     </button>
                   ))}
