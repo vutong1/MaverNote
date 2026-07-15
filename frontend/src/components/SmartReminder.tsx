@@ -347,9 +347,15 @@ export default function SmartReminder() {
         />
       )}
 
-      {/* ── Layer 4: Toast stack ── */}
+      {/* ── Layer 4: Toast stack — anchored right below the floating badge ── */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-32 z-[56] flex flex-col gap-2 pointer-events-none" style={{ right: 'calc(1rem + var(--ceo-panel-width, 0px))', transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)' }}>
+        <div
+          className="fixed top-[112px] z-[56] flex flex-col gap-2 pointer-events-none"
+          style={{
+            right: 'calc(var(--dock-clearance-r, 0px) + var(--ceo-panel-width, 0px) + 16px)',
+            transition: 'right 0.38s cubic-bezier(0.34, 1.2, 0.64, 1)',
+          }}
+        >
           {toasts.map(alert => (
             <ReminderToast
               key={alert.key}
