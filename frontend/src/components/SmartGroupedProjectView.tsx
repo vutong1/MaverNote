@@ -39,6 +39,8 @@ type SmartGroupedProjectViewProps = {
   onReorderTasks?: (orderedIds: string[]) => void;
   workspaceId?: string;
   userId?: string;
+  /** Hide the Completed section entirely (View Settings → Hide Completed). */
+  hideCompleted?: boolean;
 };
 
 const BUCKET_META: Record<
@@ -316,10 +318,13 @@ export default function SmartGroupedProjectView({
   onReorderTasks,
   workspaceId,
   userId,
+  hideCompleted = false,
 }: SmartGroupedProjectViewProps) {
   const buckets = useMemo(() => splitSmartBuckets(tasks), [tasks]);
 
-  const sections: SmartBucketKey[] = ['overdue', 'today', 'upcoming', 'completed'];
+  const sections: SmartBucketKey[] = hideCompleted
+    ? ['overdue', 'today', 'upcoming']
+    : ['overdue', 'today', 'upcoming', 'completed'];
 
   const handleAddInBucket = useCallback(
     (key: SmartBucketKey) => {

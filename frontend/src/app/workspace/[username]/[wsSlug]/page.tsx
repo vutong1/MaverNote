@@ -68,7 +68,7 @@ function getPersistedViewMode(): ViewMode {
     try { localStorage.setItem('mavernote_view_mode', 'project'); } catch { /* ignore */ }
   }
   const stored = raw as ViewMode | null;
-  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix', 'deadline', 'gantt'].includes(stored)) return stored;
+  if (stored && ['project', 'today', 'calendar', 'kanban', 'preview', 'matrix', 'deadline', 'gantt', 'completed'].includes(stored)) return stored;
   return 'today';
 }
 
@@ -177,6 +177,10 @@ function WorkspaceInner() {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('mavernote_list_mode') === 'true';
   });
+  const [hideCompleted, setHideCompletedRaw] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('mavernote_hide_completed') === 'true';
+  });
 
   const setAdhdMode = useCallback((v: boolean) => {
     setAdhdModeRaw(v);
@@ -186,6 +190,11 @@ function WorkspaceInner() {
   const setListMode = useCallback((v: boolean) => {
     setListModeRaw(v);
     try { localStorage.setItem('mavernote_list_mode', String(v)); } catch { /* ignore */ }
+  }, []);
+
+  const setHideCompleted = useCallback((v: boolean) => {
+    setHideCompletedRaw(v);
+    try { localStorage.setItem('mavernote_hide_completed', String(v)); } catch { /* ignore */ }
   }, []);
 
   const setViewMode = useCallback((mode: ViewMode) => {
@@ -796,16 +805,27 @@ function WorkspaceInner() {
     return result;
   }, [tasks, filters, sort, getFieldValue]);
 
+  // Project view respects the "Hide Completed" view setting; other views keep the full list.
+  const projectViewTasks = useMemo(() => {
+    if (!hideCompleted) return filteredTasks;
+    return filteredTasks.filter((t) => t.status !== 'Completed');
+  }, [filteredTasks, hideCompleted]);
+
+  const completedTasks = useMemo(
+    () => filteredTasks.filter((t) => t.status === 'Completed'),
+    [filteredTasks]
+  );
+
   const groupedTasks = useMemo(() => {
     if (!groupBy) return null;
     const groups = new Map<string, Task[]>();
-    filteredTasks.forEach((t) => {
+    projectViewTasks.forEach((t) => {
       const key = getFieldValue(t, groupBy) || 'Unset';
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(t);
     });
     return groups;
-  }, [filteredTasks, groupBy, getFieldValue]);
+  }, [projectViewTasks, groupBy, getFieldValue]);
 
   const selectedCatName = useMemo(() => {
     if (!selectedCategory) return 'Master Hub';
@@ -921,6 +941,8 @@ function WorkspaceInner() {
                   if (v) { setListMode(true); setAdhdMode(false); }
                   else { setListMode(false); setAdhdMode(true); }
                 }}
+                hideCompleted={hideCompleted}
+                onHideCompletedChange={setHideCompleted}
                 workspaceId={workspaceId}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
@@ -931,7 +953,8 @@ function WorkspaceInner() {
 
             {viewMode === 'project' && !groupBy && !listMode && (
               <SmartGroupedProjectView
-                tasks={filteredTasks}
+                tasks={projectViewTasks}
+                hideCompleted={hideCompleted}
                 onUpdateTask={handleUpdateTask}
                 onDeleteTask={handleDeleteTask}
                 onBulkDeleteTasks={handleBulkDeleteTasks}
@@ -955,7 +978,7 @@ function WorkspaceInner() {
 
             {viewMode === 'project' && !groupBy && listMode && (
               <ProjectTaskTable
-                tasks={filteredTasks}
+                tasks={projectViewTasks}
                 onUpdateTask={handleUpdateTask}
                 onDeleteTask={handleDeleteTask}
                 onBulkDeleteTasks={handleBulkDeleteTasks}
@@ -1009,6 +1032,42 @@ function WorkspaceInner() {
                   </div>
                 ))}
               </div>
+            )}
+
+            {viewMode === 'completed' && (
+              completedTasks.length > 0 ? (
+                <div className="flex-1 flex flex-col min-h-0">
+                  <div className="px-5 py-2.5 border-b border-[var(--border-color)] flex items-center gap-2" style={{ background: 'var(--sidebar-hover)' }}>
+                    <span className="text-[12px] font-semibold" style={{ color: 'var(--success)', letterSpacing: '-0.01em' }}>Completed Tasks</span>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ color: 'var(--text-tertiary)', background: 'var(--border-color)' }}>{completedTasks.length}</span>
+                  </div>
+                  <ProjectTaskTable
+                    tasks={completedTasks}
+                    onUpdateTask={handleUpdateTask}
+                    onDeleteTask={handleDeleteTask}
+                    onBulkDeleteTasks={handleBulkDeleteTasks}
+                    columns={columns}
+                    onColumnsChange={setColumns}
+                    rowHeight={rowHeight}
+                    projectNames={projectNames}
+                    focusTaskId={focusTaskId}
+                    onOpenDetail={(id) => setTaskDetailId(id)}
+                    onUpdateCustomField={handleUpdateCustomField}
+                    assignableUsers={assignableUsers}
+                    onAddSubtask={handleAddSubtask}
+                    workspaceId={workspaceId}
+                    userId={userId}
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 flex items-center justify-center">
+                  <div className="flex flex-col items-center gap-2 text-center px-6">
+                    <span className="text-[28px]" aria-hidden>✅</span>
+                    <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>No completed tasks yet</span>
+                    <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>Tasks you mark as Completed will show up here.</span>
+                  </div>
+                </div>
+              )
             )}
 
             {viewMode === 'calendar' && (

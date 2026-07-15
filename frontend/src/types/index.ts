@@ -102,7 +102,7 @@ export type CategoryDropAction =
   | { kind: 'before'; siblingId: string }
   | { kind: 'after'; siblingId: string };
 
-export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt';
+export type ViewMode = 'project' | 'calendar' | 'kanban' | 'today' | 'preview' | 'matrix' | 'deadline' | 'gantt' | 'completed';
 
 export type ColumnDataType =
   | 'task'
