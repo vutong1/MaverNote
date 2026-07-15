@@ -53,6 +53,9 @@ interface ToolbarProps {
   /** List mode (classic project spreadsheet) vs ADHD grouped */
   listMode?: boolean;
   onListModeChange?: (val: boolean) => void;
+  /** Hide completed tasks from the project view (they stay in the Completed tab) */
+  hideCompleted?: boolean;
+  onHideCompletedChange?: (val: boolean) => void;
   /** Workspace ID — needed for saved-views CRUD */
   workspaceId?: string;
   /** Current search query string (with optional operators like status:X) */
@@ -112,6 +115,8 @@ export default function Toolbar({
   onAdhdModeChange,
   listMode = false,
   onListModeChange,
+  hideCompleted = false,
+  onHideCompletedChange,
   workspaceId,
   searchQuery = '',
   onSearchChange,
@@ -679,18 +684,18 @@ export default function Toolbar({
         <button
           onClick={() => setShowViewSettings(!showViewSettings)}
           className={`flex items-center gap-1.5 px-2.5 py-[6px] text-[12px] font-medium rounded-lg transition-colors ${
-            adhdMode || listMode ? '' : 'hover:bg-[var(--sidebar-hover)]'
+            adhdMode || listMode || hideCompleted ? '' : 'hover:bg-[var(--sidebar-hover)]'
           }`}
-          style={(adhdMode || listMode) ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
+          style={(adhdMode || listMode || hideCompleted) ? { color: 'var(--primary)', background: 'var(--primary-light)' } : { color: 'var(--text-secondary)' }}
         >
           <Settings2 size={13} />
           View Settings
-          {(adhdMode || listMode) && (
+          {(adhdMode || listMode || hideCompleted) && (
             <span
               className="text-white text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
               style={{ background: 'var(--primary)' }}
             >
-              {adhdMode && listMode ? '2' : '1'}
+              {(adhdMode ? 1 : 0) + (listMode ? 1 : 0) + (hideCompleted ? 1 : 0)}
             </span>
           )}
         </button>
@@ -747,6 +752,32 @@ export default function Toolbar({
                 <div
                   className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
                   style={{ transform: listMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                />
+              </div>
+            </button>
+
+            {/* Hide completed toggle */}
+            <button
+              type="button"
+              onClick={() => { onHideCompletedChange?.(!hideCompleted); }}
+              className="w-full flex items-center justify-between gap-3 px-2 py-2.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="flex items-center justify-center w-[30px] h-[30px] rounded-lg shrink-0" style={{ background: 'color-mix(in srgb, var(--success) 12%, transparent)' }}>
+                  <EyeOff size={16} style={{ color: 'var(--success)' }} />
+                </div>
+                <div className="text-left">
+                  <div className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>Hide Completed</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Completed tasks move to the Completed tab</div>
+                </div>
+              </div>
+              <div
+                className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                style={{ background: hideCompleted ? 'var(--primary)' : 'var(--border-color)' }}
+              >
+                <div
+                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                  style={{ transform: hideCompleted ? 'translateX(17px)' : 'translateX(2px)' }}
                 />
               </div>
             </button>
