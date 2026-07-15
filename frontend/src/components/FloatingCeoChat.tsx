@@ -563,7 +563,7 @@ export default function FloatingCeoChat() {
                     onBlur={() => setInputFocused(false)}
                     placeholder="Delegate to CEO..."
                     rows={1}
-                    className="resize-none px-3.5 py-2.5 text-[13px] leading-relaxed focus:outline-none bg-transparent"
+                    className="ceo-chat-mirrored-input resize-none px-3.5 py-2.5 text-[13px] leading-relaxed focus:outline-none bg-transparent"
                     style={{
                       gridArea: '1 / 1',
                       minHeight: '42px',

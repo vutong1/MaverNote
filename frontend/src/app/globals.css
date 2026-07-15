@@ -946,7 +946,7 @@ body.ceo-panel-open .fixed-header-full {
 }
 
 [data-theme="dark"] input,
-[data-theme="dark"] textarea,
+[data-theme="dark"] textarea:not(.ceo-chat-mirrored-input),
 [data-theme="dark"] select {
   background-color: var(--input-bg) !important;
   color: var(--text-primary) !important;
@@ -1480,9 +1480,17 @@ select:focus {
 }
 
 [data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-[data-theme="dark"] textarea,
+[data-theme="dark"] textarea:not(.ceo-chat-mirrored-input),
 [data-theme="dark"] select {
   background: color-mix(in srgb, var(--card-bg-solid) 72%, transparent) !important;
+}
+
+/* CEO chat's textarea intentionally renders transparent text over a mirror
+   layer for @-tag highlighting (see FloatingCeoChat.tsx) — the two global
+   dark-mode input rules above must never force an opaque color/background
+   onto it, or the mirror layer's text becomes invisible/obscured. */
+.ceo-chat-mirrored-input {
+  background: transparent !important;
 }
 
 .mav-study-page .bg-white\/3,
