@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 
 type LucideIcon = React.ComponentType<{ size: number; strokeWidth: number }>;
-type DockEdge = 'bottom' | 'top' | 'left' | 'right';
+export type DockEdge = 'bottom' | 'top' | 'left' | 'right';
 
 interface DockItem {
   Icon: LucideIcon;
@@ -41,7 +41,7 @@ interface DockItem {
   color?: string;
 }
 
-const DOCK_ITEMS: DockItem[] = [
+export const DOCK_ITEMS: DockItem[] = [
   { Icon: CalendarDays,    label: 'Life Calendar',  href: '/life-calendar',  color: '#af52de' },
   { Icon: Clock,           label: 'Time Visual',    href: '/time-visual',    color: '#5856d6' },
   { Icon: LayoutDashboard, label: 'Dashboard',      href: '/dashboard',      color: '#007aff' },
@@ -75,10 +75,26 @@ const EDGE_FLOAT = 8;
 const DOCK_HIDDEN_PATHS = new Set(['/login', '/register', '/workspaces', '/']);
 const VALID_DOCK_EDGES = new Set<DockEdge>(['bottom', 'top', 'left', 'right']);
 
-function readDockEdge(): DockEdge {
+/** Fired (window CustomEvent) whenever dock settings change — RightDock and the Settings page both listen. */
+export const DOCK_SETTINGS_EVENT = 'dock-settings-changed';
+export const DOCK_EDGE_KEY = 'dock_edge';
+export const DOCK_HIDDEN_ITEMS_KEY = 'dock_hidden_items';
+
+export function readDockEdge(): DockEdge {
   if (typeof window === 'undefined') return 'bottom';
-  const saved = localStorage.getItem('dock_edge');
+  const saved = localStorage.getItem(DOCK_EDGE_KEY);
   return VALID_DOCK_EDGES.has(saved as DockEdge) ? (saved as DockEdge) : 'bottom';
+}
+
+/** Set of item hrefs the user chose to hide from the dock. */
+export function readDockHiddenItems(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = JSON.parse(localStorage.getItem(DOCK_HIDDEN_ITEMS_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string') : []);
+  } catch {
+    return new Set();
+  }
 }
 
 // Continuous cosine falloff — matches macOS dock magnification curve.
@@ -271,6 +287,7 @@ export default function RightDock() {
   const [edge, setEdge] = useState<DockEdge>(() => {
     return readDockEdge();
   });
+  const [hiddenItems, setHiddenItems] = useState<Set<string>>(() => readDockHiddenItems());
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('right_dock_collapsed') === 'true';
@@ -327,6 +344,21 @@ export default function RightDock() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // React to dock settings changed elsewhere (Settings page → Dock section).
+  useEffect(() => {
+    function onSettingsChanged() {
+      setEdge(readDockEdge());
+      setHiddenItems(readDockHiddenItems());
+    }
+    window.addEventListener(DOCK_SETTINGS_EVENT, onSettingsChanged);
+    return () => window.removeEventListener(DOCK_SETTINGS_EVENT, onSettingsChanged);
+  }, []);
+
+  const visibleItems = useMemo(
+    () => DOCK_ITEMS.filter((item) => !hiddenItems.has(item.href)),
+    [hiddenItems]
+  );
+
   const isMobile = screenW < 640;
   const isSmall = screenW < 1024;
   // Smaller icons on mobile/tablet; no magnification on touch screens
@@ -363,10 +395,18 @@ export default function RightDock() {
 
   useEffect(() => {
     if (!mounted) return;
-    localStorage.setItem('dock_edge', edge);
+    localStorage.setItem(DOCK_EDGE_KEY, edge);
     restCentersRef.current = [];
     setCursorAxis(null);
+    // Keep other listeners (Settings page Dock section) in sync.
+    window.dispatchEvent(new CustomEvent(DOCK_SETTINGS_EVENT));
   }, [edge, mounted]);
+
+  // Rest-center snapshot is stale after items are shown/hidden.
+  useEffect(() => {
+    restCentersRef.current = [];
+    setCursorAxis(null);
+  }, [hiddenItems]);
 
   // Publish dock clearance as CSS custom properties so other fixed elements
   // (e.g. FloatingCeoChat) can position themselves to avoid the dock.
@@ -401,8 +441,8 @@ export default function RightDock() {
   if (dockHidden) return null;
 
   // Compute per-item scales from cursor position along dock axis.
-  // Total items = 1 (Home) + DOCK_ITEMS.length.
-  const totalItems = 1 + DOCK_ITEMS.length;
+  // Total items = 1 (Home) + visibleItems.length.
+  const totalItems = 1 + visibleItems.length;
   const scales: number[] = [];
   for (let i = 0; i < totalItems; i++) {
     const center = restCentersRef.current[i];
@@ -484,7 +524,7 @@ export default function RightDock() {
 
         {sep}
 
-        {DOCK_ITEMS.map((item, i) => {
+        {visibleItems.map((item, i) => {
           const idx = i + 1;
           const sz = effectiveBase * scales[idx];
           const isActive = pathname === item.href;
