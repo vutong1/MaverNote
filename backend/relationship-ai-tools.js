@@ -7,8 +7,8 @@ const { v4: uuidv4 } = require('uuid');
 
 // ── Tool Definitions ──────────────────────────────────────────────────────────
 
-function getRelationshipTools() {
-  return [
+function getRelationshipTools(toolsDisabled = []) {
+  const all = [
     {
       type: 'function',
       function: {
@@ -171,6 +171,8 @@ function getRelationshipTools() {
       },
     },
   ];
+  const disabled = new Set(toolsDisabled);
+  return all.filter(t => !disabled.has(t.function.name));
 }
 
 // ── Tool Execution ────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ const { getAssetsTools, executeAssetsTool, buildAssetsSystemPrompt } = require('
 const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tools');
 const { getStudyTools, executeStudyTool } = require('./study-ai-tools');
 const { getFocusModeTools, executeFocusModeTool, buildFocusModeSystemPrompt } = require('./focus-mode-ai-tools');
+const { encryptSecret, decryptSecret } = require('./secret-crypto');
 
 // Strip control characters (especially newlines) from strings interpolated into prompts.
 // This prevents prompt-injection via user-controlled fields embedded in template literals.
@@ -577,7 +578,22 @@ async function getAiConfig() {
   const row = await queryOne('SELECT value FROM app_settings WHERE key = $1', ['ai_config']);
   if (!row) return normalizeAiConfig({});
   try {
-    return normalizeAiConfig(JSON.parse(row.value));
+    const raw = JSON.parse(row.value);
+    // API key is encrypted at rest (openai_api_key_enc); decrypt into the
+    // in-memory plaintext field the rest of the codebase reads. Rows saved
+    // before encryption existed still carry plaintext openai_api_key — keep
+    // honoring it; the next setAiConfig() rewrites it encrypted.
+    if (raw && typeof raw === 'object' && raw.openai_api_key_enc) {
+      const plain = decryptSecret(raw.openai_api_key_enc);
+      if (plain === null) {
+        console.error('[ai-config] Failed to decrypt openai_api_key_enc (encryption key changed?). Treating as unset.');
+        raw.openai_api_key = '';
+      } else {
+        raw.openai_api_key = plain;
+      }
+      delete raw.openai_api_key_enc;
+    }
+    return normalizeAiConfig(raw);
   } catch {
     return normalizeAiConfig({});
   }
@@ -746,9 +762,15 @@ async function setAiConfig(patch) {
   if (patch.openai_api_key !== undefined) {
     next.openai_api_key = String(patch.openai_api_key).trim();
   }
+  // Never persist the API key in plaintext — store the AES-256-GCM ciphertext only.
+  const toStore = { ...next };
+  if (toStore.openai_api_key) {
+    toStore.openai_api_key_enc = encryptSecret(toStore.openai_api_key);
+  }
+  delete toStore.openai_api_key;
   await execute(
     'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value',
-    ['ai_config', JSON.stringify(next)]
+    ['ai_config', JSON.stringify(toStore)]
   );
   return getAiConfig();
 }
@@ -2894,10 +2916,22 @@ function resolveToolsForContext(context, cfg) {
     return getFinanceTools(disabled);
   }
   if (context?.assistant_mode === 'relationship') {
-    return getRelationshipTools();
+    let disabled = Array.isArray(cfg.tools_disabled_relationship) ? cfg.tools_disabled_relationship : [];
+    if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
+      const all = getRelationshipTools([]);
+      const allow = new Set(override.tools_allowed);
+      disabled = all.map(t => t.function.name).filter(n => !allow.has(n));
+    }
+    return getRelationshipTools(disabled);
   }
   if (context?.assistant_mode === 'assets') {
-    return getAssetsTools();
+    let disabled = Array.isArray(cfg.tools_disabled_assets) ? cfg.tools_disabled_assets : [];
+    if (override && Array.isArray(override.tools_allowed) && override.tools_allowed.length > 0) {
+      const all = getAssetsTools([]);
+      const allow = new Set(override.tools_allowed);
+      disabled = all.map(t => t.function.name).filter(n => !allow.has(n));
+    }
+    return getAssetsTools(disabled);
   }
   if (context?.assistant_mode === 'checklist') {
     return getChecklistTools();
