@@ -178,8 +178,9 @@ function WorkspaceInner() {
     return localStorage.getItem('mavernote_list_mode') === 'true';
   });
   const [hideCompleted, setHideCompletedRaw] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('mavernote_hide_completed') === 'true';
+    if (typeof window === 'undefined') return true;
+    const v = localStorage.getItem('mavernote_hide_completed');
+    return v === null ? true : v === 'true';
   });
 
   const setAdhdMode = useCallback((v: boolean) => {
