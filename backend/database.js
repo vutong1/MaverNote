@@ -469,6 +469,11 @@ CREATE INDEX IF NOT EXISTS idx_tasks_category_sort ON tasks(category_id, sort_or
 CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_fts ON tasks USING GIN(fts_vector);
+-- Supports "assigned_user_ids @> to_jsonb(<user>)" containment lookups
+-- (admin user-activity view, per-user task queries). jsonb_path_ops is smaller
+-- and faster than the default opclass for @> , which is all we use here.
+CREATE INDEX IF NOT EXISTS idx_tasks_assigned_gin ON tasks USING GIN(assigned_user_ids jsonb_path_ops);
+CREATE INDEX IF NOT EXISTS idx_tasks_created_by ON tasks(created_by) WHERE created_by <> '';
 CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(parent_id);
 CREATE INDEX IF NOT EXISTS idx_categories_parent_sort ON categories(parent_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_categories_workspace ON categories(workspace_id);
