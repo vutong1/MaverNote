@@ -122,6 +122,27 @@ function relativeFireMinuteKey(task, rem) {
   return vnKeyFromUtcMs(ms - off * 60 * 1000);
 }
 
+/**
+ * Resolve who should receive a task notification.
+ *
+ * Both the assignees AND the creator are notified — the creator owns the outcome
+ * and wants to know a deadline is closing even when someone else does the work
+ * (the Jira/Asana model). With nobody assigned, the creator is the only recipient.
+ *
+ * `emailMap` is Map<userId, notifyEmail> for the task's workspace, so a creator
+ * who has since left the workspace (or whose account is gone) resolves to nothing.
+ * Deduped by address, so a creator who assigned themselves gets one email, not two.
+ *
+ * @returns {string[]} de-duplicated recipient addresses
+ */
+function resolveTaskRecipients(task, emailMap) {
+  if (!emailMap || emailMap.size === 0) return [];
+  const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
+  const ids = assignedIds.map((id) => String(id)).filter(Boolean);
+  if (task.created_by) ids.push(String(task.created_by));
+  return [...new Set(ids.map((id) => emailMap.get(id)).filter(Boolean))];
+}
+
 function inferReminderType(rem) {
   if (rem.type) return rem.type;
   if (rem.date && rem.time) return 'absolute';
@@ -327,7 +348,7 @@ async function runReminderTick() {
     const firedAtMs = Date.now();
     await forEachWorkspaceWithOpenReminders(async (wsId) => {
       const [rows, wsRow, emailMembers] = await Promise.all([
-        queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders, assigned_user_ids FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]),
+        queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders, assigned_user_ids, created_by FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]),
         queryOne('SELECT name FROM workspaces WHERE id = $1', [wsId]),
         emailEnabled
           ? queryAll("SELECT u.id, COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND (u.email_notify != '' OR u.email != '')", [wsId])
@@ -352,10 +373,7 @@ async function runReminderTick() {
           // Email assigned users who have email_notify configured
           if (emailEnabled && memberEmailMap.size > 0) {
             try {
-              const assignedIds = Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [];
-              const recipients = (Array.isArray(assignedIds) ? assignedIds : [])
-                .map((id) => memberEmailMap.get(String(id)))
-                .filter(Boolean);
+              const recipients = resolveTaskRecipients(row, memberEmailMap);
               if (recipients.length > 0) {
                 const eventKey = task.estimate_deadline && Date.parse(task.estimate_deadline) < Date.now()
                   ? 'task.overdue'
@@ -596,15 +614,35 @@ function attachNotificationRoutes(app) {
 }
 
 /**
- * Daily deadline-approaching email job.
+ * Default deadline-approaching email job.
+ *
+ * Fires three tiers — 3 days, 1 day, and 6 hours — measured from the task's
+ * effective deadline *instant* (date + End Time, defaulting to 18:00 VN when no
+ * End Time is set), so the 6h tier is meaningful rather than pinned to a fixed
+ * wall-clock hour.
+ *
+ * Only tasks WITHOUT custom reminders get these defaults: a task whose Reminders
+ * column is populated is driven entirely by runReminderTick, so sending these too
+ * would double-notify.
  *
  * Design for minimal CPU/RAM:
- *  - Runs ONCE per day (8 AM VN) — not every minute
- *  - Single SQL query across ALL workspaces (no per-workspace loop)
+ *  - Single SQL query across ALL workspaces (no per-workspace loop), pre-filtered
+ *    to a narrow deadline_date window so the scan stays small
  *  - Bulk dedup check in one IN-clause query
- *  - No in-memory accumulation beyond the result set
  *  - Reuses existing reminder_delivery_log for dedup — no extra tables
  */
+
+/** Tier definitions: how far ahead of the deadline instant each email fires. */
+const DEADLINE_TIERS = [
+  { key: '3d', ms: 3 * 86_400_000, event: 'task.deadline_3d', daysLeft: 3 },
+  { key: '1d', ms: 1 * 86_400_000, event: 'task.deadline_1d', daysLeft: 1 },
+  { key: '6h', ms: 6 * 3_600_000,  event: 'task.deadline_6h', daysLeft: 0 },
+];
+
+/** How often the deadline job runs; a tier fires when "now" lands in this window. */
+const DEADLINE_TICK_MINUTES = 15;
+const DEADLINE_WINDOW_MS = DEADLINE_TICK_MINUTES * 60 * 1000;
+
 async function runDeadlineApproachingTick() {
   const settings = await loadSettingsTick();
   if (settings.email_enabled !== '1') return;
@@ -623,7 +661,6 @@ async function runDeadlineApproachingTick() {
     return;
   }
   try {
-  // Compute today+1 and today+3 in VN timezone as DD/MM/YYYY strings
   const vnDateFmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
   });
@@ -634,23 +671,43 @@ async function runDeadlineApproachingTick() {
   };
   const MS_DAY = 86_400_000;
   const now = Date.now();
-  const date1d = toDMY(now + MS_DAY);
-  const date3d = toDMY(now + 3 * MS_DAY);
 
-  // One query: all incomplete tasks whose effective deadline is 1 or 3 days out
-  const tasks = await queryAll(
-    `SELECT t.id, t.title, t.assigned_user_ids, t.workspace_id, w.name AS workspace_name,
+  // Candidate dates: any task whose deadline DATE could host a tier boundary right
+  // now. The widest tier is 3 days, and End Time shifts the instant within a day,
+  // so today..today+4 covers every possibility.
+  const candidateDates = [0, 1, 2, 3, 4].map((d) => toDMY(now + d * MS_DAY));
+
+  // Pull incomplete tasks on those dates that have NO custom reminders — tasks with
+  // reminders are handled by runReminderTick and must not be double-notified.
+  const rows = await queryAll(
+    `SELECT t.id, t.title, t.assigned_user_ids, t.created_by, t.workspace_id, w.name AS workspace_name,
             COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) AS deadline,
-            CASE WHEN COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1 THEN '1d' ELSE '3d' END AS days_key
+            t.end_time
      FROM tasks t
      JOIN workspaces w ON w.id = t.workspace_id
      WHERE t.status != 'Completed'
-       AND (
-         COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $1
-         OR COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = $2
-       )`,
-    [date1d, date3d],
+       AND (t.reminders IS NULL OR t.reminders = '[]'::jsonb)
+       AND COALESCE(NULLIF(t.estimate_deadline, ''), t.end_date) = ANY($1::text[])
+     LIMIT 20000`,
+    [candidateDates],
   );
+  if (rows.length === 0) return;
+
+  // Resolve each task's deadline instant (date + End Time, default 18:00 VN) and
+  // keep only those where a tier boundary falls inside the current tick window.
+  const tasks = [];
+  for (const row of rows) {
+    const deadlineMs = dmyTimeToMsVN(row.deadline, row.end_time);
+    if (deadlineMs == null) continue;
+    const lead = deadlineMs - now;
+    if (lead <= 0) continue; // already past due — overdue mail is runReminderTick's job
+    for (const tier of DEADLINE_TIERS) {
+      if (lead <= tier.ms && lead > tier.ms - DEADLINE_WINDOW_MS) {
+        tasks.push({ ...row, days_key: tier.key, tier });
+        break; // most-urgent matching tier only
+      }
+    }
+  }
   if (tasks.length === 0) return;
 
   // Bulk dedup: which tasks already got an email this cycle?
@@ -666,9 +723,11 @@ async function runDeadlineApproachingTick() {
   if (pending.length === 0) return;
 
   // Pre-check event enabled status once (avoids a DB query per task in the loop)
-  const is1dEnabled = await isEmailEventEnabled('task.deadline_1d');
-  const is3dEnabled = await isEmailEventEnabled('task.deadline_3d');
-  if (!is1dEnabled && !is3dEnabled) return;
+  const tierEnabled = new Map();
+  for (const tier of DEADLINE_TIERS) {
+    tierEnabled.set(tier.key, await isEmailEventEnabled(tier.event));
+  }
+  if (![...tierEnabled.values()].some(Boolean)) return;
 
   // Load emails for all relevant workspaces in one query.
   // Use COALESCE(email_notify, email) so users without a separate notify address
@@ -690,28 +749,30 @@ async function runDeadlineApproachingTick() {
     wsEmailMap.get(r.workspace_id).set(r.user_id, r.notify_email);
   }
 
-  let sent1d = 0, sent3d = 0;
+  const sentByTier = { '3d': 0, '1d': 0, '6h': 0 };
   const firedAtMs = Date.now();
 
   for (const task of pending) {
     const memberMap = wsEmailMap.get(task.workspace_id);
     if (!memberMap || memberMap.size === 0) continue;
 
-    const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
-    const recipients = assignedIds.map((id) => memberMap.get(String(id))).filter(Boolean);
+    const recipients = resolveTaskRecipients(task, memberMap);
     if (recipients.length === 0) continue;
 
-    const daysLeft = task.days_key === '1d' ? 1 : 3;
-    const eventEnabled = daysLeft === 1 ? is1dEnabled : is3dEnabled;
-    if (!eventEnabled) continue;
+    const tier = task.tier;
+    if (!tierEnabled.get(tier.key)) continue;
 
     try {
       const emailSent = await sendEmailEvent(
-        daysLeft === 1 ? 'task.deadline_1d' : 'task.deadline_3d',
+        tier.event,
         {
           to: recipients,
           template: 'taskDeadlineApproaching',
-          data: { taskTitle: task.title, workspaceName: task.workspace_name, deadline: task.deadline, daysLeft },
+          data: {
+            taskTitle: task.title, workspaceName: task.workspace_name,
+            deadline: task.end_time ? `${task.deadline} ${task.end_time}` : task.deadline,
+            daysLeft: tier.daysLeft, tier: tier.key,
+          },
         },
       );
       // Only record dedup when the email was actually delivered.
@@ -722,15 +783,16 @@ async function runDeadlineApproachingTick() {
           'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
           [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
         );
-        if (daysLeft === 1) sent1d++; else sent3d++;
+        sentByTier[tier.key]++;
       }
     } catch (e) {
       console.error('[notifications] deadline email error:', e.message);
     }
   }
 
-  if (sent1d + sent3d > 0) {
-    console.log(`[notifications] Deadline emails sent — 1d: ${sent1d}, 3d: ${sent3d}`);
+  const totalSent = sentByTier['3d'] + sentByTier['1d'] + sentByTier['6h'];
+  if (totalSent > 0) {
+    console.log(`[notifications] Deadline emails sent — 3d: ${sentByTier['3d']}, 1d: ${sentByTier['1d']}, 6h: ${sentByTier['6h']}`);
   }
   } finally {
     if (lockHeld) {
@@ -744,9 +806,11 @@ function startReminderScheduler() {
     try { await runReminderTick(); } catch (e) { console.error('[notifications] tick error:', e); }
   });
 
-  // ── Deadline approach reminders: runs once daily at 08:00 VN time ──────────
-  // Efficient: 1 SQL query for all workspaces; dedup via reminder_delivery_log
-  schedule.scheduleJob({ rule: '0 8 * * *', tz: VN_TZ }, async () => {
+  // ── Default deadline reminders (3d / 1d / 6h before End Time) ──────────────
+  // Runs every 15 min so the 6h tier can fire relative to the task's End Time
+  // instead of a fixed wall-clock hour. Still 1 SQL query for all workspaces,
+  // narrowed by deadline date; dedup via reminder_delivery_log.
+  schedule.scheduleJob({ rule: `*/${DEADLINE_TICK_MINUTES} * * * *`, tz: VN_TZ }, async () => {
     try { await runDeadlineApproachingTick(); } catch (e) { console.error('[notifications] deadline tick error:', e); }
   });
   // Prune old delivery log entries every 6 hours
@@ -765,7 +829,7 @@ function startReminderScheduler() {
     try {
       const now = new Date();
       const vnNow = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const recurringTasks = await queryAll("SELECT id, title, priority, time_to_do, work_for, assignees, notes, estimate_deadline, description, category_id, workspace_id, recurrence FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
+      const recurringTasks = await queryAll("SELECT id, title, priority, time_to_do, work_for, assignees, notes, estimate_deadline, description, category_id, workspace_id, recurrence, assigned_user_ids, created_by FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
       for (const task of recurringTasks) {
         let rule;
         try { rule = typeof task.recurrence === 'string' ? JSON.parse(task.recurrence) : task.recurrence; } catch { continue; }
@@ -792,13 +856,18 @@ function startReminderScheduler() {
             if (already) return;
             const maxNum = await client.queryOne('SELECT COALESCE(MAX(task_number), 0) + 1 as next_num, COALESCE(MAX(sort_order), 0) + 1 as next_ord FROM tasks WHERE workspace_id = $1', [task.workspace_id]);
             await client.execute(
-              `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,start_datetime,end_datetime,reminders,workspace_id,parent_task_id,recurrence)
-               VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,'',$16,$17,$18,'')`,
+              // Inherit assignees + creator from the parent so each spawned instance
+              // still has notification recipients (an instance with neither would
+              // silently never remind anyone).
+              `INSERT INTO tasks (id,task_number,title,priority,status,time_to_do,work_for,assignees,notes,estimate_deadline,end_date,description,category_id,sort_order,custom_fields,start_date,start_time,end_time,start_datetime,end_datetime,reminders,workspace_id,parent_task_id,recurrence,assigned_user_ids,created_by)
+               VALUES ($1,$2,$3,$4,'Todo',$5,$6,$7,$8,$9,'',$10,$11,$12,'{}'::jsonb,$13,$14,'',$15,'',$16,$17,$18,'',$19,$20)`,
               [uuidv4(), maxNum.next_num, task.title, task.priority, task.time_to_do || '', task.work_for || '',
                task.assignees || '', task.notes || '', task.estimate_deadline || '',
                task.description || '', task.category_id, maxNum.next_ord, todayDMY, vnTime,
                `${todayDMY} ${vnTime}`,
-               '[]', task.workspace_id, task.id]);
+               '[]', task.workspace_id, task.id,
+               JSON.stringify(Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : []),
+               task.created_by || '']);
             spawned = true;
             // Estimate storage for the spawned row (mirrors server.js create accounting shape)
             spawnedBytes = Buffer.byteLength(JSON.stringify({
