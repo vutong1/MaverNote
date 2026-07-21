@@ -198,6 +198,24 @@ export interface User {
   totp_enabled?: 0 | 1;
 }
 
+/** Admin-only support view of a single user's workspaces, projects and tasks. */
+export interface AdminUserActivity {
+  user: { id: string; email: string; name: string };
+  workspaces: Array<{
+    id: string; name: string; slug: string | null; role: string; is_owner: boolean;
+  }>;
+  projects: Array<{
+    id: string; name: string; workspace_id: string;
+    task_count: number; completed_count: number;
+  }>;
+  tasks: Array<{
+    id: string; task_number: number; title: string; status: string; priority: string;
+    workspace_id: string; estimate_deadline: string; end_date: string; end_time: string;
+    updated_at: string; is_creator: boolean; reminder_count: number;
+  }>;
+  taskCounts: { total: number; completed: number; open: number };
+}
+
 export interface AdminStats {
   totalUsers: number;
   approvedUsers: number;
