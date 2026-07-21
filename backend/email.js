@@ -46,6 +46,29 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Brand tokens — mirror the app's light-theme CSS variables in
+ * frontend/src/app/globals.css so email matches the product.
+ * Email clients strip <style> and CSS vars, so these are inlined literals;
+ * keep them in sync with globals.css by hand.
+ */
+const C = {
+  primary: '#007aff',       // --primary
+  primaryDark: '#0062cc',   // darker stop for the header gradient
+  bg: '#f5f5f7',            // --background
+  card: '#ffffff',          // --card-bg-solid
+  text: '#1d1d1f',          // --text-primary
+  textSecondary: '#86868b', // --text-secondary
+  textTertiary: '#aeaeb2',  // --text-tertiary
+  border: '#e5e5e7',        // --border-color, flattened (email has no alpha blending)
+  surface: '#fafafa',       // subtle fill for callout blocks
+  danger: '#ff3b30',        // --danger
+  success: '#34c759',       // --success
+  warning: '#ff9f0a',       // --warning
+};
+
+const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Roboto,'Helvetica Neue',sans-serif";
+
 function baseHtml(title, body) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -54,16 +77,16 @@ function baseHtml(title, body) {
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${esc(title)}</title>
 </head>
-<body style="margin:0;padding:32px 16px;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
-    <div style="background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 100%);padding:28px 32px">
-      <h1 style="margin:0;color:#fff;font-size:20px;font-weight:700;letter-spacing:-.3px">MaverNote</h1>
-      <p style="margin:4px 0 0;color:rgba(255,255,255,.75);font-size:13px">${esc(title)}</p>
+<body style="margin:0;padding:32px 16px;background:${C.bg};font-family:${FONT};-webkit-font-smoothing:antialiased">
+  <div style="max-width:560px;margin:0 auto;background:${C.card};border:1px solid ${C.border};border-radius:18px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06)">
+    <div style="background:linear-gradient(135deg,${C.primary} 0%,${C.primaryDark} 100%);padding:28px 32px">
+      <h1 style="margin:0;color:#fff;font-size:21px;font-weight:600;letter-spacing:-.4px">MaverNote</h1>
+      <p style="margin:5px 0 0;color:rgba(255,255,255,.82);font-size:13px;letter-spacing:-.1px">${esc(title)}</p>
     </div>
     <div style="padding:32px">
       ${body}
     </div>
-    <div style="padding:16px 32px;background:#f9fafb;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af;text-align:center">
+    <div style="padding:18px 32px;background:${C.bg};border-top:1px solid ${C.border};font-size:11px;color:${C.textTertiary};text-align:center;letter-spacing:-.05px">
       MaverNote &middot; Automated notification &middot; Do not reply to this email
     </div>
   </div>
@@ -71,7 +94,7 @@ function baseHtml(title, body) {
 </html>`;
 }
 
-const BTN = 'display:inline-block;background:#6366f1;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px';
+const BTN = `display:inline-block;background:${C.primary};color:#fff;padding:12px 28px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;letter-spacing:-.2px`;
 const TAG = (color) => `display:inline-block;background:${color};color:#fff;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;letter-spacing:.3px`;
 
 // ─── Email templates ──────────────────────────────────────────────────────────
@@ -85,13 +108,13 @@ const TEMPLATES = {
       subject: 'Reset your MaverNote password',
       text: `Hi ${userName},\n\nClick below to reset your MaverNote password (expires in ${expiryHours} hour):\n${resetUrl}\n\nIf you didn't request this, ignore this email.`,
       html: baseHtml('Reset Your Password', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Reset your password</p>
-        <p style="color:#6b7280;margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, we received a request to reset your MaverNote password.</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">Reset your password</p>
+        <p style="color:${C.textSecondary};margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, we received a request to reset your MaverNote password.</p>
         <p style="text-align:center;margin:0 0 24px">
           <a href="${resetUrl}" style="${BTN}">Reset Password</a>
         </p>
-        <p style="font-size:12px;color:#9ca3af;margin:0 0 8px">This link expires in <strong>${expiryHours} hour</strong>. If you didn't request a reset, no action is needed.</p>
-        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(resetUrl)}</p>
+        <p style="font-size:12px;color:${C.textTertiary};margin:0 0 8px">This link expires in <strong>${expiryHours} hour</strong>. If you didn't request a reset, no action is needed.</p>
+        <p style="font-size:11px;color:${C.textTertiary};word-break:break-all">${esc(resetUrl)}</p>
       `),
       category: 'Password Reset',
     };
@@ -104,23 +127,23 @@ const TEMPLATES = {
     const roleLabel = { owner: 'Owner', admin: 'Admin', member: 'Member', viewer: 'Viewer' }[role] || esc(role);
     const expiryText = expiryDays ? `\n\nExpires in ${expiryDays} days.` : '';
     const expiryHtml = expiryDays
-      ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">Expires in <strong>${expiryDays} days</strong>. Sign in with the invited email address to accept.</p>`
-      : `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">You now have access to this workspace.</p>`;
+      ? `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 4px">Expires in <strong>${expiryDays} days</strong>. Sign in with the invited email address to accept.</p>`
+      : `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 4px">You now have access to this workspace.</p>`;
     return {
       subject: `${inviterName || 'Someone'} invited you to "${workspaceName}" on MaverNote`,
       text: `${inviterName || 'A team member'} invited you to join workspace "${workspaceName}" as ${roleLabel}.\n\nOpen: ${acceptUrl}${expiryText}`,
       html: baseHtml('Workspace Invitation', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">You've been invited!</p>
-        <p style="color:#6b7280;margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to collaborate on</p>
-        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin:0 0 20px;text-align:center">
-          <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 6px">${esc(workspaceName)}</p>
-          <span style="${TAG('#6366f1')}">${esc(roleLabel)}</span>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">You've been invited!</p>
+        <p style="color:${C.textSecondary};margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to collaborate on</p>
+        <div style="background:${C.surface};border:1px solid ${C.border};border-radius:10px;padding:16px;margin:0 0 20px;text-align:center">
+          <p style="font-size:18px;font-weight:700;color:${C.text};margin:0 0 6px">${esc(workspaceName)}</p>
+          <span style="${TAG(C.primary)}">${esc(roleLabel)}</span>
         </div>
         <p style="text-align:center;margin:0 0 20px">
           <a href="${acceptUrl}" style="${BTN}">Accept Invitation</a>
         </p>
         ${expiryHtml}
-        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(acceptUrl)}</p>
+        <p style="font-size:11px;color:${C.textTertiary};word-break:break-all">${esc(acceptUrl)}</p>
       `),
       category: 'Workspace Invite',
     };
@@ -135,8 +158,8 @@ const TEMPLATES = {
       subject: 'Your MaverNote account is approved — welcome!',
       text: `Hi ${userName},\n\nYour MaverNote account has been approved. You can now sign in.\n\n${url}`,
       html: baseHtml('Account Approved', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">You're approved! 🎉</p>
-        <p style="color:#6b7280;margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, an administrator has approved your MaverNote account. Welcome aboard!</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">You're approved! 🎉</p>
+        <p style="color:${C.textSecondary};margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, an administrator has approved your MaverNote account. Welcome aboard!</p>
         <p style="text-align:center;margin:0 0 16px">
           <a href="${url}" style="${BTN}">Sign In Now</a>
         </p>
@@ -154,16 +177,16 @@ const TEMPLATES = {
       subject: `New user pending approval: ${userEmail}`,
       text: `A new user registered and is awaiting your approval.\n\nName: ${userName}\nEmail: ${userEmail}\n\nReview at: ${url}`,
       html: baseHtml('New User Pending Approval', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">New Registration</p>
-        <p style="color:#6b7280;margin:0 0 16px">A new user signed up and needs your approval:</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">New Registration</p>
+        <p style="color:${C.textSecondary};margin:0 0 16px">A new user signed up and needs your approval:</p>
         <table style="width:100%;border-collapse:collapse;margin:0 0 20px">
           <tr>
-            <td style="padding:8px 0;color:#9ca3af;font-size:13px;width:70px">Name</td>
-            <td style="padding:8px 0;font-weight:600;color:#111827;font-size:13px">${esc(userName)}</td>
+            <td style="padding:8px 0;color:${C.textTertiary};font-size:13px;width:70px">Name</td>
+            <td style="padding:8px 0;font-weight:600;color:${C.text};font-size:13px">${esc(userName)}</td>
           </tr>
-          <tr style="border-top:1px solid #f3f4f6">
-            <td style="padding:8px 0;color:#9ca3af;font-size:13px">Email</td>
-            <td style="padding:8px 0;font-weight:600;color:#111827;font-size:13px">${esc(userEmail)}</td>
+          <tr style="border-top:1px solid ${C.bg}">
+            <td style="padding:8px 0;color:${C.textTertiary};font-size:13px">Email</td>
+            <td style="padding:8px 0;font-weight:600;color:${C.text};font-size:13px">${esc(userEmail)}</td>
           </tr>
         </table>
         <p style="text-align:center;margin:0 0 16px">
@@ -180,19 +203,19 @@ const TEMPLATES = {
   taskReminder({ taskTitle, workspaceName, deadline, reminderNote }) {
     const appUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const deadlineHtml = deadline
-      ? `<p style="font-size:13px;color:#ef4444;font-weight:600;margin:4px 0 0">⏰ Deadline: ${esc(deadline)}</p>`
+      ? `<p style="font-size:13px;color:${C.danger};font-weight:600;margin:4px 0 0">⏰ Deadline: ${esc(deadline)}</p>`
       : '';
     const noteHtml = reminderNote
-      ? `<p style="font-size:12px;color:#6b7280;margin:4px 0 0;font-style:italic">${esc(reminderNote)}</p>`
+      ? `<p style="font-size:12px;color:${C.textSecondary};margin:4px 0 0;font-style:italic">${esc(reminderNote)}</p>`
       : '';
     return {
       subject: `Reminder: "${taskTitle}"${deadline ? ` — due ${deadline}` : ''}`,
       text: `Task reminder: "${taskTitle}"${workspaceName ? ` (${workspaceName})` : ''}${deadline ? `\nDeadline: ${deadline}` : ''}\n\nOpen MaverNote: ${appUrl}`,
       html: baseHtml('Task Reminder', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Task Reminder</p>
-        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-left:4px solid #6366f1;border-radius:8px;padding:16px;margin:0 0 20px">
-          <p style="font-size:15px;font-weight:600;color:#111827;margin:0 0 4px">${esc(taskTitle)}</p>
-          ${workspaceName ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 2px">Workspace: ${esc(workspaceName)}</p>` : ''}
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">Task Reminder</p>
+        <div style="background:${C.surface};border:1px solid ${C.border};border-left:4px solid ${C.primary};border-radius:8px;padding:16px;margin:0 0 20px">
+          <p style="font-size:15px;font-weight:600;color:${C.text};margin:0 0 4px">${esc(taskTitle)}</p>
+          ${workspaceName ? `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 2px">Workspace: ${esc(workspaceName)}</p>` : ''}
           ${deadlineHtml}
           ${noteHtml}
         </div>
@@ -211,17 +234,17 @@ const TEMPLATES = {
   taskDeadlineApproaching({ taskTitle, workspaceName, deadline, daysLeft, tier }) {
     const appUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const key = tier || (daysLeft === 1 ? '1d' : '3d');
-    const urgentColor = key === '6h' ? '#dc2626' : key === '1d' ? '#ef4444' : '#f59e0b';
+    const urgentColor = key === '6h' ? C.danger : key === '1d' ? '#ff6b30' : C.warning;
     const urgentLabel = key === '6h' ? '🔥 Due in 6 Hours' : key === '1d' ? '⚡ Due Tomorrow' : '⏳ Due in 3 Days';
     const subjectTag = key === '6h' ? 'due in 6 HOURS' : key === '1d' ? 'due TOMORROW' : 'due in 3 days';
     return {
       subject: `"${taskTitle}" is ${subjectTag}${deadline ? ` (${deadline})` : ''}`,
       text: `Deadline reminder: "${taskTitle}"${workspaceName ? ` (${workspaceName})` : ''}\nDeadline: ${deadline}\nTime left: ${key === '6h' ? '6 hours' : key === '1d' ? '1 day' : '3 days'}\n\nOpen MaverNote: ${appUrl}`,
       html: baseHtml('Deadline Approaching', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Deadline Approaching</p>
-        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-left:4px solid ${urgentColor};border-radius:8px;padding:16px;margin:0 0 20px">
-          <p style="font-size:15px;font-weight:600;color:#111827;margin:0 0 6px">${esc(taskTitle)}</p>
-          ${workspaceName ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 4px">Workspace: ${esc(workspaceName)}</p>` : ''}
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">Deadline Approaching</p>
+        <div style="background:${C.surface};border:1px solid ${C.border};border-left:4px solid ${urgentColor};border-radius:8px;padding:16px;margin:0 0 20px">
+          <p style="font-size:15px;font-weight:600;color:${C.text};margin:0 0 6px">${esc(taskTitle)}</p>
+          ${workspaceName ? `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 4px">Workspace: ${esc(workspaceName)}</p>` : ''}
           <span style="${TAG(urgentColor)}">${urgentLabel}</span>
           ${deadline ? `<p style="font-size:13px;color:${urgentColor};font-weight:600;margin:8px 0 0">📅 ${esc(deadline)}</p>` : ''}
         </div>
@@ -241,10 +264,10 @@ const TEMPLATES = {
       subject: 'MaverNote Email Integration — Test Successful',
       text: `This is a test email from MaverNote. Your email integration is working correctly!\n\nSent to: ${recipientEmail}`,
       html: baseHtml('Email Test', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">It works! ✓</p>
-        <p style="color:#6b7280;margin:0 0 16px">Your MaverNote email integration is configured and working correctly.</p>
-        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px;margin:0 0 16px">
-          <p style="margin:0;color:#166534;font-size:13px">✓ Email delivered to <strong>${esc(recipientEmail)}</strong></p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">It works! ✓</p>
+        <p style="color:${C.textSecondary};margin:0 0 16px">Your MaverNote email integration is configured and working correctly.</p>
+        <div style="background:#f2fbf5;border:1px solid #c6efd4;border-radius:8px;padding:14px;margin:0 0 16px">
+          <p style="margin:0;color:#1c7a43;font-size:13px">✓ Email delivered to <strong>${esc(recipientEmail)}</strong></p>
         </div>
       `),
       category: 'Test',
@@ -258,16 +281,16 @@ const TEMPLATES = {
       subject: `${inviterName || 'Someone'} invited you to collaborate on "${targetName}"`,
       text: `${inviterName || 'A team member'} invited you to collaborate on ${typeLabel} "${targetName}" as ${roleLabel}.\n\nOpen: ${openUrl}`,
       html: baseHtml('Collaboration Invitation', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">You've been invited to collaborate</p>
-        <p style="color:#6b7280;margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to this ${esc(typeLabel)}:</p>
-        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin:0 0 20px;text-align:center">
-          <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 6px">${esc(targetName)}</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">You've been invited to collaborate</p>
+        <p style="color:${C.textSecondary};margin:0 0 16px"><strong>${esc(inviterName || 'A team member')}</strong> invited you to this ${esc(typeLabel)}:</p>
+        <div style="background:${C.surface};border:1px solid ${C.border};border-radius:10px;padding:16px;margin:0 0 20px;text-align:center">
+          <p style="font-size:18px;font-weight:700;color:${C.text};margin:0 0 6px">${esc(targetName)}</p>
           <span style="${TAG('#0ea5e9')}">${esc(roleLabel)}</span>
         </div>
         <p style="text-align:center;margin:0 0 20px">
           <a href="${openUrl}" style="${BTN}">Open in MaverNote</a>
         </p>
-        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(openUrl)}</p>
+        <p style="font-size:11px;color:${C.textTertiary};word-break:break-all">${esc(openUrl)}</p>
       `),
       category: 'Collaboration',
     };
@@ -278,11 +301,11 @@ const TEMPLATES = {
       subject: 'Verify your MaverNote email',
       text: `Hi ${userName},\n\nVerify your MaverNote email address:\n${verifyUrl}\n\nThis link expires in ${expiryHours} hours.`,
       html: baseHtml('Verify Email', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">Verify your email</p>
-        <p style="color:#6b7280;margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, confirm this email address to finish setting up MaverNote.</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">Verify your email</p>
+        <p style="color:${C.textSecondary};margin:0 0 20px">Hi <strong>${esc(userName)}</strong>, confirm this email address to finish setting up MaverNote.</p>
         <p style="text-align:center;margin:0 0 20px"><a href="${verifyUrl}" style="${BTN}">Verify Email</a></p>
-        <p style="font-size:12px;color:#9ca3af;margin:0 0 4px">This link expires in <strong>${expiryHours} hours</strong>.</p>
-        <p style="font-size:11px;color:#d1d5db;word-break:break-all">${esc(verifyUrl)}</p>
+        <p style="font-size:12px;color:${C.textTertiary};margin:0 0 4px">This link expires in <strong>${expiryHours} hours</strong>.</p>
+        <p style="font-size:11px;color:${C.textTertiary};word-break:break-all">${esc(verifyUrl)}</p>
       `),
       category: 'Account',
     };
@@ -296,8 +319,8 @@ const TEMPLATES = {
       subject: title || 'MaverNote account notice',
       text: `${title || 'MaverNote account notice'}\n\n${message || ''}${actionUrl ? `\n\n${actionUrl}` : ''}`,
       html: baseHtml(title || 'Account Notice', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Account notice')}</p>
-        <p style="color:#6b7280;margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">${esc(title || 'Account notice')}</p>
+        <p style="color:${C.textSecondary};margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
         ${action}
       `),
       category: 'Account',
@@ -309,8 +332,8 @@ const TEMPLATES = {
       subject: title || 'MaverNote access update',
       text: `${title || 'MaverNote access update'}\n\n${message || ''}${openUrl ? `\n\nOpen: ${openUrl}` : ''}`,
       html: baseHtml('Access Update', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Access update')}</p>
-        <p style="color:#6b7280;margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">${esc(title || 'Access update')}</p>
+        <p style="color:${C.textSecondary};margin:0 0 20px;line-height:1.6">${esc(message || '')}</p>
         ${openUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${openUrl}" style="${BTN}">Open MaverNote</a></p>` : ''}
       `),
       category: 'Collaboration',
@@ -322,11 +345,11 @@ const TEMPLATES = {
       subject: title || `Task update: ${taskTitle}`,
       text: `${title || 'Task update'}\n\n${taskTitle}${workspaceName ? ` (${workspaceName})` : ''}\n${message || ''}${openUrl ? `\n\nOpen: ${openUrl}` : ''}`,
       html: baseHtml('Task Update', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Task update')}</p>
-        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-left:4px solid #6366f1;border-radius:8px;padding:16px;margin:0 0 20px">
-          <p style="font-size:15px;font-weight:600;color:#111827;margin:0 0 4px">${esc(taskTitle)}</p>
-          ${workspaceName ? `<p style="font-size:12px;color:#9ca3af;margin:0 0 8px">Workspace: ${esc(workspaceName)}</p>` : ''}
-          <p style="font-size:13px;color:#6b7280;margin:0;line-height:1.5">${esc(message || '')}</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">${esc(title || 'Task update')}</p>
+        <div style="background:${C.surface};border:1px solid ${C.border};border-left:4px solid ${C.primary};border-radius:8px;padding:16px;margin:0 0 20px">
+          <p style="font-size:15px;font-weight:600;color:${C.text};margin:0 0 4px">${esc(taskTitle)}</p>
+          ${workspaceName ? `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 8px">Workspace: ${esc(workspaceName)}</p>` : ''}
+          <p style="font-size:13px;color:${C.textSecondary};margin:0;line-height:1.5">${esc(message || '')}</p>
         </div>
         ${openUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${openUrl}" style="${BTN}">Open Task</a></p>` : ''}
       `),
@@ -339,12 +362,12 @@ const TEMPLATES = {
       subject: title || 'MaverNote billing update',
       text: `${title || 'Billing update'}\n\n${message || ''}${planName ? `\nPlan: ${planName}` : ''}${amount ? `\nAmount: ${amount}` : ''}${actionUrl ? `\n\n${actionUrl}` : ''}`,
       html: baseHtml('Billing Update', `
-        <p style="font-size:16px;font-weight:700;color:#111827;margin:0 0 8px">${esc(title || 'Billing update')}</p>
-        <p style="color:#6b7280;margin:0 0 16px;line-height:1.6">${esc(message || '')}</p>
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">${esc(title || 'Billing update')}</p>
+        <p style="color:${C.textSecondary};margin:0 0 16px;line-height:1.6">${esc(message || '')}</p>
         ${(planName || amount) ? `
-          <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin:0 0 20px">
-            ${planName ? `<p style="margin:0 0 6px;color:#111827;font-weight:700">${esc(planName)}</p>` : ''}
-            ${amount ? `<p style="margin:0;color:#6b7280;font-size:13px">${esc(amount)}</p>` : ''}
+          <div style="background:${C.surface};border:1px solid ${C.border};border-radius:10px;padding:14px;margin:0 0 20px">
+            ${planName ? `<p style="margin:0 0 6px;color:${C.text};font-weight:700">${esc(planName)}</p>` : ''}
+            ${amount ? `<p style="margin:0;color:${C.textSecondary};font-size:13px">${esc(amount)}</p>` : ''}
           </div>
         ` : ''}
         ${actionUrl ? `<p style="text-align:center;margin:0 0 16px"><a href="${actionUrl}" style="${BTN}">Manage Billing</a></p>` : ''}
