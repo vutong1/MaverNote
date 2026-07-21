@@ -151,9 +151,9 @@ async function createSimpleTask(userId, workspaceId, title) {
       [workspaceId],
     );
     await client.execute(
-      `INSERT INTO tasks (id, task_number, title, priority, status, sort_order, workspace_id, assigned_user_ids)
-       VALUES ($1, $2, $3, 'Normal', 'Todo', $4, $5, $6::jsonb)`,
-      [id, n.next, trimmed, o.next, workspaceId, JSON.stringify([userId])],
+      `INSERT INTO tasks (id, task_number, title, priority, status, sort_order, workspace_id, assigned_user_ids, created_by)
+       VALUES ($1, $2, $3, 'Normal', 'Todo', $4, $5, $6::jsonb, $7)`,
+      [id, n.next, trimmed, o.next, workspaceId, JSON.stringify([userId]), userId || ''],
     );
   });
   return db.queryOne('SELECT id, task_number, title FROM tasks WHERE id = $1', [id]);
