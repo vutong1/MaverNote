@@ -730,8 +730,53 @@ function attachTelegramConnectorRoutes(app) {
   });
 }
 
+/**
+ * Push a notification to users' linked Telegram chats.
+ *
+ * Only users who paired a bot via @BotFather AND completed /pair (so
+ * linked_chat_id is set) can receive anything — everyone else is skipped
+ * silently, which is what makes this safe to call for every task.
+ *
+ * One user may have several connectors (e.g. personal + team bot); each linked
+ * one gets the message. Failures are logged and swallowed per connector so a
+ * single revoked bot token can never break a notification tick.
+ *
+ * @param {string[]} userIds  recipients
+ * @param {string}   text     Markdown message body
+ * @returns {Promise<number>} how many chats were delivered to
+ */
+async function notifyUsersViaTelegram(userIds, text) {
+  const ids = [...new Set((userIds || []).map((v) => String(v || '')).filter(Boolean))];
+  if (ids.length === 0 || !text) return 0;
+
+  const rows = await db.queryAll(
+    `SELECT id, user_id, bot_token_enc, linked_chat_id
+       FROM telegram_connectors
+      WHERE user_id = ANY($1::text[])
+        AND is_active = 1
+        AND linked_chat_id IS NOT NULL`,
+    [ids],
+  );
+  if (rows.length === 0) return 0;
+
+  let delivered = 0;
+  for (const row of rows) {
+    try {
+      const token = decryptToken(row.bot_token_enc);
+      if (!token) continue;
+      await sendMessage(token, row.linked_chat_id, text);
+      delivered++;
+    } catch (err) {
+      console.error(`[telegram] notify failed for connector ${row.id}:`, err.message);
+    }
+  }
+  return delivered;
+}
+
 module.exports = {
   attachTelegramConnectorRoutes,
   startTelegramConnectorWorkers,
   stopTelegramConnectorWorkers,
+  notifyUsersViaTelegram,
+  escapeMd,
 };
