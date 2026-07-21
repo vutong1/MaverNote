@@ -7,6 +7,7 @@ const { parseRemindersJson } = require('./task-parse');
 const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
 const { loadEmailSettings, saveEmailSettings } = require('./email');
 const { sendEmailEvent, isEmailEventEnabled } = require('./email-events');
+const { notifyUsersViaTelegram, escapeMd } = require('./telegram-connector');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
 const COOKIE_NAME = 'auth_token';
@@ -123,11 +124,26 @@ function relativeFireMinuteKey(task, rem) {
 }
 
 /**
- * Resolve who should receive a task notification.
+ * Which user IDs should be told about this task.
  *
- * Both the assignees AND the creator are notified — the creator owns the outcome
- * and wants to know a deadline is closing even when someone else does the work
- * (the Jira/Asana model). With nobody assigned, the creator is the only recipient.
+ * Both the assignees AND the creator — the creator owns the outcome and wants to
+ * know a deadline is closing even when someone else does the work (the
+ * Jira/Asana model). With nobody assigned, the creator is the only recipient.
+ *
+ * Channel-agnostic: email and Telegram both start here so they can never drift
+ * apart on who counts as a recipient.
+ *
+ * @returns {string[]} de-duplicated user IDs
+ */
+function resolveTaskRecipientIds(task) {
+  const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
+  const ids = assignedIds.map((id) => String(id)).filter(Boolean);
+  if (task.created_by) ids.push(String(task.created_by));
+  return [...new Set(ids)];
+}
+
+/**
+ * Resolve recipient email addresses for a task.
  *
  * `emailMap` is Map<userId, notifyEmail> for the task's workspace, so a creator
  * who has since left the workspace (or whose account is gone) resolves to nothing.
@@ -137,10 +153,57 @@ function relativeFireMinuteKey(task, rem) {
  */
 function resolveTaskRecipients(task, emailMap) {
   if (!emailMap || emailMap.size === 0) return [];
-  const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
-  const ids = assignedIds.map((id) => String(id)).filter(Boolean);
-  if (task.created_by) ids.push(String(task.created_by));
-  return [...new Set(ids.map((id) => emailMap.get(id)).filter(Boolean))];
+  return [...new Set(resolveTaskRecipientIds(task).map((id) => emailMap.get(id)).filter(Boolean))];
+}
+
+/** Frontend URL used for deep links in Telegram messages. */
+const APP_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+
+/**
+ * Send a task notification to recipients' linked Telegram chats.
+ *
+ * Mirrors the email path: same recipients (assignees + creator), same gating on
+ * the email-event toggle, so enabling/disabling an event controls both channels.
+ * Users without a paired bot are skipped inside notifyUsersViaTelegram.
+ *
+ * Never throws — Telegram is a best-effort side channel and must not be able to
+ * abort a notification tick or block the email that accompanies it.
+ */
+async function sendTelegramTaskAlert(task, text) {
+  try {
+    const userIds = resolveTaskRecipientIds(task);
+    if (userIds.length === 0) return 0;
+    return await notifyUsersViaTelegram(userIds, text);
+  } catch (err) {
+    console.error('[notifications] telegram alert failed:', err.message);
+    return 0;
+  }
+}
+
+/** Message for the default 3d / 1d / 6h deadline tiers. */
+function buildDeadlineTelegramText(task, tier) {
+  const icon = tier.key === '6h' ? '🔴' : tier.key === '1d' ? '🟠' : '🟡';
+  const when = tier.key === '6h' ? 'in 6 hours' : tier.key === '1d' ? 'tomorrow' : 'in 3 days';
+  const deadline = task.end_time ? `${task.deadline} ${task.end_time}` : task.deadline;
+  const lines = [
+    `${icon} *Deadline ${when}*`,
+    '',
+    `*${escapeMd(task.title)}*`,
+  ];
+  if (task.workspace_name) lines.push(`Workspace: ${escapeMd(task.workspace_name)}`);
+  lines.push(`🗓 Due: ${escapeMd(deadline)}`);
+  lines.push('', APP_URL);
+  return lines.join('\n');
+}
+
+/** Message for a user-configured reminder from the Reminders column. */
+function buildReminderTelegramText(task, workspaceName) {
+  const deadline = task.estimate_deadline || task.end_date || '';
+  const lines = ['🔔 *Task reminder*', '', `*${escapeMd(task.title)}*`];
+  if (workspaceName) lines.push(`Workspace: ${escapeMd(workspaceName)}`);
+  if (deadline) lines.push(`🗓 Due: ${escapeMd(task.end_time ? `${deadline} ${task.end_time}` : deadline)}`);
+  lines.push('', APP_URL);
+  return lines.join('\n');
 }
 
 function inferReminderType(rem) {
@@ -370,6 +433,9 @@ async function runReminderTick() {
           await execute('INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)', [uuidv4(), task.id, plan.rid, plan.dedupe, firedAtMs]);
           broadcastSse({ type: 'reminder', title: 'Task reminder', body: task.title, taskId: task.id, reminderId: rem.id || plan.rid }, wsId);
           void postWebhook(url, secret, payload);
+          // Telegram runs independently of email: a user may have a paired bot
+          // without a notify address, and vice versa.
+          void sendTelegramTaskAlert(row, buildReminderTelegramText(row, wsName));
           // Email assigned users who have email_notify configured
           if (emailEnabled && memberEmailMap.size > 0) {
             try {
@@ -750,20 +816,26 @@ async function runDeadlineApproachingTick() {
   }
 
   const sentByTier = { '3d': 0, '1d': 0, '6h': 0 };
+  const tgByTier = { '3d': 0, '1d': 0, '6h': 0 };
   const firedAtMs = Date.now();
 
   for (const task of pending) {
-    const memberMap = wsEmailMap.get(task.workspace_id);
-    if (!memberMap || memberMap.size === 0) continue;
-
-    const recipients = resolveTaskRecipients(task, memberMap);
-    if (recipients.length === 0) continue;
-
     const tier = task.tier;
     if (!tierEnabled.get(tier.key)) continue;
 
+    const memberMap = wsEmailMap.get(task.workspace_id);
+    // Email needs a workspace address; Telegram does not. Resolve them
+    // independently so a user with a paired bot but no email still gets pinged.
+    const recipients = memberMap ? resolveTaskRecipients(task, memberMap) : [];
+
+    // Fire Telegram regardless of email reachability. Dedup below is keyed on the
+    // tier, so a task already logged this cycle never reaches here twice.
+    const tgCount = await sendTelegramTaskAlert(task, buildDeadlineTelegramText(task, tier));
+
+    if (recipients.length === 0 && tgCount === 0) continue;
+
     try {
-      const emailSent = await sendEmailEvent(
+      const emailSent = recipients.length > 0 && await sendEmailEvent(
         tier.event,
         {
           to: recipients,
@@ -775,15 +847,17 @@ async function runDeadlineApproachingTick() {
           },
         },
       );
-      // Only record dedup when the email was actually delivered.
-      // If sendEmail returns false (provider error), we retry tomorrow.
-      if (emailSent) {
+      // Record dedup when EITHER channel delivered. Keying on email alone would
+      // re-send Telegram every tick for users who have a bot but no email.
+      // If both fail (provider error), we leave it unlogged and retry next tick.
+      if (emailSent || tgCount > 0) {
         const dedupeKey = `deadline:${task.days_key}:${task.id}:${task.deadline}`;
         await execute(
           'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
           [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
         );
-        sentByTier[tier.key]++;
+        if (emailSent) sentByTier[tier.key]++;
+        tgByTier[tier.key] += tgCount;
       }
     } catch (e) {
       console.error('[notifications] deadline email error:', e.message);
@@ -791,8 +865,12 @@ async function runDeadlineApproachingTick() {
   }
 
   const totalSent = sentByTier['3d'] + sentByTier['1d'] + sentByTier['6h'];
+  const totalTg = tgByTier['3d'] + tgByTier['1d'] + tgByTier['6h'];
   if (totalSent > 0) {
     console.log(`[notifications] Deadline emails sent — 3d: ${sentByTier['3d']}, 1d: ${sentByTier['1d']}, 6h: ${sentByTier['6h']}`);
+  }
+  if (totalTg > 0) {
+    console.log(`[notifications] Deadline Telegram sent — 3d: ${tgByTier['3d']}, 1d: ${tgByTier['1d']}, 6h: ${tgByTier['6h']}`);
   }
   } finally {
     if (lockHeld) {
