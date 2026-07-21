@@ -711,7 +711,13 @@ const DEADLINE_WINDOW_MS = DEADLINE_TICK_MINUTES * 60 * 1000;
 
 async function runDeadlineApproachingTick() {
   const settings = await loadSettingsTick();
-  if (settings.email_enabled !== '1') return;
+  const emailEnabled = settings.email_enabled === '1';
+  // Telegram delivery is independent of the email provider, so this job must run
+  // even when email is off — it simply skips the email half below.
+  const anyTelegramLinked = await queryOne(
+    'SELECT 1 AS x FROM telegram_connectors WHERE is_active = 1 AND linked_chat_id IS NOT NULL LIMIT 1',
+  );
+  if (!emailEnabled && !anyTelegramLinked) return;
 
   // Cluster-safe: only one instance processes this per day
   let lockHeld = false;
@@ -799,15 +805,17 @@ async function runDeadlineApproachingTick() {
   // Use COALESCE(email_notify, email) so users without a separate notify address
   // still receive notifications at their login email — consistent with sendTaskEmailToUsers.
   const wsIds = [...new Set(pending.map((t) => t.workspace_id))];
-  const memberRows = await queryAll(
-    `SELECT wm.workspace_id, u.id AS user_id,
-            COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email
-     FROM workspace_members wm
-     JOIN users u ON u.id = wm.user_id
-     WHERE wm.workspace_id = ANY($1::text[])
-       AND (u.email_notify != '' OR u.email != '')`,
-    [wsIds],
-  );
+  const memberRows = emailEnabled
+    ? await queryAll(
+      `SELECT wm.workspace_id, u.id AS user_id,
+              COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email
+       FROM workspace_members wm
+       JOIN users u ON u.id = wm.user_id
+       WHERE wm.workspace_id = ANY($1::text[])
+         AND (u.email_notify != '' OR u.email != '')`,
+      [wsIds],
+    )
+    : [];
   // workspaceId -> Map<userId, notifyEmail>
   const wsEmailMap = new Map();
   for (const r of memberRows) {
@@ -824,9 +832,10 @@ async function runDeadlineApproachingTick() {
     if (!tierEnabled.get(tier.key)) continue;
 
     const memberMap = wsEmailMap.get(task.workspace_id);
-    // Email needs a workspace address; Telegram does not. Resolve them
-    // independently so a user with a paired bot but no email still gets pinged.
-    const recipients = memberMap ? resolveTaskRecipients(task, memberMap) : [];
+    // Email needs a workspace address AND the provider switched on; Telegram
+    // needs neither. Resolve them independently so a user with a paired bot but
+    // no email still gets pinged.
+    const recipients = emailEnabled && memberMap ? resolveTaskRecipients(task, memberMap) : [];
 
     // Fire Telegram regardless of email reachability. Dedup below is keyed on the
     // tier, so a task already logged this cycle never reaches here twice.
