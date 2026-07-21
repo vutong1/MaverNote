@@ -11,7 +11,6 @@ import BrowserNotificationPrompt from "@/components/BrowserNotificationPrompt";
 import RightDock from "@/components/RightDock";
 import FloatingCeoChat from "@/components/FloatingCeoChat";
 import { WsProvider } from "@/lib/ws-context";
-import NavWordmark from "@/components/NavWordmark";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -60,7 +59,6 @@ export default function RootLayout({
                 <RightDock />
                 {children}
                 <FloatingCeoChat />
-                <NavWordmark />
               </WorkspaceProvider>
             </WsProvider>
           </AuthProvider>
