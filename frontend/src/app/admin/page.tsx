@@ -6,12 +6,12 @@ import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import type { User, AdminStats } from '@/types';
+import type { User, AdminStats, AdminUserActivity } from '@/types';
 import {
   ArrowLeft, Users, Shield, ShieldCheck, ShieldX, Trash2, CheckCircle,
   XCircle, Clock, HardDrive, Activity, RefreshCw, Search, ChevronDown,
   UserPlus, Eye, EyeOff, Settings, BarChart3, Database, Download, Plus, AlertCircle, CreditCard,
-  Mail,
+  Mail, ListTree, X, FolderKanban, Bell,
 } from 'lucide-react';
 
 type BackupFile = { name: string; size: number; created_at: string };
@@ -86,6 +86,26 @@ export default function AdminPage() {
   const [editPassword, setEditPassword] = useState('');
   const [editStorageLimit, setEditStorageLimit] = useState('');
   const [showEditPw, setShowEditPw] = useState(false);
+
+  // User details modal (admin support view — read-only)
+  const [detailsUser, setDetailsUser] = useState<User | null>(null);
+  const [detailsData, setDetailsData] = useState<AdminUserActivity | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
+
+  const openDetails = useCallback(async (u: User) => {
+    setDetailsUser(u);
+    setDetailsData(null);
+    setDetailsError('');
+    setDetailsLoading(true);
+    try {
+      setDetailsData(await api.admin.userActivity(u.id));
+    } catch (e) {
+      setDetailsError(e instanceof Error ? e.message : 'Failed to load user activity');
+    } finally {
+      setDetailsLoading(false);
+    }
+  }, []);
 
   // Create user modal
   const [showCreate, setShowCreate] = useState(false);
@@ -609,6 +629,9 @@ export default function AdminPage() {
                                   <ShieldX size={15} />
                                 </button>
                               )}
+                              <button onClick={() => openDetails(u)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} title="View projects & tasks">
+                                <ListTree size={15} />
+                              </button>
                               <button onClick={() => openEdit(u)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] transition-colors" style={{ color: 'var(--text-secondary)' }} title="Edit user">
                                 <Settings size={15} />
                               </button>
@@ -751,6 +774,134 @@ export default function AdminPage() {
       </main>
 
       {/* ═══ EDIT USER MODAL ═══ */}
+      {detailsUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay" onClick={() => setDetailsUser(null)}>
+          <div
+            className="w-full max-w-[760px] max-h-[85vh] flex flex-col rounded-2xl border border-[var(--border-color)] glass-surface-strong modal-dialog-animate"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 p-6 pb-4 border-b border-[var(--border-color)]">
+              <div className="min-w-0">
+                <h2 className="text-[16px] font-semibold flex items-center gap-2">
+                  <ListTree size={16} style={{ color: 'var(--primary)' }} />
+                  {detailsUser.name || detailsUser.email}
+                </h2>
+                <p className="text-[12px] mt-0.5 truncate" style={{ color: 'var(--text-tertiary)' }}>
+                  {detailsUser.email} · read-only support view
+                </p>
+              </div>
+              <button onClick={() => setDetailsUser(null)} className="p-1.5 rounded-lg hover:bg-[var(--sidebar-hover)] shrink-0" style={{ color: 'var(--text-secondary)' }} title="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 pt-4 space-y-5">
+              {detailsLoading && (
+                <p className="text-[13px] flex items-center gap-2" style={{ color: 'var(--text-tertiary)' }}>
+                  <RefreshCw size={14} className="animate-spin" /> Loading…
+                </p>
+              )}
+              {detailsError && (
+                <p className="text-[13px] flex items-center gap-2" style={{ color: 'var(--danger, #ff3b30)' }}>
+                  <AlertCircle size={14} /> {detailsError}
+                </p>
+              )}
+
+              {detailsData && (
+                <>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { label: 'Open tasks', value: detailsData.taskCounts.open },
+                      { label: 'Completed', value: detailsData.taskCounts.completed },
+                      { label: 'Total', value: detailsData.taskCounts.total },
+                    ].map((s) => (
+                      <div key={s.label} className="rounded-xl border border-[var(--border-color)] bg-[var(--card-bg-solid)] px-3 py-2.5">
+                        <div className="text-[18px] font-semibold leading-tight">{s.value}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{s.label}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <section>
+                    <h3 className="text-[13px] font-semibold mb-2 flex items-center gap-1.5">
+                      <Users size={14} style={{ color: 'var(--text-tertiary)' }} />
+                      Workspaces ({detailsData.workspaces.length})
+                    </h3>
+                    {detailsData.workspaces.length === 0 ? (
+                      <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No workspaces.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {detailsData.workspaces.map((w) => (
+                          <span key={w.id} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-color)] bg-[var(--sidebar-hover)] px-2.5 py-1 text-[12px]">
+                            {w.name}
+                            <span className="opacity-60">{w.is_owner ? 'owner' : w.role}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  <section>
+                    <h3 className="text-[13px] font-semibold mb-2 flex items-center gap-1.5">
+                      <FolderKanban size={14} style={{ color: 'var(--text-tertiary)' }} />
+                      Projects ({detailsData.projects.length})
+                    </h3>
+                    {detailsData.projects.length === 0 ? (
+                      <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>No projects.</p>
+                    ) : (
+                      <div className="rounded-xl border border-[var(--border-color)] overflow-hidden">
+                        {detailsData.projects.map((p, i) => (
+                          <div key={p.id} className={`flex items-center justify-between gap-3 px-3 py-2 text-[12px] ${i > 0 ? 'border-t border-[var(--border-color)]' : ''}`}>
+                            <span className="truncate">{p.name}</span>
+                            <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
+                              {p.completed_count}/{p.task_count} done
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  <section>
+                    <h3 className="text-[13px] font-semibold mb-2 flex items-center gap-1.5">
+                      <Activity size={14} style={{ color: 'var(--text-tertiary)' }} />
+                      Recent tasks ({detailsData.tasks.length})
+                    </h3>
+                    {detailsData.tasks.length === 0 ? (
+                      <p className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                        No tasks assigned to or created by this user.
+                      </p>
+                    ) : (
+                      <div className="rounded-xl border border-[var(--border-color)] overflow-hidden">
+                        {detailsData.tasks.map((t, i) => (
+                          <div key={t.id} className={`flex items-center gap-2.5 px-3 py-2 text-[12px] ${i > 0 ? 'border-t border-[var(--border-color)]' : ''}`}>
+                            <span className="shrink-0 tabular-nums opacity-50">#{t.task_number}</span>
+                            <span className="truncate flex-1">{t.title}</span>
+                            {t.reminder_count > 0 && (
+                              <span className="shrink-0 inline-flex items-center gap-0.5 opacity-70" title={`${t.reminder_count} reminder(s)`}>
+                                <Bell size={11} />{t.reminder_count}
+                              </span>
+                            )}
+                            {(t.estimate_deadline || t.end_date) && (
+                              <span className="shrink-0 hidden sm:inline" style={{ color: 'var(--text-tertiary)' }}>
+                                {t.estimate_deadline || t.end_date}{t.end_time ? ` ${t.end_time}` : ''}
+                              </span>
+                            )}
+                            <span className="shrink-0 rounded px-1.5 py-0.5 border border-[var(--border-color)] bg-[var(--sidebar-hover)]" style={{ color: 'var(--text-secondary)' }}>
+                              {t.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {editUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 mav-soft-overlay">
           <div className="w-full max-w-[440px] rounded-2xl border border-[var(--border-color)] glass-surface-strong modal-dialog-animate p-6 space-y-4">

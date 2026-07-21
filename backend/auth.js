@@ -511,6 +511,99 @@ router.post('/admin/users/:id/revoke', requireAuth, requireAdmin, async (req, re
   } catch (err) { console.error('POST /api/admin/users/:id/revoke error:', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
+/**
+ * GET /api/admin/users/:id/activity — support view of one user's work.
+ *
+ * Read-only by design: admins get enough context to help a user (which
+ * workspaces they belong to, which projects exist, task counts and a recent
+ * sample) without exposing full note/document bodies. Task titles are included
+ * because a support request is usually "my task X isn't reminding me".
+ */
+router.get('/admin/users/:id/activity', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const user = await queryOne('SELECT id, email, name FROM users WHERE id = $1', [req.params.id]);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const workspaces = await queryAll(
+      `SELECT w.id, w.name, w.slug, wm.role, w.created_by = $1 AS is_owner
+         FROM workspace_members wm
+         JOIN workspaces w ON w.id = wm.workspace_id
+        WHERE wm.user_id = $1
+        ORDER BY w.name`,
+      [user.id],
+    );
+    const wsIds = workspaces.map((w) => w.id);
+
+    // Projects (categories of type 'project') across those workspaces, with task counts.
+    const projects = wsIds.length
+      ? await queryAll(
+        `SELECT c.id, c.name, c.workspace_id,
+                COUNT(t.id) AS task_count,
+                COUNT(t.id) FILTER (WHERE t.status = 'Completed') AS completed_count
+           FROM categories c
+           LEFT JOIN tasks t ON t.category_id = c.id
+          WHERE c.workspace_id = ANY($1::text[]) AND c.type = 'project'
+          GROUP BY c.id, c.name, c.workspace_id
+          ORDER BY c.name
+          LIMIT 200`,
+        [wsIds],
+      )
+      : [];
+
+    // Tasks this user is actually connected to — assigned to them or created by
+    // them — not every task in the workspace, which would be other people's data.
+    const tasks = wsIds.length
+      ? await queryAll(
+        `SELECT t.id, t.task_number, t.title, t.status, t.priority, t.workspace_id,
+                t.estimate_deadline, t.end_date, t.end_time, t.updated_at,
+                t.created_by = $2 AS is_creator,
+                jsonb_array_length(COALESCE(t.reminders, '[]'::jsonb)) AS reminder_count
+           FROM tasks t
+          WHERE t.workspace_id = ANY($1::text[])
+            AND (t.created_by = $2 OR t.assigned_user_ids @> to_jsonb($2::text))
+          ORDER BY t.updated_at DESC
+          LIMIT 100`,
+        [wsIds, user.id],
+      )
+      : [];
+
+    const counts = wsIds.length
+      ? await queryOne(
+        `SELECT COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE status = 'Completed') AS completed,
+                COUNT(*) FILTER (WHERE status != 'Completed') AS open
+           FROM tasks
+          WHERE workspace_id = ANY($1::text[])
+            AND (created_by = $2 OR assigned_user_ids @> to_jsonb($2::text))`,
+        [wsIds, user.id],
+      )
+      : { total: 0, completed: 0, open: 0 };
+
+    res.json({
+      user,
+      workspaces: workspaces.map((w) => ({ ...w, is_owner: Boolean(w.is_owner) })),
+      projects: projects.map((p) => ({
+        ...p,
+        task_count: Number(p.task_count) || 0,
+        completed_count: Number(p.completed_count) || 0,
+      })),
+      tasks: tasks.map((t) => ({
+        ...t,
+        is_creator: Boolean(t.is_creator),
+        reminder_count: Number(t.reminder_count) || 0,
+      })),
+      taskCounts: {
+        total: Number(counts?.total) || 0,
+        completed: Number(counts?.completed) || 0,
+        open: Number(counts?.open) || 0,
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/admin/users/:id/activity error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // GET /api/admin/stats
 router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
   try {

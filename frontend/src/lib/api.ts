@@ -655,6 +655,8 @@ export const api = {
       fetchJSON<import('@/types').User>(`/admin/users/${id}/approve`, { method: 'POST', body: '{}' }),
     revokeUser: (id: string) =>
       fetchJSON<import('@/types').User>(`/admin/users/${id}/revoke`, { method: 'POST', body: '{}' }),
+    userActivity: (id: string) =>
+      fetchJSON<import('@/types').AdminUserActivity>(`/admin/users/${id}/activity`),
     stats: () => fetchJSON<import('@/types').AdminStats>('/admin/stats'),
     emailEvents: () => fetchJSON<{ events: EmailEventSetting[] }>('/admin/email-events'),
     updateEmailEvents: (events: Array<{ key: string; enabled: boolean }>) =>
