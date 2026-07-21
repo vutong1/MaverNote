@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   parent_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
   recurrence TEXT NOT NULL DEFAULT '', sprint_id TEXT,
   assigned_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS docs (
@@ -969,6 +970,12 @@ async function initSchema() {
     `);
   } catch (err) {
     console.error('[db] users timezone/email_notify/token_version migration:', err.message);
+  }
+  // tasks.created_by — used as the notification fallback when a task has no assignee
+  try {
+    await pool.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT '';`);
+  } catch (err) {
+    console.error('[db] tasks created_by migration:', err.message);
   }
   // Backfill migrations — non-fatal, idempotent; each step runs independently
   const backfillSteps = [

@@ -1732,9 +1732,9 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
             [workspace_id || '']
           );
           await client.execute(`
-            INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
-          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', autoEndDate, overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, autoEndTime, autoStartDatetime, autoEndDatetime, remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson]);
+            INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids, created_by)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', autoEndDate, overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, autoEndTime, autoStartDatetime, autoEndDatetime, remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson, req.user.id !== '__api_token__' ? req.user.id : '']);
           await addStorageClient(client, req.user.id, estimatedBytes);
         });
         taskInserted = true;
@@ -2143,8 +2143,8 @@ async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId,
     ? JSON.stringify(source.reminders)
     : (source.reminders || '[]');
   await client.execute(`
-    INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, '[]'::jsonb)
+    INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids, created_by)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, '[]'::jsonb, $28)
   `, [
     newId, maxNum.next, source.title, source.priority, source.status,
     source.time_to_do || '', source.work_for || '', source.assignees || '',
@@ -2155,6 +2155,7 @@ async function cloneTaskRow(client, source, targetWorkspaceId, targetCategoryId,
     source.start_date || '', source.start_time || '', source.end_time || '',
     source.start_datetime || '', source.end_datetime || '',
     remindersJson, targetWorkspaceId, parentTaskIdInTarget || null,
+    source.created_by || '',
   ]);
   return newId;
 }
@@ -5734,16 +5735,17 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
           const startDt = (t.start_date || defaultDate) + ' ' + startTime;
           // Populate end_datetime from end_date when provided so new views see data immediately
           const endDt = t.end_date ? (t.end_date + ' ' + (t.end_time || '00:00')) : '';
-          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '[]'::jsonb, $${pIdx++})`);
+          values.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '{}'::jsonb, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, '[]'::jsonb, $${pIdx++}, $${pIdx++})`);
           params.push(id, nextNum++, String(t.title).trim(), priority, status,
             t.time_to_do || '', t.work_for || '', t.assignees || '', t.notes || '',
             t.estimate_deadline || '', t.end_date || '', t.description || '',
             t.external_links || '', t.result || '', t.category_id || null,
-            nextOrd++, t.start_date || defaultDate, startTime, t.end_time || '', startDt, endDt, workspace_id);
+            nextOrd++, t.start_date || defaultDate, startTime, t.end_time || '', startDt, endDt, workspace_id,
+            req.user.id !== '__api_token__' ? req.user.id : '');
           created.push(id);
         }
         await client.execute(
-          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id)
+          `INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, description, external_links, result, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, created_by)
            VALUES ${values.join(', ')}`,
           params
         );
