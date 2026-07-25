@@ -52,6 +52,7 @@ const EMAIL_EVENTS = [
   { key: 'task.deadline_3d', category: 'Tasks & Reminders', label: 'Task deadline in 3 days', description: 'Auto-send reminder when a task deadline is 3 days away.', defaultEnabled: true, implemented: true },
   { key: 'task.deadline_1d', category: 'Tasks & Reminders', label: 'Task deadline tomorrow', description: 'Auto-send reminder when a task deadline is tomorrow.', defaultEnabled: true, implemented: true },
   { key: 'task.deadline_6h', category: 'Tasks & Reminders', label: 'Task deadline in 6 hours', description: 'Auto-send reminder when a task deadline is 6 hours away.', defaultEnabled: true, implemented: true },
+  { key: 'task.deadline_due', category: 'Tasks & Reminders', label: 'Task deadline reached', description: 'Auto-send one reminder the moment a task hits its deadline.', defaultEnabled: true, implemented: true },
   { key: 'task.deadline_changed', category: 'Tasks & Reminders', label: 'Task deadline changed', description: 'Notify assignees when a task deadline changes.', defaultEnabled: true, implemented: true },
   { key: 'task.priority_important', category: 'Tasks & Reminders', label: 'Task marked important', description: 'Notify assignees when a task becomes important.', defaultEnabled: false, implemented: true },
   { key: 'task.status_changed', category: 'Tasks & Reminders', label: 'Task status changed', description: 'Notify assignees/watchers about major status changes.', defaultEnabled: false, implemented: true },

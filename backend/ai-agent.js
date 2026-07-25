@@ -4,7 +4,7 @@
  */
 const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
-const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
+const { parseTaskRow, normalizeRemindersForStore, normalizeTaskDateForStore } = require('./task-parse');
 const { normalizeShareScope } = require('./share-scope');
 const { getFinanceTools, executeFinanceTool } = require('./finance-ai-tools');
 const { getRelationshipTools, executeRelationshipTool } = require('./relationship-ai-tools');
@@ -262,6 +262,12 @@ Return JSON only: {"duration_minutes": number}`;
 
 async function normalizeTaskScheduleFields(input, apiKey, model) {
   const t = { ...input };
+  // Canonicalize model-produced dates to DD/MM/YYYY — the notification
+  // scheduler matches deadline dates by exact string, and the model does not
+  // always zero-pad despite the prompt.
+  t.estimate_deadline = normalizeTaskDateForStore(t.estimate_deadline);
+  t.end_date = normalizeTaskDateForStore(t.end_date);
+  t.start_date = normalizeTaskDateForStore(t.start_date);
   const start = parseVnDatetime(t.start_datetime);
   t.start_date = start.date || t.start_date || vnDateStr();
   t.start_time = start.time || t.start_time || vnTimeStr();
@@ -1835,6 +1841,11 @@ async function executeTool(name, rawArgs, context) {
         if (args.category_id !== undefined && args.category_id !== null) {
           const catCheck = await queryOne('SELECT id FROM categories WHERE id = $1 AND workspace_id = $2', [args.category_id, workspaceId]);
           if (!catCheck) return { error: `Category ${args.category_id} not found` };
+        }
+        // Canonicalize date fields to DD/MM/YYYY before the datetime sync below
+        // — deadline notifications match these by exact string.
+        for (const df of ['estimate_deadline', 'end_date', 'start_date']) {
+          if (args[df] !== undefined && args[df] !== null) args[df] = normalizeTaskDateForStore(args[df]);
         }
         if (args.start_datetime !== undefined) {
           const parsed = parseVnDatetime(args.start_datetime);
