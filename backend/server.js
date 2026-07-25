@@ -27,7 +27,7 @@ const {
   pickRuntimeConfig,
   runSuggestTaskSchedules,
 } = require('./ai-agent');
-const { parseTaskRow, normalizeRemindersForStore } = require('./task-parse');
+const { parseTaskRow, normalizeRemindersForStore, normalizeTaskDateForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const {
   attachTelegramConnectorRoutes,
@@ -1641,8 +1641,10 @@ function parseDatetimeStr(dt) {
   if (!dt || typeof dt !== 'string' || !dt.trim()) return { date: '', time: '' };
   const trimmed = dt.trim();
   const spaceIdx = trimmed.indexOf(' ');
-  if (spaceIdx === -1) return { date: trimmed, time: '' };
-  return { date: trimmed.slice(0, spaceIdx), time: trimmed.slice(spaceIdx + 1) };
+  // Canonicalize the date part to zero-padded DD/MM/YYYY — the notification
+  // scheduler matches deadline dates by exact string equality.
+  if (spaceIdx === -1) return { date: normalizeTaskDateForStore(trimmed), time: '' };
+  return { date: normalizeTaskDateForStore(trimmed.slice(0, spaceIdx)), time: trimmed.slice(spaceIdx + 1) };
 }
 
 function vietnamDateStr() {
@@ -1691,16 +1693,19 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
 
     const remindersJson = Array.isArray(reminders) ? normalizeRemindersForStore(reminders) : '[]';
 
-    // If start_datetime is supplied, decompose it; otherwise fall back to legacy fields or auto-generate
+    // If start_datetime is supplied, decompose it; otherwise fall back to legacy fields or auto-generate.
+    // All date parts are canonicalized to DD/MM/YYYY (normalizeTaskDateForStore /
+    // parseDatetimeStr) so deadline notifications can match them by string.
     const _sdParsed = parseDatetimeStr(start_datetime);
-    const autoStartDate = _sdParsed.date || start_date || vietnamDateStr();
+    const autoStartDate = _sdParsed.date || normalizeTaskDateForStore(start_date) || vietnamDateStr();
     const autoStartTime = _sdParsed.time || start_time || vietnamTimeStr();
-    const autoStartDatetime = start_datetime || (autoStartDate + ' ' + autoStartTime);
+    const autoStartDatetime = autoStartDate + ' ' + autoStartTime;
     // end_datetime — decompose if provided
     const _edParsed = parseDatetimeStr(end_datetime);
-    const autoEndDate = _edParsed.date || end_date || '';
+    const autoEndDate = _edParsed.date || normalizeTaskDateForStore(end_date);
     const autoEndTime = _edParsed.time || end_time || '';
-    const autoEndDatetime = end_datetime || (autoEndDate && autoEndTime ? autoEndDate + ' ' + autoEndTime : autoEndDate ? autoEndDate + ' 00:00' : '');
+    const autoEndDatetime = autoEndDate && autoEndTime ? autoEndDate + ' ' + autoEndTime : autoEndDate ? autoEndDate + ' 00:00' : '';
+    const estimateDeadlineVal = normalizeTaskDateForStore(estimate_deadline);
     const overdueVal = overdue === 'Overdue' ? 'Overdue' : 'Normal';
 
     const estimatedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
@@ -1734,7 +1739,7 @@ app.post('/api/tasks', requireAuth, writeLimiter, async (req, res) => {
           await client.execute(`
             INSERT INTO tasks (id, task_number, title, priority, status, time_to_do, work_for, assignees, notes, estimate_deadline, end_date, overdue, documents, result, external_links, description, category_id, sort_order, custom_fields, start_date, start_time, end_time, start_datetime, end_datetime, reminders, workspace_id, parent_task_id, assigned_user_ids, created_by)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
-          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimate_deadline || '', autoEndDate, overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, autoEndTime, autoStartDatetime, autoEndDatetime, remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson, req.user.id !== '__api_token__' ? req.user.id : '']);
+          `, [id, maxNum.next, title.trim(), priorityVal, statusVal, time_to_do || '', work_for || '', assignees || '', notes || '', estimateDeadlineVal, autoEndDate, overdueVal, documents || '', result || '', external_links || '', description || '', category_id || null, maxOrder.next, cfJson, autoStartDate, autoStartTime, autoEndTime, autoStartDatetime, autoEndDatetime, remindersJson, workspace_id || '', parent_task_id || null, assignedIdsJson, req.user.id !== '__api_token__' ? req.user.id : '']);
           await addStorageClient(client, req.user.id, estimatedBytes);
         });
         taskInserted = true;
@@ -1807,17 +1812,25 @@ app.put('/api/tasks/:id', requireAuth, writeLimiter, async (req, res) => {
     }
 
     const fields = ['title', 'priority', 'status', 'time_to_do', 'work_for', 'assignees', 'notes', 'estimate_deadline', 'end_date', 'overdue', 'documents', 'result', 'external_links', 'description', 'category_id', 'sort_order', 'start_date', 'start_time', 'end_time', 'parent_task_id', 'sprint_id'];
+    // Canonicalize incoming date fields to DD/MM/YYYY BEFORE the datetime
+    // decompose/recompose below, so every branch works with normalized values —
+    // the notification scheduler matches deadline dates by exact string.
+    for (const df of ['estimate_deadline', 'end_date', 'start_date']) {
+      if (req.body[df] !== undefined) req.body[df] = normalizeTaskDateForStore(req.body[df]);
+    }
     // When start_datetime / end_datetime are provided, also decompose into legacy fields
     if (req.body.start_datetime !== undefined) {
       const p = parseDatetimeStr(req.body.start_datetime);
       if (!req.body.start_date) req.body.start_date = p.date;
       if (!req.body.start_time) req.body.start_time = p.time;
+      req.body.start_datetime = p.date ? (p.time ? `${p.date} ${p.time}` : p.date) : '';
       fields.push('start_datetime');
     }
     if (req.body.end_datetime !== undefined) {
       const p = parseDatetimeStr(req.body.end_datetime);
       if (!req.body.end_date) req.body.end_date = p.date;
       if (!req.body.end_time) req.body.end_time = p.time;
+      req.body.end_datetime = p.date ? (p.time ? `${p.date} ${p.time}` : p.date) : '';
       fields.push('end_datetime');
     }
     // Reverse sync: when only legacy start_date/start_time/end_date/end_time are patched,
@@ -4363,7 +4376,7 @@ Rules:
     if (parsed.title && typeof parsed.title === 'string') out.title = parsed.title.trim();
     if (parsed.priority && VALID_PRIORITIES_AI.includes(parsed.priority)) out.priority = parsed.priority;
     if (parsed.status && VALID_STATUSES_AI.includes(parsed.status)) out.status = parsed.status;
-    if (parsed.estimate_deadline && typeof parsed.estimate_deadline === 'string') out.estimate_deadline = parsed.estimate_deadline;
+    if (parsed.estimate_deadline && typeof parsed.estimate_deadline === 'string') out.estimate_deadline = normalizeTaskDateForStore(parsed.estimate_deadline);
     if (parsed.work_for && typeof parsed.work_for === 'string') out.work_for = parsed.work_for.trim();
     if (parsed.notes && typeof parsed.notes === 'string') out.notes = parsed.notes.trim();
     if (parsed.description && typeof parsed.description === 'string') out.description = parsed.description.trim();
@@ -5732,6 +5745,11 @@ app.post('/api/import/tasks', requireAuth, writeLimiter, async (req, res) => {
           const priority = VALID_PRIORITIES.has(t.priority) ? t.priority : 'Normal';
           const status = VALID_STATUSES.has(t.status) ? t.status : 'Todo';
           const startTime = t.start_time || '00:00';
+          // Canonicalize imported dates to DD/MM/YYYY so deadline notifications
+          // can match them by string.
+          t.start_date = normalizeTaskDateForStore(t.start_date);
+          t.end_date = normalizeTaskDateForStore(t.end_date);
+          t.estimate_deadline = normalizeTaskDateForStore(t.estimate_deadline);
           const startDt = (t.start_date || defaultDate) + ' ' + startTime;
           // Populate end_datetime from end_date when provided so new views see data immediately
           const endDt = t.end_date ? (t.end_date + ' ' + (t.end_time || '00:00')) : '';

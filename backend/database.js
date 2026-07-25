@@ -982,6 +982,31 @@ async function initSchema() {
   } catch (err) {
     console.error('[db] tasks created_by migration:', err.message);
   }
+  // Canonicalize legacy task date strings to zero-padded DD/MM/YYYY. The
+  // notification scheduler matches deadline dates by exact string equality, so
+  // an unpadded "5/7/2026" or ISO "2026-07-05" makes a task permanently
+  // invisible to deadline emails. Write paths normalize new data; this heals
+  // rows that predate that. Runs before backfillSteps so the deadline_date
+  // backfill below sees the canonical values in the same boot.
+  try {
+    const { normalizeDmyDate } = require('./task-parse');
+    for (const col of ['estimate_deadline', 'end_date', 'start_date']) {
+      const res = await pool.query(
+        `SELECT id, ${col} AS val FROM tasks WHERE ${col} IS NOT NULL AND ${col} != '' AND ${col} !~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' LIMIT 50000`
+      );
+      let fixed = 0;
+      for (const row of res.rows) {
+        const norm = normalizeDmyDate(row.val);
+        if (norm && norm !== row.val) {
+          await pool.query(`UPDATE tasks SET ${col} = $1 WHERE id = $2`, [norm, row.id]);
+          fixed++;
+        }
+      }
+      if (fixed > 0) console.log(`[db] Canonicalized ${fixed} tasks.${col} date strings to DD/MM/YYYY`);
+    }
+  } catch (err) {
+    console.error('[db] task date canonicalization (non-fatal):', err.message);
+  }
   // Backfill migrations — non-fatal, idempotent; each step runs independently
   const backfillSteps = [
     { name: 'shares scope project', sql: "UPDATE shares SET scope = 'project' WHERE scope = 'table'" },

@@ -228,20 +228,28 @@ const TEMPLATES = {
   },
 
   /**
-   * Deadline approaching — sent automatically 3 days, 1 day, and 6 hours before the due time.
-   * `tier` is '3d' | '1d' | '6h'; `daysLeft` is kept for backwards compatibility.
+   * Deadline emails — sent automatically 3 days / 1 day / 6 hours before the due
+   * time, once when the deadline is reached ('due'), and once 24 hours after
+   * ('overdue'). `daysLeft` is kept for backwards compatibility.
    */
   taskDeadlineApproaching({ taskTitle, workspaceName, deadline, daysLeft, tier }) {
     const appUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const key = tier || (daysLeft === 1 ? '1d' : '3d');
-    const urgentColor = key === '6h' ? C.danger : key === '1d' ? '#ff6b30' : C.warning;
-    const urgentLabel = key === '6h' ? '🔥 Due in 6 Hours' : key === '1d' ? '⚡ Due Tomorrow' : '⏳ Due in 3 Days';
-    const subjectTag = key === '6h' ? 'due in 6 HOURS' : key === '1d' ? 'due TOMORROW' : 'due in 3 days';
+    const TIER_COPY = {
+      '3d':    { color: C.warning,  label: '⏳ Due in 3 Days',  subjectTag: 'due in 3 days',  timeLine: 'Time left: 3 days',  heading: 'Deadline Approaching' },
+      '1d':    { color: '#ff6b30',  label: '⚡ Due Tomorrow',   subjectTag: 'due TOMORROW',   timeLine: 'Time left: 1 day',   heading: 'Deadline Approaching' },
+      '6h':    { color: C.danger,   label: '🔥 Due in 6 Hours', subjectTag: 'due in 6 HOURS', timeLine: 'Time left: 6 hours', heading: 'Deadline Approaching' },
+      due:     { color: C.danger,   label: '🚨 Due Now',        subjectTag: 'DUE NOW',        timeLine: 'The deadline has been reached.', heading: 'Deadline Reached' },
+      overdue: { color: C.danger,   label: '❗ Overdue',        subjectTag: 'OVERDUE',        timeLine: 'This task is past its deadline.', heading: 'Task Overdue' },
+    };
+    const copy = TIER_COPY[key] || TIER_COPY['3d'];
+    const urgentColor = copy.color;
+    const urgentLabel = copy.label;
     return {
-      subject: `"${taskTitle}" is ${subjectTag}${deadline ? ` (${deadline})` : ''}`,
-      text: `Deadline reminder: "${taskTitle}"${workspaceName ? ` (${workspaceName})` : ''}\nDeadline: ${deadline}\nTime left: ${key === '6h' ? '6 hours' : key === '1d' ? '1 day' : '3 days'}\n\nOpen MaverNote: ${appUrl}`,
-      html: baseHtml('Deadline Approaching', `
-        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">Deadline Approaching</p>
+      subject: `"${taskTitle}" is ${copy.subjectTag}${deadline ? ` (${deadline})` : ''}`,
+      text: `Deadline reminder: "${taskTitle}"${workspaceName ? ` (${workspaceName})` : ''}\nDeadline: ${deadline}\n${copy.timeLine}\n\nOpen MaverNote: ${appUrl}`,
+      html: baseHtml(copy.heading, `
+        <p style="font-size:16px;font-weight:700;color:${C.text};margin:0 0 8px">${copy.heading}</p>
         <div style="background:${C.surface};border:1px solid ${C.border};border-left:4px solid ${urgentColor};border-radius:8px;padding:16px;margin:0 0 20px">
           <p style="font-size:15px;font-weight:600;color:${C.text};margin:0 0 6px">${esc(taskTitle)}</p>
           ${workspaceName ? `<p style="font-size:12px;color:${C.textTertiary};margin:0 0 4px">Workspace: ${esc(workspaceName)}</p>` : ''}

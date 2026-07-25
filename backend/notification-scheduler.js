@@ -43,6 +43,8 @@ const sseClients = new Map();
 let reminderScheduleJob = null;
 let lastReminderTickAt = null;
 let lastReminderTickError = null;
+let lastDeadlineTickAt = null;
+let lastDeadlineTickError = null;
 
 const vnMinutePartsFmt = new Intl.DateTimeFormat('en-CA', {
   timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -100,6 +102,10 @@ function dmyTimeToMsVN(dmy, hm) {
   const dd = Number(p[0]), mm = Number(p[1]), yyyy = Number(p[2]);
   if (!Number.isFinite(dd) || !Number.isFinite(mm) || !Number.isFinite(yyyy)) return null;
   if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+  // Reject impossible calendar dates (31/02 etc.) — JS would silently roll them
+  // into the next month, firing reminders on a day the user never picked.
+  const chk = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (chk.getUTCMonth() !== mm - 1 || chk.getUTCDate() !== dd) return null;
   const t = hm && /^\d{1,2}:\d{2}/.test(String(hm)) ? String(hm) : '18:00';
   const [H, M] = t.split(':').map(Number);
   const iso = `${yyyy}-${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}T${String(H).padStart(2,'0')}:${String(M).padStart(2,'0')}:00+07:00`;
@@ -133,13 +139,19 @@ function relativeFireMinuteKey(task, rem) {
  * Channel-agnostic: email and Telegram both start here so they can never drift
  * apart on who counts as a recipient.
  *
+ * `fallbackIds` (typically the workspace owners) is used only when the task has
+ * neither assignees nor a recorded creator — legacy rows created before
+ * tasks.created_by existed would otherwise be silently unnotifiable forever.
+ *
  * @returns {string[]} de-duplicated user IDs
  */
-function resolveTaskRecipientIds(task) {
+function resolveTaskRecipientIds(task, fallbackIds = []) {
   const assignedIds = Array.isArray(task.assigned_user_ids) ? task.assigned_user_ids : [];
   const ids = assignedIds.map((id) => String(id)).filter(Boolean);
   if (task.created_by) ids.push(String(task.created_by));
-  return [...new Set(ids)];
+  const unique = [...new Set(ids)];
+  if (unique.length > 0) return unique;
+  return [...new Set(fallbackIds.map((id) => String(id)).filter(Boolean))];
 }
 
 /**
@@ -151,9 +163,9 @@ function resolveTaskRecipientIds(task) {
  *
  * @returns {string[]} de-duplicated recipient addresses
  */
-function resolveTaskRecipients(task, emailMap) {
+function resolveTaskRecipients(task, emailMap, fallbackIds = []) {
   if (!emailMap || emailMap.size === 0) return [];
-  return [...new Set(resolveTaskRecipientIds(task).map((id) => emailMap.get(id)).filter(Boolean))];
+  return [...new Set(resolveTaskRecipientIds(task, fallbackIds).map((id) => emailMap.get(id)).filter(Boolean))];
 }
 
 /** Frontend URL used for deep links in Telegram messages. */
@@ -169,9 +181,9 @@ const APP_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
  * Never throws — Telegram is a best-effort side channel and must not be able to
  * abort a notification tick or block the email that accompanies it.
  */
-async function sendTelegramTaskAlert(task, text) {
+async function sendTelegramTaskAlert(task, text, fallbackIds = []) {
   try {
-    const userIds = resolveTaskRecipientIds(task);
+    const userIds = resolveTaskRecipientIds(task, fallbackIds);
     if (userIds.length === 0) return 0;
     return await notifyUsersViaTelegram(userIds, text);
   } catch (err) {
@@ -180,13 +192,20 @@ async function sendTelegramTaskAlert(task, text) {
   }
 }
 
-/** Message for the default 3d / 1d / 6h deadline tiers. */
+/** Per-tier heading for the default deadline Telegram messages. */
+const DEADLINE_TG_HEADINGS = {
+  '3d': '🟡 *Deadline in 3 days*',
+  '1d': '🟠 *Deadline tomorrow*',
+  '6h': '🔴 *Deadline in 6 hours*',
+  due: '🚨 *Task is now due*',
+  overdue: '❗ *Task overdue*',
+};
+
+/** Message for the default deadline tiers (3d / 1d / 6h / due / overdue). */
 function buildDeadlineTelegramText(task, tier) {
-  const icon = tier.key === '6h' ? '🔴' : tier.key === '1d' ? '🟠' : '🟡';
-  const when = tier.key === '6h' ? 'in 6 hours' : tier.key === '1d' ? 'tomorrow' : 'in 3 days';
   const deadline = task.end_time ? `${task.deadline} ${task.end_time}` : task.deadline;
   const lines = [
-    `${icon} *Deadline ${when}*`,
+    DEADLINE_TG_HEADINGS[tier.key] || DEADLINE_TG_HEADINGS.due,
     '',
     `*${escapeMd(task.title)}*`,
   ];
@@ -410,14 +429,17 @@ async function runReminderTick() {
     const nowKey = currentVnMinuteKey();
     const firedAtMs = Date.now();
     await forEachWorkspaceWithOpenReminders(async (wsId) => {
-      const [rows, wsRow, emailMembers] = await Promise.all([
+      const [rows, wsRow, emailMembers, ownerRows] = await Promise.all([
         queryAll("SELECT id, title, status, estimate_deadline, end_date, end_time, work_for, start_date, start_time, reminders, assigned_user_ids, created_by FROM tasks WHERE workspace_id = $1 AND status != 'Completed' AND reminders IS NOT NULL AND reminders != '[]'::jsonb LIMIT 10000", [wsId]),
         queryOne('SELECT name FROM workspaces WHERE id = $1', [wsId]),
         emailEnabled
           ? queryAll("SELECT u.id, COALESCE(NULLIF(u.email_notify, ''), u.email) AS notify_email FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND (u.email_notify != '' OR u.email != '')", [wsId])
           : Promise.resolve([]),
+        queryAll("SELECT user_id FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'", [wsId]),
       ]);
       const wsName = wsRow?.name || '';
+      /** Recipient fallback for tasks with no assignees and no recorded creator. */
+      const ownerIds = ownerRows.map((r) => r.user_id);
       /** Map<userId, notify_email (email_notify fallback to login email)> for fast lookup */
       const memberEmailMap = new Map(emailMembers.map((m) => [m.id, m.notify_email]));
 
@@ -435,13 +457,16 @@ async function runReminderTick() {
           void postWebhook(url, secret, payload);
           // Telegram runs independently of email: a user may have a paired bot
           // without a notify address, and vice versa.
-          void sendTelegramTaskAlert(row, buildReminderTelegramText(row, wsName));
+          void sendTelegramTaskAlert(row, buildReminderTelegramText(row, wsName), ownerIds);
           // Email assigned users who have email_notify configured
           if (emailEnabled && memberEmailMap.size > 0) {
             try {
-              const recipients = resolveTaskRecipients(row, memberEmailMap);
+              const recipients = resolveTaskRecipients(row, memberEmailMap, ownerIds);
               if (recipients.length > 0) {
-                const eventKey = task.estimate_deadline && Date.parse(task.estimate_deadline) < Date.now()
+                // dmyTimeToMsVN, not Date.parse: these are DD/MM/YYYY strings,
+                // which Date.parse reads as US MM/DD (or NaN for day > 12).
+                const deadlineInstant = dmyTimeToMsVN(task.estimate_deadline, task.end_time);
+                const eventKey = deadlineInstant != null && deadlineInstant < Date.now()
                   ? 'task.overdue'
                   : 'task.due_soon';
                 void sendEmailEvent(eventKey, {
@@ -624,6 +649,9 @@ function attachNotificationRoutes(app) {
         schedulerRunning: Boolean(reminderScheduleJob), nextCronInvocation: nextInv,
         lastTickFinishedAt: lastReminderTickAt ? new Date(lastReminderTickAt).toISOString() : null,
         lastTickError: lastReminderTickError, sseConnectedClients: sseClients.size,
+        deadlineTickIntervalMinutes: DEADLINE_TICK_MINUTES,
+        lastDeadlineTickFinishedAt: lastDeadlineTickAt ? new Date(lastDeadlineTickAt).toISOString() : null,
+        lastDeadlineTickError,
         webhookConfigured: Boolean(webhookUrl),
         webhookUrlHost: webhookUrl ? (() => { try { return new URL(webhookUrl).host; } catch { return 'invalid'; } })() : null,
         webhookSecretSet: Boolean(settings.webhook_secret),
@@ -680,12 +708,18 @@ function attachNotificationRoutes(app) {
 }
 
 /**
- * Default deadline-approaching email job.
+ * Default deadline email job.
  *
- * Fires three tiers — 3 days, 1 day, and 6 hours — measured from the task's
- * effective deadline *instant* (date + End Time, defaulting to 18:00 VN when no
- * End Time is set), so the 6h tier is meaningful rather than pinned to a fixed
- * wall-clock hour.
+ * Fires five tiers — 3 days, 1 day, and 6 hours before, at the deadline ("due"),
+ * and 24 hours after ("overdue") — measured from the task's effective deadline
+ * *instant* (date + End Time, defaulting to 18:00 VN when no End Time is set).
+ *
+ * A tier fires once its threshold has been CROSSED, not only when "now" lands in
+ * a narrow window. Per task, only the single most-urgent crossed tier fires each
+ * tick, and each tier is deduped for the task's lifetime — so a task created 4
+ * hours before its deadline still gets one catch-up ("6h") email, one "due"
+ * email, and one "overdue" email, never more. Server downtime at a boundary
+ * delays a tier to the next tick instead of dropping it.
  *
  * Only tasks WITHOUT custom reminders get these defaults: a task whose Reminders
  * column is populated is driven entirely by runReminderTick, so sending these too
@@ -698,16 +732,30 @@ function attachNotificationRoutes(app) {
  *  - Reuses existing reminder_delivery_log for dedup — no extra tables
  */
 
-/** Tier definitions: how far ahead of the deadline instant each email fires. */
+/**
+ * Tier definitions, most urgent first: `ms` is the lead-time threshold (deadline
+ * minus now) at or below which the tier fires. Negative = after the deadline.
+ * The first tier whose threshold has been crossed wins, so a task found 30h
+ * overdue gets only the "overdue" email, not a stale "due in 3 days" one.
+ */
 const DEADLINE_TIERS = [
-  { key: '3d', ms: 3 * 86_400_000, event: 'task.deadline_3d', daysLeft: 3 },
-  { key: '1d', ms: 1 * 86_400_000, event: 'task.deadline_1d', daysLeft: 1 },
-  { key: '6h', ms: 6 * 3_600_000,  event: 'task.deadline_6h', daysLeft: 0 },
+  { key: 'overdue', ms: -1 * 86_400_000, event: 'task.overdue',      daysLeft: 0 },
+  { key: 'due',     ms: 0,               event: 'task.deadline_due', daysLeft: 0 },
+  { key: '6h',      ms: 6 * 3_600_000,   event: 'task.deadline_6h',  daysLeft: 0 },
+  { key: '1d',      ms: 1 * 86_400_000,  event: 'task.deadline_1d',  daysLeft: 1 },
+  { key: '3d',      ms: 3 * 86_400_000,  event: 'task.deadline_3d',  daysLeft: 3 },
 ];
 
-/** How often the deadline job runs; a tier fires when "now" lands in this window. */
+/** How often the deadline job runs. */
 const DEADLINE_TICK_MINUTES = 15;
-const DEADLINE_WINDOW_MS = DEADLINE_TICK_MINUTES * 60 * 1000;
+
+/**
+ * How many days back the candidate scan reaches, so recently-overdue tasks can
+ * still receive their "due"/"overdue" emails. Must stay well under the 30-day
+ * reminder_delivery_log retention, or pruned dedup rows would let a tier
+ * re-fire for a long-overdue task.
+ */
+const DEADLINE_LOOKBACK_DAYS = 7;
 
 async function runDeadlineApproachingTick() {
   const settings = await loadSettingsTick();
@@ -719,7 +767,7 @@ async function runDeadlineApproachingTick() {
   );
   if (!emailEnabled && !anyTelegramLinked) return;
 
-  // Cluster-safe: only one instance processes this per day
+  // Cluster-safe: only one instance processes each tick
   let lockHeld = false;
   try {
     const lockRow = await queryOne('SELECT pg_try_advisory_lock($1) AS ok', [ADVISORY_LOCK_DEADLINE_KEY]);
@@ -745,9 +793,11 @@ async function runDeadlineApproachingTick() {
   const now = Date.now();
 
   // Candidate dates: any task whose deadline DATE could host a tier boundary right
-  // now. The widest tier is 3 days, and End Time shifts the instant within a day,
-  // so today..today+4 covers every possibility.
-  const candidateDates = [0, 1, 2, 3, 4].map((d) => toDMY(now + d * MS_DAY));
+  // now. The widest future tier is 3 days (+1 for End Time shifting the instant
+  // within a day), and the lookback covers due/overdue catch-up for tasks whose
+  // deadline recently passed.
+  const candidateDates = [];
+  for (let d = -DEADLINE_LOOKBACK_DAYS; d <= 4; d++) candidateDates.push(toDMY(now + d * MS_DAY));
 
   // Pull incomplete tasks on those dates that have NO custom reminders — tasks with
   // reminders are handled by runReminderTick and must not be double-notified.
@@ -766,17 +816,17 @@ async function runDeadlineApproachingTick() {
   if (rows.length === 0) return;
 
   // Resolve each task's deadline instant (date + End Time, default 18:00 VN) and
-  // keep only those where a tier boundary falls inside the current tick window.
+  // pick the most-urgent tier whose threshold has been crossed. Dedup below turns
+  // "crossed" into "fires exactly once".
   const tasks = [];
   for (const row of rows) {
     const deadlineMs = dmyTimeToMsVN(row.deadline, row.end_time);
     if (deadlineMs == null) continue;
     const lead = deadlineMs - now;
-    if (lead <= 0) continue; // already past due — overdue mail is runReminderTick's job
     for (const tier of DEADLINE_TIERS) {
-      if (lead <= tier.ms && lead > tier.ms - DEADLINE_WINDOW_MS) {
+      if (lead <= tier.ms) {
         tasks.push({ ...row, days_key: tier.key, tier });
-        break; // most-urgent matching tier only
+        break; // most-urgent crossed tier only
       }
     }
   }
@@ -791,7 +841,10 @@ async function runDeadlineApproachingTick() {
     [taskIds],
   );
   const sent = new Set(alreadySentRows.map((r) => r.dedupe_key));
-  const pending = tasks.filter((t) => !sent.has(`deadline:${t.days_key}:${t.id}:${t.deadline}`));
+  // The key includes date AND End Time, so moving a deadline — even within the
+  // same day — re-arms every tier for the new instant.
+  const dedupeKeyFor = (t) => `deadline:${t.days_key}:${t.id}:${t.deadline}@${String(t.end_time || '').trim()}`;
+  const pending = tasks.filter((t) => !sent.has(dedupeKeyFor(t)));
   if (pending.length === 0) return;
 
   // Pre-check event enabled status once (avoids a DB query per task in the loop)
@@ -801,10 +854,25 @@ async function runDeadlineApproachingTick() {
   }
   if (![...tierEnabled.values()].some(Boolean)) return;
 
+  const wsIds = [...new Set(pending.map((t) => t.workspace_id))];
+
+  // Workspace owners are the recipient fallback for tasks with neither
+  // assignees nor a recorded creator. Needed for Telegram too, so this query is
+  // not gated on emailEnabled.
+  const ownerRows = await queryAll(
+    `SELECT workspace_id, user_id FROM workspace_members WHERE workspace_id = ANY($1::text[]) AND role = 'owner'`,
+    [wsIds],
+  );
+  /** workspaceId -> ownerUserIds[] */
+  const wsOwnerMap = new Map();
+  for (const r of ownerRows) {
+    if (!wsOwnerMap.has(r.workspace_id)) wsOwnerMap.set(r.workspace_id, []);
+    wsOwnerMap.get(r.workspace_id).push(r.user_id);
+  }
+
   // Load emails for all relevant workspaces in one query.
   // Use COALESCE(email_notify, email) so users without a separate notify address
   // still receive notifications at their login email — consistent with sendTaskEmailToUsers.
-  const wsIds = [...new Set(pending.map((t) => t.workspace_id))];
   const memberRows = emailEnabled
     ? await queryAll(
       `SELECT wm.workspace_id, u.id AS user_id,
@@ -823,8 +891,8 @@ async function runDeadlineApproachingTick() {
     wsEmailMap.get(r.workspace_id).set(r.user_id, r.notify_email);
   }
 
-  const sentByTier = { '3d': 0, '1d': 0, '6h': 0 };
-  const tgByTier = { '3d': 0, '1d': 0, '6h': 0 };
+  const sentByTier = { '3d': 0, '1d': 0, '6h': 0, due: 0, overdue: 0 };
+  const tgByTier = { '3d': 0, '1d': 0, '6h': 0, due: 0, overdue: 0 };
   const firedAtMs = Date.now();
 
   for (const task of pending) {
@@ -832,14 +900,15 @@ async function runDeadlineApproachingTick() {
     if (!tierEnabled.get(tier.key)) continue;
 
     const memberMap = wsEmailMap.get(task.workspace_id);
+    const ownerIds = wsOwnerMap.get(task.workspace_id) || [];
     // Email needs a workspace address AND the provider switched on; Telegram
     // needs neither. Resolve them independently so a user with a paired bot but
     // no email still gets pinged.
-    const recipients = emailEnabled && memberMap ? resolveTaskRecipients(task, memberMap) : [];
+    const recipients = emailEnabled && memberMap ? resolveTaskRecipients(task, memberMap, ownerIds) : [];
 
     // Fire Telegram regardless of email reachability. Dedup below is keyed on the
     // tier, so a task already logged this cycle never reaches here twice.
-    const tgCount = await sendTelegramTaskAlert(task, buildDeadlineTelegramText(task, tier));
+    const tgCount = await sendTelegramTaskAlert(task, buildDeadlineTelegramText(task, tier), ownerIds);
 
     if (recipients.length === 0 && tgCount === 0) continue;
 
@@ -860,7 +929,7 @@ async function runDeadlineApproachingTick() {
       // re-send Telegram every tick for users who have a bot but no email.
       // If both fail (provider error), we leave it unlogged and retry next tick.
       if (emailSent || tgCount > 0) {
-        const dedupeKey = `deadline:${task.days_key}:${task.id}:${task.deadline}`;
+        const dedupeKey = dedupeKeyFor(task);
         await execute(
           'INSERT INTO reminder_delivery_log (id, task_id, reminder_id, dedupe_key, fired_at_ms) VALUES ($1,$2,$3,$4,$5)',
           [uuidv4(), task.id, 'deadline_notif', dedupeKey, firedAtMs],
@@ -873,13 +942,12 @@ async function runDeadlineApproachingTick() {
     }
   }
 
-  const totalSent = sentByTier['3d'] + sentByTier['1d'] + sentByTier['6h'];
-  const totalTg = tgByTier['3d'] + tgByTier['1d'] + tgByTier['6h'];
-  if (totalSent > 0) {
-    console.log(`[notifications] Deadline emails sent — 3d: ${sentByTier['3d']}, 1d: ${sentByTier['1d']}, 6h: ${sentByTier['6h']}`);
+  const fmtTiers = (byTier) => DEADLINE_TIERS.map((t) => `${t.key}: ${byTier[t.key]}`).join(', ');
+  if (Object.values(sentByTier).some((n) => n > 0)) {
+    console.log(`[notifications] Deadline emails sent — ${fmtTiers(sentByTier)}`);
   }
-  if (totalTg > 0) {
-    console.log(`[notifications] Deadline Telegram sent — 3d: ${tgByTier['3d']}, 1d: ${tgByTier['1d']}, 6h: ${tgByTier['6h']}`);
+  if (Object.values(tgByTier).some((n) => n > 0)) {
+    console.log(`[notifications] Deadline Telegram sent — ${fmtTiers(tgByTier)}`);
   }
   } finally {
     if (lockHeld) {
@@ -898,7 +966,14 @@ function startReminderScheduler() {
   // instead of a fixed wall-clock hour. Still 1 SQL query for all workspaces,
   // narrowed by deadline date; dedup via reminder_delivery_log.
   schedule.scheduleJob({ rule: `*/${DEADLINE_TICK_MINUTES} * * * *`, tz: VN_TZ }, async () => {
-    try { await runDeadlineApproachingTick(); } catch (e) { console.error('[notifications] deadline tick error:', e); }
+    try {
+      await runDeadlineApproachingTick();
+      lastDeadlineTickAt = Date.now();
+      lastDeadlineTickError = null;
+    } catch (e) {
+      lastDeadlineTickError = e instanceof Error ? e.message : String(e);
+      console.error('[notifications] deadline tick error:', e);
+    }
   });
   // Prune old delivery log entries every 6 hours
   schedule.scheduleJob({ rule: '0 */6 * * *', tz: VN_TZ }, async () => {
