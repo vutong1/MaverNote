@@ -8,7 +8,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  Eye,
   FileText,
   Grid2x2,
   Kanban,
@@ -28,6 +27,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import SyncWorkspaceMenu from '@/components/SyncWorkspaceMenu';
+import { SYSTEM_SIDEBAR_STATE_EVENT } from '@/components/SystemSidebar';
 
 interface HeaderProps {
   viewMode: ViewMode;
@@ -53,16 +53,20 @@ export default function Header({
   onShare,
   onManageMembers,
 }: HeaderProps) {
-  const [dockVisible, setDockVisible] = useState(false);
+  const [systemSidebarVisible, setSystemSidebarVisible] = useState(false);
 
   useEffect(() => {
-    // Read initial state on client (avoids server/client hydration mismatch)
-    setDockVisible(localStorage.getItem('right_dock_collapsed') !== 'true');
+    const initialSync = window.setTimeout(() => {
+      setSystemSidebarVisible(window.innerWidth >= 1024);
+    }, 0);
     const handler = (e: Event) => {
-      setDockVisible(!(e as CustomEvent<{ collapsed: boolean }>).detail.collapsed);
+      setSystemSidebarVisible((e as CustomEvent<{ visible: boolean }>).detail.visible);
     };
-    window.addEventListener('right-dock-state', handler);
-    return () => window.removeEventListener('right-dock-state', handler);
+    window.addEventListener(SYSTEM_SIDEBAR_STATE_EVENT, handler);
+    return () => {
+      window.clearTimeout(initialSync);
+      window.removeEventListener(SYSTEM_SIDEBAR_STATE_EVENT, handler);
+    };
   }, []);
 
   const tabs: { key: ViewMode; label: string; icon: React.ReactNode }[] = [
@@ -187,7 +191,7 @@ export default function Header({
           <Link
             href="/documents"
             className="mav-header-icon-button inline-flex items-center"
-            style={{ display: dockVisible ? 'none' : undefined }}
+            style={{ display: systemSidebarVisible ? 'none' : undefined }}
             aria-label="Documents"
           >
             <FileText size={17} />
@@ -195,7 +199,7 @@ export default function Header({
           <Link
             href="/sprints"
             className="mav-header-icon-button inline-flex items-center"
-            style={{ display: dockVisible ? 'none' : undefined }}
+            style={{ display: systemSidebarVisible ? 'none' : undefined }}
             aria-label="Sprints"
           >
             <Zap size={17} />
@@ -203,7 +207,7 @@ export default function Header({
           <Link
             href="/settings"
             className="mav-header-icon-button inline-flex items-center"
-            style={{ display: dockVisible ? 'none' : undefined }}
+            style={{ display: systemSidebarVisible ? 'none' : undefined }}
             aria-label="Settings"
           >
             <Settings size={17} />
@@ -211,7 +215,7 @@ export default function Header({
           <Link
             href="/notifications"
             className="mav-header-icon-button inline-flex items-center"
-            style={{ display: dockVisible ? 'none' : undefined }}
+            style={{ display: systemSidebarVisible ? 'none' : undefined }}
             aria-label="Notifications"
           >
             <Bell size={17} />
@@ -219,7 +223,7 @@ export default function Header({
           <Link
             href="/ai-agents"
             className="mav-header-icon-button inline-flex items-center"
-            style={{ display: dockVisible ? 'none' : undefined }}
+            style={{ display: systemSidebarVisible ? 'none' : undefined }}
             aria-label="AI Agents"
           >
             <Bot size={17} />
