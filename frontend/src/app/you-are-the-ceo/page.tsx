@@ -249,10 +249,6 @@ function CeoInner() {
     setConfirmDeleteId(null);
   }, [confirmDeleteId, activeId]);
 
-  const updateActive = useCallback((patch: (c: Conversation) => Conversation) => {
-    setConversations(prev => prev.map(c => c.id === activeId ? patch(c) : c));
-  }, [activeId]);
-
   const send = useCallback(async (rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
@@ -333,7 +329,7 @@ function CeoInner() {
   };
 
   return (
-    <div className="h-screen w-screen flex bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden">
+    <div className="h-screen w-full flex bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden">
       {/* Sidebar */}
       <aside
         className={`shrink-0 border-r border-[var(--border-color)] bg-[var(--sidebar-bg)] flex flex-col transition-all duration-300 ${

@@ -25,9 +25,6 @@ import {
   Menu,
   Check,
   AlertTriangle,
-  PanelBottom,
-  PanelTop,
-  PanelLeft,
   PanelRight,
   Eye,
   EyeOff,
@@ -38,14 +35,11 @@ import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
 import AuthGuard from '@/components/AuthGuard';
 import {
-  DOCK_ITEMS,
-  DOCK_SETTINGS_EVENT,
-  DOCK_EDGE_KEY,
-  DOCK_HIDDEN_ITEMS_KEY,
-  readDockEdge,
-  readDockHiddenItems,
-  type DockEdge,
-} from '@/components/RightDock';
+  SYSTEM_SIDEBAR_ITEMS,
+  SYSTEM_SIDEBAR_SETTINGS_EVENT,
+  SYSTEM_SIDEBAR_HIDDEN_ITEMS_KEY,
+  readSystemSidebarHiddenItems,
+} from '@/components/SystemSidebar';
 
 type TabId = 'general' | 'notifications' | 'integrations' | 'advanced' | 'profile' | 'data';
 
@@ -58,32 +52,28 @@ function SettingsInner() {
   const { theme, setTheme } = useTheme();
   const { user, refresh: refreshAuth } = useAuth();
 
-  // ── Dock preferences (position + item visibility) ──────────────────────────
+  // ── System sidebar preferences (item visibility) ──────────────────────────
   // Initialized to SSR-safe defaults, then hydrated from localStorage on mount.
-  const [dockEdge, setDockEdge] = useState<DockEdge>('bottom');
-  const [dockHidden, setDockHidden] = useState<Set<string>>(new Set());
+  const [sidebarHidden, setSidebarHidden] = useState<Set<string>>(new Set());
   useEffect(() => {
     const sync = () => {
-      setDockEdge(readDockEdge());
-      setDockHidden(readDockHiddenItems());
+      setSidebarHidden(readSystemSidebarHiddenItems());
     };
     sync();
-    window.addEventListener(DOCK_SETTINGS_EVENT, sync);
-    return () => window.removeEventListener(DOCK_SETTINGS_EVENT, sync);
+    window.addEventListener(SYSTEM_SIDEBAR_SETTINGS_EVENT, sync);
+    return () => window.removeEventListener(SYSTEM_SIDEBAR_SETTINGS_EVENT, sync);
   }, []);
 
-  const applyDockEdge = (e: DockEdge) => {
-    setDockEdge(e);
-    localStorage.setItem(DOCK_EDGE_KEY, e);
-    window.dispatchEvent(new CustomEvent(DOCK_SETTINGS_EVENT));
-  };
-
-  const toggleDockItem = (href: string) => {
-    const next = new Set(dockHidden);
+  const toggleSidebarItem = (href: string) => {
+    const next = new Set(sidebarHidden);
     if (next.has(href)) next.delete(href); else next.add(href);
-    setDockHidden(next);
-    localStorage.setItem(DOCK_HIDDEN_ITEMS_KEY, JSON.stringify([...next]));
-    window.dispatchEvent(new CustomEvent(DOCK_SETTINGS_EVENT));
+    setSidebarHidden(next);
+    try {
+      localStorage.setItem(SYSTEM_SIDEBAR_HIDDEN_ITEMS_KEY, JSON.stringify([...next]));
+    } catch {
+      // Keep the current session responsive when browser storage is unavailable.
+    }
+    window.dispatchEvent(new CustomEvent(SYSTEM_SIDEBAR_SETTINGS_EVENT));
   };
 
   const { currentWorkspace } = useWorkspace();
@@ -573,64 +563,37 @@ function SettingsInner() {
                 </div>
               </div>
 
-              {/* Dock customization */}
+              {/* System sidebar customization */}
               <div className="bg-[var(--card-bg-solid)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm">
                 <div className="flex items-center gap-3 mb-1 text-mav-primary font-semibold">
-                  <PanelBottom size={18} className="text-[var(--primary)]" />
-                  Dock
+                  <PanelRight size={18} className="text-[var(--primary)]" />
+                  System sidebar
                 </div>
                 <p className="text-[12px] text-mav-tertiary mb-4">
-                  Choose where the dock sits and which shortcuts it shows. Changes apply instantly and are saved on this device.
+                  Choose which shortcuts appear in the right sidebar. Changes apply instantly and are saved on this device.
                 </p>
-
-                <div className="mb-5">
-                  <span className="block text-[13px] font-semibold text-mav-primary mb-2">Position</span>
-                  <div className="flex flex-wrap gap-2">
-                    {([
-                      { edge: 'top' as DockEdge, Icon: PanelTop, label: 'Top' },
-                      { edge: 'left' as DockEdge, Icon: PanelLeft, label: 'Left' },
-                      { edge: 'right' as DockEdge, Icon: PanelRight, label: 'Right' },
-                      { edge: 'bottom' as DockEdge, Icon: PanelBottom, label: 'Bottom' },
-                    ]).map(({ edge, Icon, label }) => (
-                      <button
-                        key={edge}
-                        type="button"
-                        onClick={() => applyDockEdge(edge)}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-[13px] font-medium transition-all ${
-                          dockEdge === edge
-                            ? 'border-[var(--primary)] ring-1 ring-[var(--primary)] bg-[var(--primary-light)] text-[var(--primary)]'
-                            : 'border-[var(--border-color)] text-mav-primary hover:bg-[var(--sidebar-hover)]'
-                        }`}
-                      >
-                        <Icon size={15} />
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-mav-tertiary mt-2">On small screens the dock always docks to the bottom.</p>
-                </div>
 
                 <div>
                   <span className="block text-[13px] font-semibold text-mav-primary mb-2">
                     Shortcuts
                     <span className="ml-2 font-normal text-mav-tertiary">
-                      ({DOCK_ITEMS.length - dockHidden.size}/{DOCK_ITEMS.length} visible)
+                      ({SYSTEM_SIDEBAR_ITEMS.filter((item) => !sidebarHidden.has(item.href)).length}/{SYSTEM_SIDEBAR_ITEMS.length} visible)
                     </span>
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-                    {DOCK_ITEMS.map((item) => {
-                      const hidden = dockHidden.has(item.href);
+                    {SYSTEM_SIDEBAR_ITEMS.map((item) => {
+                      const hidden = sidebarHidden.has(item.href);
                       return (
                         <button
                           key={item.href}
                           type="button"
-                          onClick={() => toggleDockItem(item.href)}
+                          onClick={() => toggleSidebarItem(item.href)}
                           className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left transition-all ${
                             hidden
                               ? 'border-[var(--border-color)] opacity-50 hover:opacity-80'
                               : 'border-[var(--border-color)] hover:bg-[var(--sidebar-hover)]'
                           }`}
-                          title={hidden ? `Show ${item.label} in dock` : `Hide ${item.label} from dock`}
+                          title={hidden ? `Show ${item.label} in sidebar` : `Hide ${item.label} from sidebar`}
                         >
                           <span
                             className="flex items-center justify-center w-7 h-7 rounded-lg shrink-0"
