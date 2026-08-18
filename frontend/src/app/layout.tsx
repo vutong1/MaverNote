@@ -8,7 +8,7 @@ import { AuthProvider } from "@/lib/auth-context";
 import { WorkspaceProvider } from "@/lib/workspace-context";
 import NotificationBridge from "@/components/NotificationBridge";
 import BrowserNotificationPrompt from "@/components/BrowserNotificationPrompt";
-import RightDock from "@/components/RightDock";
+import SystemSidebar from "@/components/SystemSidebar";
 import FloatingCeoChat from "@/components/FloatingCeoChat";
 import { WsProvider } from "@/lib/ws-context";
 
@@ -56,7 +56,7 @@ export default function RootLayout({
               <WorkspaceProvider>
                 <NotificationBridge />
                 <BrowserNotificationPrompt />
-                <RightDock />
+                <SystemSidebar />
                 {children}
                 <FloatingCeoChat />
               </WorkspaceProvider>
