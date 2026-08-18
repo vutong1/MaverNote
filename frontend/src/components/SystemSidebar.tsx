@@ -68,7 +68,7 @@ export const SYSTEM_SIDEBAR_COLLAPSED_KEY = 'system_sidebar_collapsed';
 const LEGACY_HIDDEN_ITEMS_KEY = 'dock_hidden_items';
 const LEGACY_COLLAPSED_KEY = 'right_dock_collapsed';
 const DESKTOP_BREAKPOINT = 1024;
-const EXPANDED_WIDTH = 248;
+const EXPANDED_WIDTH = 216;
 const COLLAPSED_WIDTH = 64;
 const PANEL_GUTTER = 12;
 const subscribeToHydration = () => () => {};
