@@ -314,7 +314,10 @@ app.use(express.json({ limit: '2mb' }));
       const cookieToken = existing; // must match what was in the *request* (not what we just set)
       const headerToken = req.headers[_CSRF_HEADER];
       if (!cookieToken || !headerToken || cookieToken !== headerToken || !_verifyCsrfToken(cookieToken)) {
-        return res.status(403).json({ error: 'CSRF validation failed — send the _csrf cookie value as X-CSRF-Token header' });
+        return res.status(403).json({
+          code: 'CSRF_VALIDATION_FAILED',
+          error: 'CSRF validation failed — send the _csrf cookie value as X-CSRF-Token header',
+        });
       }
     }
     next();
@@ -323,6 +326,7 @@ app.use(express.json({ limit: '2mb' }));
   // Utility endpoint: returns the current CSRF token so SSR/test clients can bootstrap.
   // Token is always set by the middleware above and stored in res.locals._csrfToken.
   app.get('/api/csrf-token', (req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.json({ token: res.locals._csrfToken });
   });
 }

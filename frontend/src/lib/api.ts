@@ -77,11 +77,78 @@ export type BillingPayment = {
   created_at: string;
 };
 
+const CSRF_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
+const CSRF_ERROR_CODE = 'CSRF_VALIDATION_FAILED';
+
+let csrfTokenCache: string | null = null;
+let csrfBootstrapPromise: Promise<string> | null = null;
+
 /** Read the CSRF token set by the server (Double Submit Cookie pattern). */
-function getCsrfToken(): string | null {
+function getCsrfCookie(): string | null {
   if (typeof document === 'undefined') return null; // SSR guard
   const m = document.cookie.match(/(?:^|;\s*)_csrf=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensure a CSRF cookie exists before an unsafe request is sent.
+ * Concurrent callers share one bootstrap request.
+ */
+async function ensureCsrfToken(signal: AbortSignal, forceRefresh = false): Promise<string> {
+  if (!forceRefresh) {
+    const cookieToken = getCsrfCookie();
+    if (cookieToken) {
+      csrfTokenCache = cookieToken;
+      return cookieToken;
+    }
+    // Supports sibling-origin APIs whose cookies cannot be read via document.cookie.
+    if (csrfTokenCache) return csrfTokenCache;
+  }
+
+  if (csrfBootstrapPromise) return csrfBootstrapPromise;
+
+  const bootstrap = (async () => {
+    const res = await fetch(`${API_BASE}/csrf-token`, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+    });
+    if (!res.ok) throw new Error(`Unable to initialize request security: ${res.status}`);
+
+    const body = (await res.json()) as { token?: unknown };
+    if (typeof body.token !== 'string' || !body.token) {
+      throw new Error('Unable to initialize request security: invalid CSRF response');
+    }
+    csrfTokenCache = body.token;
+    return body.token;
+  })();
+
+  csrfBootstrapPromise = bootstrap;
+  try {
+    return await bootstrap;
+  } finally {
+    if (csrfBootstrapPromise === bootstrap) csrfBootstrapPromise = null;
+  }
+}
+
+type ApiErrorBody = { error?: string; code?: string };
+
+async function readApiError(res: Response): Promise<ApiErrorBody> {
+  try {
+    return (await res.json()) as ApiErrorBody;
+  } catch {
+    return {};
+  }
+}
+
+function isCsrfError(body: ApiErrorBody | null): boolean {
+  return body?.code === CSRF_ERROR_CODE || body?.error?.startsWith('CSRF validation failed') === true;
 }
 
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
@@ -90,25 +157,35 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   try {
     const { headers: customHeaders, ...restOptions } = options || {};
     const method = ((restOptions as RequestInit & { method?: string }).method || 'GET').toUpperCase();
-    const csrfToken = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method) ? getCsrfToken() : null;
-    const res = await fetch(`${API_BASE}${url}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-        ...(customHeaders as Record<string, string>),
-      },
-      credentials: 'include', // send httpOnly auth cookie automatically
-      signal: controller.signal,
-      ...restOptions,
-    });
+    const requiresCsrf = CSRF_METHODS.has(method);
+
+    const send = async (csrfToken: string | null) => {
+      const headers = new Headers(customHeaders);
+      if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+      if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
+
+      return fetch(`${API_BASE}${url}`, {
+        ...restOptions,
+        headers,
+        credentials: 'include', // send httpOnly auth cookie automatically
+        signal: controller.signal,
+      });
+    };
+
+    let csrfToken = requiresCsrf ? await ensureCsrfToken(controller.signal) : null;
+    let res = await send(csrfToken);
+    let errorBody: ApiErrorBody | null = res.ok ? null : await readApiError(res);
+
+    // Recover once after an expired token, a secret rotation, or cookie replacement.
+    if (requiresCsrf && res.status === 403 && isCsrfError(errorBody)) {
+      csrfTokenCache = null;
+      csrfToken = await ensureCsrfToken(controller.signal, true);
+      res = await send(csrfToken);
+      errorBody = res.ok ? null : await readApiError(res);
+    }
+
     if (!res.ok) {
-      let detail = '';
-      try {
-        const j = (await res.json()) as { error?: string };
-        detail = j.error || '';
-      } catch {
-        /* ignore */
-      }
+      const detail = errorBody?.error || '';
       // Auto-redirect on 401 (expired/invalid cookie) — except for auth calls
       if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/auth/')) {
         window.location.href = '/login';
