@@ -274,7 +274,7 @@ export default function SystemSidebar() {
     <aside
       className="fixed bottom-3 top-3 z-[45] flex flex-col overflow-hidden rounded-[22px] border border-[var(--border-color)] shadow-[-18px_16px_50px_-32px_rgba(0,0,0,0.55)] transition-[width,right] duration-300"
       style={{
-        right: 'calc(var(--ceo-panel-width, 0px) + 12px)',
+        right: PANEL_GUTTER,
         width,
         background: 'color-mix(in srgb, var(--sidebar-bg) 94%, transparent)',
         backdropFilter: 'blur(28px) saturate(165%)',
