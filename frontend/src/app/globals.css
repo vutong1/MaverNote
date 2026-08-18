@@ -105,9 +105,10 @@ body {
   overflow-x: hidden;
 }
 
-/* CEO sidebar panel mode — pushes all page content left */
+/* CEO panel overlays the system sidebar and owns the right-side clearance. */
 body.ceo-panel-open {
-  padding-right: calc(var(--system-sidebar-space, 0px) + var(--ceo-panel-width, clamp(320px, 33.333vw, 480px)));
+  --dock-clearance-r: 0px;
+  padding-right: var(--ceo-panel-width, clamp(320px, 33.333vw, 480px));
   overflow-x: hidden;
 }
 
@@ -118,7 +119,7 @@ body.ceo-panel-open {
 }
 
 body.ceo-panel-open .fixed-header-full {
-  right: calc(var(--system-sidebar-space, 0px) + var(--ceo-panel-width, 0px)) !important;
+  right: var(--ceo-panel-width, 0px) !important;
 }
 
 * {
