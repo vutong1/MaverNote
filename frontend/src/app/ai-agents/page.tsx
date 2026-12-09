@@ -79,6 +79,10 @@ interface AiConfig {
   max_rounds_stream_focus?: number;
   openai_api_key_set?: boolean;
   openai_api_key_hint?: string;
+  openai_api_key_env?: boolean;
+  anthropic_api_key_set?: boolean;
+  anthropic_api_key_hint?: string;
+  anthropic_api_key_env?: boolean;
   base_prompt_preview?: string;
   base_prompt_preview_tasks?: string;
   base_prompt_preview_money?: string;
@@ -97,7 +101,15 @@ type Tab = 'overview' | 'prompt' | 'tools' | 'settings';
 
 const AI_RESULT_PREFIX = 'AI Result:';
 
+const AI_KEY_FIELDS = {
+  openai_api_key: { label: 'OpenAI API key', placeholder: 'sk-proj-...' },
+  anthropic_api_key: { label: 'Anthropic API key', placeholder: 'sk-ant-...' },
+} as const;
+type AiKeyField = keyof typeof AI_KEY_FIELDS;
+
 const POPULAR_MODELS = [
+  'claude-sonnet-5-5',
+  'claude-opus-5-5',
   'gpt-5.4-mini',
   'gpt-4o',
   'gpt-4-turbo',
@@ -300,11 +312,12 @@ function AiAgentsInner() {
   const [disabledToolsRelationship, setDisabledToolsRelationship] = useState<Set<string>>(new Set());
   const [disabledToolsAssets, setDisabledToolsAssets] = useState<Set<string>>(new Set());
   const [disabledToolsFocus, setDisabledToolsFocus] = useState<Set<string>>(new Set());
-  const [cfgModelTasks, setCfgModelTasks] = useState('gpt-5.4-mini');
-  const [cfgModelMoney, setCfgModelMoney] = useState('gpt-5.4-mini');
-  const [cfgModelRelationship, setCfgModelRelationship] = useState('gpt-5.4-mini');
-  const [cfgModelAssets, setCfgModelAssets] = useState('gpt-5.4-mini');
-  const [cfgModelFocus, setCfgModelFocus] = useState('gpt-5.4-mini');
+  const [cfgModel, setCfgModel] = useState('gpt-5.4-mini');
+  const [cfgModelTasks, setCfgModelTasks] = useState('');
+  const [cfgModelMoney, setCfgModelMoney] = useState('');
+  const [cfgModelRelationship, setCfgModelRelationship] = useState('');
+  const [cfgModelAssets, setCfgModelAssets] = useState('');
+  const [cfgModelFocus, setCfgModelFocus] = useState('');
   const [cfgTempTasks, setCfgTempTasks] = useState(0.2);
   const [cfgTempMoney, setCfgTempMoney] = useState(0.2);
   const [cfgTempRelationship, setCfgTempRelationship] = useState(0.2);
@@ -320,10 +333,7 @@ function AiAgentsInner() {
   const [cfgMaxRoundsStreamRelationship, setCfgMaxRoundsStreamRelationship] = useState(8);
   const [cfgMaxRoundsStreamAssets, setCfgMaxRoundsStreamAssets] = useState(8);
   const [cfgMaxRoundsStreamFocus, setCfgMaxRoundsStreamFocus] = useState(8);
-  const [cfgApiKey, setCfgApiKey] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [apiKeySet, setApiKeySet] = useState(false);
-  const [apiKeyHint, setApiKeyHint] = useState('');
+  const [apiKeys, setApiKeys] = useState<Partial<Record<AiKeyField, string>>>({});
 
   // Agent edit modal state
   const [agentEditModal, setAgentEditModal] = useState<{
@@ -350,12 +360,12 @@ function AiAgentsInner() {
     setDisabledToolsRelationship(new Set(cfg.tools_disabled_relationship ?? []));
     setDisabledToolsAssets(new Set(cfg.tools_disabled_assets ?? []));
     setDisabledToolsFocus(new Set(cfg.tools_disabled_focus ?? legacyTd.filter((n) => n.startsWith('focus_'))));
-    const m = cfg.model || 'gpt-5.4-mini';
-    setCfgModelTasks(cfg.model_tasks ?? m);
-    setCfgModelMoney(cfg.model_money ?? m);
-    setCfgModelRelationship(cfg.model_relationship ?? m);
-    setCfgModelAssets(cfg.model_assets ?? m);
-    setCfgModelFocus(cfg.model_focus ?? m);
+    setCfgModel(cfg.model || 'gpt-5.4-mini');
+    setCfgModelTasks(cfg.model_tasks ?? '');
+    setCfgModelMoney(cfg.model_money ?? '');
+    setCfgModelRelationship(cfg.model_relationship ?? '');
+    setCfgModelAssets(cfg.model_assets ?? '');
+    setCfgModelFocus(cfg.model_focus ?? '');
     const t = cfg.temperature ?? 0.2;
     setCfgTempTasks(cfg.temperature_tasks ?? t);
     setCfgTempMoney(cfg.temperature_money ?? t);
@@ -374,9 +384,7 @@ function AiAgentsInner() {
     setCfgMaxRoundsStreamRelationship(cfg.max_rounds_stream_relationship ?? mrs);
     setCfgMaxRoundsStreamAssets(cfg.max_rounds_stream_assets ?? mrs);
     setCfgMaxRoundsStreamFocus(cfg.max_rounds_stream_focus ?? mrs);
-    setApiKeySet(!!cfg.openai_api_key_set);
-    setApiKeyHint(cfg.openai_api_key_hint || '');
-    setCfgApiKey('');
+    setApiKeys({});
   };
 
   const loadAll = useCallback(async () => {
@@ -686,6 +694,8 @@ function AiAgentsInner() {
               <ConfigTab
                 agentTab={agentCfgTab}
                 onAgentTabChange={setAgentCfgTab}
+                defaultModel={cfgModel}
+                onDefaultModelChange={setCfgModel}
                 modelTasks={cfgModelTasks}
                 modelMoney={cfgModelMoney}
                 modelRelationship={cfgModelRelationship}
@@ -726,14 +736,12 @@ function AiAgentsInner() {
                 onMaxRoundsStreamRelationshipChange={setCfgMaxRoundsStreamRelationship}
                 onMaxRoundsStreamAssetsChange={setCfgMaxRoundsStreamAssets}
                 onMaxRoundsStreamFocusChange={setCfgMaxRoundsStreamFocus}
-                apiKey={cfgApiKey}
-                onApiKeyChange={setCfgApiKey}
-                showApiKey={showApiKey}
-                onToggleShowApiKey={() => setShowApiKey(v => !v)}
-                apiKeySet={apiKeySet}
-                apiKeyHint={apiKeyHint}
+                apiKeys={apiKeys}
+                onApiKeyChange={(field, value) => setApiKeys(keys => ({ ...keys, [field]: value }))}
+                config={config}
                 onSave={() =>
                   save({
+                    model: cfgModel,
                     model_tasks: cfgModelTasks,
                     model_money: cfgModelMoney,
                     model_relationship: cfgModelRelationship,
@@ -754,10 +762,11 @@ function AiAgentsInner() {
                     max_rounds_stream_relationship: cfgMaxRoundsStreamRelationship,
                     max_rounds_stream_assets: cfgMaxRoundsStreamAssets,
                     max_rounds_stream_focus: cfgMaxRoundsStreamFocus,
-                    ...(cfgApiKey.trim() ? { openai_api_key: cfgApiKey.trim() } : {}),
+                    ...(apiKeys.openai_api_key?.trim() ? { openai_api_key: apiKeys.openai_api_key.trim() } : {}),
+                    ...(apiKeys.anthropic_api_key?.trim() ? { anthropic_api_key: apiKeys.anthropic_api_key.trim() } : {}),
                   }, 'Settings saved')
                 }
-                onClearApiKey={() => save({ openai_api_key: '' }, 'API key removed')}
+                onClearApiKey={(field) => save({ [field]: '' }, 'API key removed')}
                 saving={saving}
                 isAdmin={user?.role === 'admin'}
               />
@@ -1248,9 +1257,68 @@ function ToolsTab({
 
 // -- Settings Tab --
 
+function AiKeyInput({
+  field, value, saved, hint, fromEnv, editable, saving, onChange, onClear,
+}: {
+  field: AiKeyField;
+  value: string;
+  saved: boolean;
+  hint: string;
+  fromEnv: boolean;
+  editable: boolean;
+  saving: boolean;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const { label, placeholder } = AI_KEY_FIELDS[field];
+
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <label htmlFor={field} className="text-[14px] font-bold">{label}</label>
+        <div className="flex items-center gap-2 text-[12px]">
+          {saved && <span className="font-mono text-green-500">{hint}</span>}
+          {!saved && fromEnv && <span className="text-green-500">From environment</span>}
+          {saved && editable && (
+            <button type="button" onClick={onClear} disabled={saving} className="font-semibold text-red-500 hover:text-red-600">
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="relative">
+        <input
+          id={field}
+          type={visible ? 'text' : 'password'}
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={!editable || saving}
+          placeholder={saved ? 'Enter a new key to replace it' : placeholder}
+          className="w-full rounded-xl px-4 py-3 pr-12 text-[14px] font-mono border border-[var(--border-color)] bg-[var(--background)] focus:outline-none focus:border-[var(--primary)] disabled:opacity-50"
+        />
+        {editable && (
+          <button
+            type="button"
+            aria-label={visible ? 'Hide ' + label : 'Show ' + label}
+            onClick={() => setVisible(v => !v)}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] p-1"
+          >
+            {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ConfigTab({
   agentTab,
   onAgentTabChange,
+  defaultModel,
+  onDefaultModelChange,
   modelTasks,
   modelMoney,
   modelRelationship,
@@ -1291,12 +1359,9 @@ function ConfigTab({
   onMaxRoundsStreamRelationshipChange,
   onMaxRoundsStreamAssetsChange,
   onMaxRoundsStreamFocusChange,
-  apiKey,
+  apiKeys,
   onApiKeyChange,
-  showApiKey,
-  onToggleShowApiKey,
-  apiKeySet,
-  apiKeyHint,
+  config,
   onSave,
   onClearApiKey,
   saving,
@@ -1304,6 +1369,8 @@ function ConfigTab({
 }: {
   agentTab: AgentId;
   onAgentTabChange: (id: AgentId) => void;
+  defaultModel: string;
+  onDefaultModelChange: (v: string) => void;
   modelTasks: string;
   modelMoney: string;
   modelRelationship: string;
@@ -1344,18 +1411,16 @@ function ConfigTab({
   onMaxRoundsStreamRelationshipChange: (v: number) => void;
   onMaxRoundsStreamAssetsChange: (v: number) => void;
   onMaxRoundsStreamFocusChange: (v: number) => void;
-  apiKey: string;
-  onApiKeyChange: (v: string) => void;
-  showApiKey: boolean;
-  onToggleShowApiKey: () => void;
-  apiKeySet: boolean;
-  apiKeyHint: string;
+  apiKeys: Partial<Record<AiKeyField, string>>;
+  onApiKeyChange: (field: AiKeyField, value: string) => void;
+  config: AiConfig | null;
   onSave: () => void;
-  onClearApiKey: () => void;
+  onClearApiKey: (field: AiKeyField) => void;
   saving: boolean;
   isAdmin: boolean;
 }) {
   const model = agentTab === 'tasks' ? modelTasks : agentTab === 'money' ? modelMoney : agentTab === 'relationship' ? modelRelationship : agentTab === 'assets' ? modelAssets : modelFocus;
+  const usesClaude = /^claude-/i.test(model.trim() || defaultModel.trim());
   const onModelChange = agentTab === 'tasks' ? onModelTasksChange : agentTab === 'money' ? onModelMoneyChange : agentTab === 'relationship' ? onModelRelationshipChange : agentTab === 'assets' ? onModelAssetsChange : onModelFocusChange;
   const temperature = agentTab === 'tasks' ? temperatureTasks : agentTab === 'money' ? temperatureMoney : agentTab === 'relationship' ? temperatureRelationship : agentTab === 'assets' ? temperatureAssets : temperatureFocus;
   const onTempChange = agentTab === 'tasks' ? onTempTasksChange : agentTab === 'money' ? onTempMoneyChange : agentTab === 'relationship' ? onTempRelationshipChange : agentTab === 'assets' ? onTempAssetsChange : onTempFocusChange;
@@ -1393,47 +1458,39 @@ function ConfigTab({
         </div>
       )}
 
-      {/* Global Setting */}
       <div className="mb-8">
-        <h3 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-4">Global Security</h3>
-        <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6">
-          <div className="flex items-center justify-between mb-4">
-            <label className="text-[15px] font-bold flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-[var(--primary)]/10 flex items-center justify-center">
-                <KeyRound size={16} className="text-[var(--primary)]" />
-              </div>
-              OpenAI API Key
-            </label>
-            {apiKeySet && (
-              <div className="flex items-center gap-3">
-                <span className="text-[12px] font-mono text-green-500 font-medium px-3 py-1 bg-green-500/10 rounded-lg border border-green-500/20">
-                  {apiKeyHint}
-                </span>
-                {isAdmin && (
-                  <button onClick={onClearApiKey} disabled={saving} className="text-[12px] font-semibold text-red-500 hover:text-red-600 transition-colors">
-                    Remove
-                  </button>
-                )}
-              </div>
-            )}
+        <h3 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] mb-4">AI Providers</h3>
+        <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6 space-y-5">
+          <div className="grid md:grid-cols-2 gap-5">
+            {(Object.keys(AI_KEY_FIELDS) as AiKeyField[]).map(field => (
+              <AiKeyInput
+                key={field}
+                field={field}
+                value={apiKeys[field] || ''}
+                saved={Boolean(config?.[`${field}_set`])}
+                hint={config?.[`${field}_hint`] || ''}
+                fromEnv={Boolean(config?.[`${field}_env`])}
+                editable={isAdmin}
+                saving={saving}
+                onChange={(value) => onApiKeyChange(field, value)}
+                onClear={() => onClearApiKey(field)}
+              />
+            ))}
           </div>
-          
-          <div className="relative">
+          <div>
+            <label htmlFor="ai-default-model" className="text-[14px] font-bold mb-2 block">Default model</label>
             <input
-              type={showApiKey ? 'text' : 'password'}
-              value={apiKey}
-              onChange={(e) => onApiKeyChange(e.target.value)}
+              id="ai-default-model"
+              type="text"
+              list="ai-model-ids"
+              value={defaultModel}
+              onChange={(e) => onDefaultModelChange(e.target.value)}
               disabled={!isAdmin}
-              placeholder={apiKeySet ? 'Enter a new key to overwrite...' : 'sk-proj-... (leave blank to use system env)'}
-              className="w-full rounded-xl px-4 py-3 pr-12 text-[14px] font-mono border border-[var(--border-color)] bg-[var(--background)] focus:outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary)]/10 transition-all disabled:opacity-50"
+              className="w-full sm:w-80 rounded-xl px-4 py-2.5 text-[14px] font-mono border border-[var(--border-color)] bg-[var(--background)] focus:outline-none focus:border-[var(--primary)] disabled:opacity-50"
             />
-            <button
-              type="button"
-              onClick={onToggleShowApiKey}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors p-1"
-            >
-              {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
+            <datalist id="ai-model-ids">
+              {POPULAR_MODELS.map(m => <option key={m} value={m} />)}
+            </datalist>
           </div>
         </div>
       </div>
@@ -1447,23 +1504,26 @@ function ConfigTab({
       <div className="grid lg:grid-cols-2 2xl:grid-cols-4 gap-5">
         <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6 flex flex-col justify-between">
           <div>
-            <label className="text-[14px] font-bold mb-2 block text-[var(--text-primary)]">Intelligence Model</label>
+            <label htmlFor="ai-agent-model" className="text-[14px] font-bold mb-2 block text-[var(--text-primary)]">Agent model</label>
             <p className="text-[12px] text-[var(--text-tertiary)] mb-4">
               Select the LLM powering {meta.name}.
             </p>
             <input
               type="text"
+              id="ai-agent-model"
               value={model}
+              placeholder={defaultModel}
               onChange={(e) => onModelChange(e.target.value)}
               disabled={!isAdmin}
               className="w-full rounded-xl px-4 py-2.5 text-[14px] font-mono border border-[var(--border-color)] bg-[var(--background)] focus:outline-none focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 transition-all disabled:opacity-50 mb-3"
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            {POPULAR_MODELS.map((m) => (
+            {['', ...POPULAR_MODELS].map((m) => (
               <button
                 key={m}
-                onClick={() => isAdmin && onModelChange(m)}
+                type="button"
+                onClick={() => onModelChange(m)}
                 disabled={!isAdmin}
                 className={`text-[12px] px-3 py-1.5 rounded-lg border font-mono transition-all ${
                   model === m 
@@ -1471,7 +1531,7 @@ function ConfigTab({
                     : 'bg-[var(--background)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-tertiary)] disabled:opacity-50'
                 }`}
               >
-                {m}
+                {m || 'Use default'}
               </button>
             ))}
           </div>
@@ -1481,18 +1541,18 @@ function ConfigTab({
           <div className="flex items-center justify-between mb-2">
             <label className="text-[14px] font-bold text-[var(--text-primary)]">Temperature</label>
             <span className="text-[14px] font-mono font-bold bg-[var(--background)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              {temperature.toFixed(2)}
+              {usesClaude ? 'Model default' : temperature.toFixed(2)}
             </span>
           </div>
           <p className="text-[12px] text-[var(--text-tertiary)] mb-6">
-            Controls randomness. 0 for strict logic, higher for creativity.
+            {usesClaude ? 'Claude uses its own sampling settings.' : 'Controls randomness. 0 for strict logic, higher for creativity.'}
           </p>
           <input
             type="range"
             min={0} max={2} step={0.05}
             value={temperature}
             onChange={(e) => onTempChange(Number(e.target.value))}
-            disabled={!isAdmin}
+            disabled={!isAdmin || usesClaude}
             className="w-full h-2 rounded-lg appearance-none cursor-pointer disabled:opacity-50"
             style={{ background: 'var(--border-color)', accentColor: 'var(--primary)' }}
           />

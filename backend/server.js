@@ -28,6 +28,7 @@ const {
   pickRuntimeConfig,
   runSuggestTaskSchedules,
 } = require('./ai-agent');
+const { AI_KEY_FIELDS, requireAiKey, parseAiJson, requestAi } = require('./ai-provider');
 const { parseTaskRow, normalizeRemindersForStore, normalizeTaskDateForStore } = require('./task-parse');
 const { attachNotificationRoutes, startReminderScheduler } = require('./notification-scheduler');
 const {
@@ -4292,9 +4293,6 @@ app.get('/api/dashboard-metrics', requireAuth, async (req, res) => {
 
 app.post('/api/ai/parse-task', requireAuth, aiLimiter, async (req, res) => {
   try {
-    if (!process.env.OPENAI_API_KEY) {
-      return res.status(503).json({ error: 'AI is not configured.' });
-    }
     const { prompt, categories } = req.body || {};
     if (!prompt || typeof prompt !== 'string') {
       return res.status(400).json({ error: 'prompt string required' });
@@ -4332,43 +4330,16 @@ Rules:
 - IMPORTANT: All dates default to year 2026 unless explicitly stated otherwise.
 - IMPORTANT: Preserve the original language of title/notes exactly — do not translate.`;
 
-    const ac = new AbortController();
-    const timeoutId = setTimeout(() => ac.abort(), 30000);
-    let response;
+    const rt = pickRuntimeConfig(await getAiConfig(), {});
+    const response = await requestAi([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: prompt },
+    ], { ...rt, temperature: 0.1, maxTokens: 300, json: 'object', timeoutMs: 30_000 });
+    let parsed;
     try {
-      response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: prompt },
-          ],
-          temperature: 0.1,
-          max_tokens: 300,
-          response_format: { type: 'json_object' },
-        }),
-        signal: ac.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (!response.ok) {
-      const err = await response.text();
-      console.error('OpenAI parse-task error:', err);
-      return res.status(502).json({ error: 'AI service error' });
-    }
-
-    const data = await response.json();
-    let parsed = {};
-    try {
-      parsed = JSON.parse(data.choices[0].message.content);
-    } catch (_) {
+      parsed = parseAiJson(response.content || '');
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('Expected an object.');
+    } catch {
       return res.status(502).json({ error: 'Failed to parse AI response' });
     }
 
@@ -4386,19 +4357,16 @@ Rules:
 
     res.json(out);
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/ai/parse-task error:', err);
     res.status(500).json({ error: 'Failed to parse task with AI' });
   }
 });
 
-// ── AI agent chat (OpenAI + tools; key from env only) ──
+// ── AI agent chat with workspace tools ──
 
 app.post('/api/ai/orchestrator', requireAuth, aiLimiter, async (req, res) => {
   try {
-    const chatCfg = await getAiConfig();
-    if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
-      return res.status(503).json({ error: 'AI is not configured.' });
-    }
     const { prompt, workspace_id } = req.body || {};
     if (!prompt) return res.status(400).json({ error: 'prompt required' });
     if (!workspace_id) return res.status(400).json({ error: 'workspace_id required' });
@@ -4423,12 +4391,6 @@ app.post('/api/ai/orchestrator', requireAuth, aiLimiter, async (req, res) => {
 
 app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
   try {
-    const chatCfg = await getAiConfig();
-    if (!chatCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
-      return res.status(503).json({
-        error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.',
-      });
-    }
     const { messages, context } = req.body || {};
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array required' });
@@ -4467,10 +4429,6 @@ app.post('/api/ai/chat', requireAuth, aiLimiter, async (req, res) => {
 // ── AI agent chat – streaming (SSE) ──
 
 app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
-  const streamCfg = await getAiConfig();
-  if (!streamCfg.openai_api_key && !process.env.OPENAI_API_KEY) {
-    return res.status(503).json({ error: 'AI is not configured. Set OPENAI_API_KEY in the environment or via AI Agent → Config.' });
-  }
   const { messages, context } = req.body || {};
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'messages array required' });
@@ -4479,6 +4437,8 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   mergedContext.user_id = req.user.id;
   mergedContext.broadcastEntityChange = broadcastEntityChange;
   delete mergedContext.custom_agent_override;
+  let streamCfg;
+  let rt;
   try {
     if (mergedContext.assistant_mode === 'finance' || mergedContext.assistant_mode === 'relationship' || mergedContext.assistant_mode === 'assets' || mergedContext.assistant_mode === 'checklist' || mergedContext.assistant_mode === 'study' || mergedContext.assistant_mode === 'focus') {
       if (req.user.id === '__api_token__') {
@@ -4489,9 +4449,12 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
     } else {
       return res.status(400).json({ error: 'context.workspace_id is required for AI chat (or use assistant_mode: finance/relationship/assets/checklist/study/focus)' });
     }
+    streamCfg = await getAiConfig();
+    rt = pickRuntimeConfig(streamCfg, mergedContext);
+    requireAiKey(rt);
   } catch (err) {
     if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
-    console.error('AI stream auth error:', err);
+    console.error('AI stream setup error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
   const normalized = messages
@@ -4505,10 +4468,12 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
-  let clientDisconnected = false;
-  res.on('error', () => { clientDisconnected = true; });
-  req.on('close', () => { clientDisconnected = true; });
-  const safeWrite = (data) => { if (!clientDisconnected) try { res.write(data); } catch {} };
+  const disconnect = new AbortController();
+  res.once('close', () => disconnect.abort());
+  res.once('error', () => disconnect.abort());
+  const safeWrite = (data) => {
+    if (!disconnect.signal.aborted) res.write(data);
+  };
   try {
     await runAiChatStream(
       normalized,
@@ -4517,21 +4482,30 @@ app.post('/api/ai/chat/stream', requireAuth, aiLimiter, async (req, res) => {
       (evt) => {
         if (evt && evt.finance_tab) safeWrite(`data: ${JSON.stringify({ finance_tab: evt.finance_tab })}\n\n`);
       },
+      { config: streamCfg, signal: disconnect.signal },
     );
-    const rt = pickRuntimeConfig(streamCfg, mergedContext);
     safeWrite(`data: ${JSON.stringify({ model: rt.model })}\n\n`);
   } catch (err) {
+    if (disconnect.signal.aborted) return;
     console.error('AI chat stream error:', err);
-    safeWrite(`data: ${JSON.stringify({ error: 'AI chat failed' })}\n\n`);
+    safeWrite('data: ' + JSON.stringify({ error: err.httpStatus ? err.message : 'AI chat failed' }) + '\n\n');
   }
   safeWrite('data: [DONE]\n\n');
-  if (!clientDisconnected) res.end();
+  if (!disconnect.signal.aborted) res.end();
 });
 
 // ── AI config management ──────────────────────────────────────────────────
 
 function buildAiConfigResponse(cfg) {
-  const { openai_api_key, ...safeCfg } = cfg;
+  const safeCfg = { ...cfg };
+  for (const field of AI_KEY_FIELDS) {
+    const secret = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
+    delete safeCfg[field];
+    delete safeCfg[field + '_enc'];
+    safeCfg[field + '_set'] = Boolean(secret);
+    safeCfg[field + '_hint'] = secret ? '\u2022\u2022\u2022\u2022' + (secret.length > 4 ? secret.slice(-4) : '') : '';
+    safeCfg[field + '_env'] = Boolean(process.env[field.toUpperCase()]?.trim());
+  }
   const allTaskTools = getTools([]);
   const allFinanceTools = getFinanceTools([]);
   const allRelationshipTools = getRelationshipTools([]);
@@ -4544,8 +4518,6 @@ function buildAiConfigResponse(cfg) {
   const previewFocus = buildFocusModeSystemPrompt({}, { ...cfg, system_prompt_extra_focus: '' });
   return {
     ...safeCfg,
-    openai_api_key_set: !!openai_api_key,
-    openai_api_key_hint: openai_api_key ? `\u2022\u2022\u2022\u2022${openai_api_key.slice(-4)}` : '',
     all_tools: allTaskTools.map((t) => ({
       name: t.function.name,
       description: t.function.description,
@@ -7618,8 +7590,6 @@ app.post('/api/study/quizzes/generate', requireAuth, aiLimiter, async (req, res)
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
     if (!source_text || !String(source_text).trim()) return res.status(400).json({ error: 'source_text is required' });
     const cfg = await getAiConfig();
-    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
     const rt = pickRuntimeConfig(cfg, {});
     const result = await generateQuizWithAI({
       title: String(title).trim(),
@@ -7628,11 +7598,11 @@ app.post('/api/study/quizzes/generate', requireAuth, aiLimiter, async (req, res)
       difficulty,
       subjectId: subject_id || null,
       userId: uid,
-      apiKey,
-      model: rt.model,
+      runtime: rt,
     });
     res.json(result);
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/study/quizzes/generate error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate quiz' });
   }
@@ -7794,8 +7764,6 @@ app.post('/api/study/flashcards/generate', requireAuth, aiLimiter, async (req, r
     if (!title || !String(title).trim()) return res.status(400).json({ error: 'title is required' });
     if (!source_text || !String(source_text).trim()) return res.status(400).json({ error: 'source_text is required' });
     const cfg = await getAiConfig();
-    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
     const rt = pickRuntimeConfig(cfg, {});
     const result = await generateFlashcardsWithAI({
       title: String(title).trim(),
@@ -7803,11 +7771,11 @@ app.post('/api/study/flashcards/generate', requireAuth, aiLimiter, async (req, r
       numCards: Math.min(30, Math.max(5, parseInt(num_cards, 10) || 15)),
       subjectId: subject_id || null,
       userId: uid,
-      apiKey,
-      model: rt.model,
+      runtime: rt,
     });
     res.json(result);
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/study/flashcards/generate error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate flashcards' });
   }
@@ -8020,17 +7988,15 @@ app.post('/api/study/research/:id/chat', requireAuth, aiLimiter, async (req, res
     if (!message || !String(message).trim()) return res.status(400).json({ error: 'message is required' });
 
     const cfg = await getAiConfig();
-    const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
     const rt = pickRuntimeConfig(cfg, {});
 
     const existingMessages = Array.isArray(session.messages) ? session.messages : (typeof session.messages === 'string' ? JSON.parse(session.messages || '[]') : []);
     const newUserMsg = { role: 'user', content: String(message).trim(), created_at: new Date().toISOString() };
     const history = [...existingMessages, newUserMsg];
 
-    // Build messages for OpenAI (last 20 for context)
+    // Keep the last 20 messages for model context.
     const recentHistory = history.slice(-20);
-    const openaiMessages = [
+    const aiMessages = [
       {
         role: 'system',
         content: `You are an expert Research and Study Agent. Your job is to help users deeply understand topics through:
@@ -8050,25 +8016,8 @@ ALWAYS reply in the same language the user uses (Vietnamese or English).`,
       ...recentHistory.map(m => ({ role: m.role, content: m.content })),
     ];
 
-    const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: rt.model || 'gpt-5.4-mini',
-        messages: openaiMessages,
-        temperature: 0.4,
-        max_tokens: 4000,
-      }),
-      signal: AbortSignal.timeout(60000),
-    });
-
-    if (!aiRes.ok) {
-      const errText = await aiRes.text().catch(() => '');
-      return res.status(502).json({ error: `AI request failed: ${aiRes.status} ${errText.slice(0, 200)}` });
-    }
-
-    const aiData = await aiRes.json();
-    const aiContent = aiData.choices?.[0]?.message?.content || '';
+    const response = await requestAi(aiMessages, { ...rt, temperature: 0.4, maxTokens: 4000 });
+    const aiContent = response.content || '';
     const assistantMsg = { role: 'assistant', content: aiContent, created_at: new Date().toISOString() };
     const updatedHistory = [...history, assistantMsg];
 
@@ -8080,6 +8029,7 @@ ALWAYS reply in the same language the user uses (Vietnamese or English).`,
 
     res.json({ message: assistantMsg, model: rt.model });
   } catch (err) {
+    if (err.httpStatus) return res.status(err.httpStatus).json({ error: err.message });
     console.error('POST /api/study/research/:id/chat error:', err);
     res.status(500).json({ error: err.message || 'Internal server error' });
   }

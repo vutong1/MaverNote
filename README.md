@@ -8,7 +8,7 @@ MaverNote is a self-hosted workspace for tasks, notes, and collaborative documen
 - **Project planning** with inline task editing, filters, priorities, and deadlines
 - **Workspace collaboration** with invitations, shared documents, and real-time editing
 - **Personal productivity** with checklists, focus sessions, and sprint planning
-- **Optional AI agents** powered by a self-provided OpenAI API key
+- **Optional AI agents** powered by your own OpenAI or Anthropic API key. [Set up AI agents](#configure-claude-or-openai).
 
 ## App screenshots
 
@@ -69,9 +69,27 @@ Open [http://localhost:3001](http://localhost:3001). If you set `ADMIN_EMAIL` an
 
 Later registrations wait for approval. An administrator approves them in the admin panel at `/admin`. If email delivery is configured, users can also approve themselves by confirming their email address. The API health endpoint at [http://localhost:3001/api/health](http://localhost:3001/api/health) returns `{"status":"ok"}` when the backend is ready.
 
-OpenAI and email credentials are optional for core workspace features. See [the environment template](.env.example) for integrations. Set `COOKIE_SECURE=true` on HTTPS deployments.
+AI and email credentials are optional for core workspace features. See [the environment template](.env.example) for integrations. Set `COOKIE_SECURE=true` on HTTPS deployments.
 
 Run `docker compose down` to stop the local stack and keep its data volumes.
+
+## Configure Claude or OpenAI
+
+Sign in as an administrator and open **AI Agents → Settings**. Enter your Anthropic API key, then select `claude-sonnet-5-5` or `claude-opus-5-5` as the default model or for an individual agent. Click **Apply Configuration** to save.
+
+Select **Use default** for any agent that should inherit the default model. Agents with an explicit model keep their selection when the default changes. OpenAI models use the OpenAI key, so you can use both providers in the same workspace. Quick task parsing, scheduling, and study generation use the Tasks Assistant model.
+
+For local backend development, you can configure Claude in `backend/.env`. For Docker Compose, put the same settings in the root `.env`.
+
+```dotenv
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-5-5
+```
+
+Restart the backend after changing its environment. Models and provider keys saved in **AI Agents → Settings** take precedence over the corresponding environment defaults. The app encrypts saved API keys in the database.
+
+If your Anthropic API key spans several Claude Console workspaces, set `ANTHROPIC_WORKSPACE_ID` in the backend environment to choose one.
 
 ## Repository layout
 

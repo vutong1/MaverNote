@@ -1,3 +1,4 @@
+const { requestAi } = require('./ai-provider');
 const FOCUS_XP_PER_TASK = 10;
 const FOCUS_AI_TASK_LIMIT = 8;
 const FOCUS_PRIORITIES = new Set(['high', 'normal', 'low']);
@@ -473,8 +474,6 @@ function attachFocusModeRoutes(app, deps) {
       const hasContext = goals.length > 0 || Object.values(planningAnswers).some(v => String(v || '').trim());
       if (!hasContext) return res.status(400).json({ error: 'Add at least one goal or planning answer before using AI Gen.' });
       const cfg = await getAiConfig();
-      const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-      if (!apiKey) return res.status(503).json({ error: 'AI not configured. Set OPENAI_API_KEY.' });
       const rt = pickRuntimeConfig(cfg, { assistant_mode: 'focus' });
       const prompt = [
         'Return only JSON. Create 5 to 8 practical daily tasks for this focus plan.',
@@ -487,24 +486,11 @@ function attachFocusModeRoutes(app, deps) {
         `Existing tasks: ${JSON.stringify(existingTasks).slice(0, 4000)}`,
         'JSON shape: [{"title":"...","notes":"...","priority":"normal"}]'
       ].join('\n');
-      const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: rt.model,
-          temperature: 0.35,
-          messages: [
-            { role: 'system', content: 'You are a concise planning assistant. Return valid JSON only.' },
-            { role: 'user', content: prompt },
-          ],
-        }),
-      });
-      if (!aiRes.ok) {
-        const errText = await aiRes.text().catch(() => '');
-        return res.status(502).json({ error: `AI request failed: ${aiRes.status} ${errText.slice(0, 200)}` });
-      }
-      const data = await aiRes.json();
-      const content = data.choices?.[0]?.message?.content || '';
+      const response = await requestAi([
+        { role: 'system', content: 'You are a concise planning assistant. Return valid JSON only.' },
+        { role: 'user', content: prompt },
+      ], { ...rt, temperature: 0.35, json: 'array' });
+      const content = response.content || '';
       const seen = new Set(existingTasks.map(t => String(t.title || '').trim().toLowerCase()));
       const drafts = extractJsonArray(content)
         .map(item => ({

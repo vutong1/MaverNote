@@ -1,5 +1,6 @@
+const { parseAiJson, requestAi } = require('./ai-provider');
 /**
- * OpenAI tool definitions + execution for the Study Assistant.
+ * Tool definitions and execution for the Study Assistant.
  * Covers: subjects, roadmap nodes, quiz generation, flashcard generation,
  * study sessions, and research agent.
  * Per-user isolation via user_id (must be set by server from req.user.id).
@@ -584,10 +585,10 @@ async function executeStudyTool(name, args, userId) {
 // These are called directly from server.js routes (not via the tool loop).
 
 /**
- * Generate quiz questions from text using OpenAI.
+ * Generate quiz questions from study material.
  * Returns array of {question, options:[{text,isCorrect}], explanation, difficulty}
  */
-async function generateQuizWithAI({ title, sourceText, numQuestions, difficulty, subjectId, userId, apiKey, model }) {
+async function generateQuizWithAI({ title, sourceText, numQuestions, difficulty, subjectId, userId, runtime }) {
   const diffInstructions = difficulty === 'mixed'
     ? 'Mix difficulties: roughly 30% easy, 50% medium, 20% hard.'
     : `All questions should be ${difficulty} difficulty.`;
@@ -620,33 +621,19 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
   ]
 }`;
 
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: model || 'gpt-5.4-mini',
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.3,
-      response_format: { type: 'json_object' },
-    }),
-    signal: AbortSignal.timeout(60000),
+  const response = await requestAi([{ role: 'user', content: prompt }], {
+    ...runtime,
+    temperature: 0.3,
+    json: 'object',
   });
-
-  if (!res.ok) {
-    const err = await res.text().catch(() => '');
-    throw new Error(`OpenAI error: ${res.status} ${err.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content || '';
   let parsed;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseAiJson(response.content || '');
   } catch {
     throw new Error('Failed to parse AI quiz response as JSON');
   }
 
-  const questions = parsed.questions || [];
+  const questions = parsed?.questions || [];
   if (!Array.isArray(questions) || questions.length === 0) {
     throw new Error('AI returned no questions');
   }
@@ -671,9 +658,9 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
 }
 
 /**
- * Generate flashcards from text using OpenAI.
+ * Generate flashcards from study material.
  */
-async function generateFlashcardsWithAI({ title, sourceText, numCards, subjectId, userId, apiKey, model }) {
+async function generateFlashcardsWithAI({ title, sourceText, numCards, subjectId, userId, runtime }) {
   const prompt = `You are an expert educator. Based on the following study material, generate exactly ${numCards} flashcards for spaced repetition learning.
 
 Each flashcard should test one specific concept, fact, or term. The back should be concise but complete.
@@ -695,33 +682,19 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
   ]
 }`;
 
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: model || 'gpt-5.4-mini',
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.3,
-      response_format: { type: 'json_object' },
-    }),
-    signal: AbortSignal.timeout(60000),
+  const response = await requestAi([{ role: 'user', content: prompt }], {
+    ...runtime,
+    temperature: 0.3,
+    json: 'object',
   });
-
-  if (!res.ok) {
-    const err = await res.text().catch(() => '');
-    throw new Error(`OpenAI error: ${res.status} ${err.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content || '';
   let parsed;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseAiJson(response.content || '');
   } catch {
     throw new Error('Failed to parse AI flashcard response as JSON');
   }
 
-  const cards = parsed.cards || [];
+  const cards = parsed?.cards || [];
   if (!Array.isArray(cards) || cards.length === 0) {
     throw new Error('AI returned no flashcards');
   }

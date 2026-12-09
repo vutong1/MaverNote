@@ -1,6 +1,5 @@
 /**
- * Server-side OpenAI agent with tool calls mapped to the PostgreSQL-backed API.
- * Requires OPENAI_API_KEY. Optional OPENAI_MODEL (default gpt-5.4-mini).
+ * Server-side AI agents with tool calls mapped to the workspace database.
  */
 const { queryOne, queryAll, execute, transaction } = require('./database');
 const { v4: uuidv4 } = require('uuid');
@@ -13,6 +12,7 @@ const { getChecklistTools, executeChecklistTool } = require('./checklist-ai-tool
 const { getStudyTools, executeStudyTool } = require('./study-ai-tools');
 const { getFocusModeTools, executeFocusModeTool, buildFocusModeSystemPrompt } = require('./focus-mode-ai-tools');
 const { encryptSecret, decryptSecret } = require('./secret-crypto');
+const { AI_KEY_FIELDS, defaultAiModel, resolveAiCredentials, requireAiKey, parseAiJson, requestAi } = require('./ai-provider');
 
 // Strip control characters (especially newlines) from strings interpolated into prompts.
 // This prevents prompt-injection via user-controlled fields embedded in template literals.
@@ -75,8 +75,6 @@ async function ensureAiDocumentCategory(workspaceId, preferredCategoryId, contex
   context?.broadcastEntityChange?.(workspaceId, 'category', 'create', id, category);
   return id;
 }
-
-const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 
 const FINANCE_AI_CURRENCIES = new Set(['USD', 'VND', 'EUR', 'GBP', 'JPY']);
 function normalizeFinanceDisplayCurrencyAi(raw) {
@@ -221,37 +219,19 @@ function addMinutesToVnDatetime(dateStr, timeStr, minutes) {
   return `${String(jsDate.getUTCDate()).padStart(2, '0')}/${String(jsDate.getUTCMonth() + 1).padStart(2, '0')}/${jsDate.getUTCFullYear()} ${String(jsDate.getUTCHours()).padStart(2, '0')}:${String(jsDate.getUTCMinutes()).padStart(2, '0')}`;
 }
 
-async function aiEstimateDurationMinutes(title, description, apiKey, model) {
-  const key = apiKey || process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  
-  const m = model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+async function aiEstimateDurationMinutes(title, description, runtime, signal) {
+  if (!runtime.apiKey || signal?.aborted) return null;
   const system = `You are a productivity expert. Analyze the task title and optional description, and estimate the realistic time required to complete it in minutes.
 Return JSON only: {"duration_minutes": number}`;
   
   const userPrompt = `Task title: "${title}"\nDescription: "${description || ''}"`;
   
   try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: m,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.1,
-        max_tokens: 100,
-        response_format: { type: 'json_object' }
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    const response = await requestAi([
+      { role: 'system', content: system },
+      { role: 'user', content: userPrompt },
+    ], { ...runtime, temperature: 0.1, maxTokens: 100, json: 'object', timeoutMs: 30_000, signal });
+    const parsed = parseAiJson(response.content || '{}');
     const mins = Number(parsed.duration_minutes);
     return mins > 0 ? Math.round(mins) : null;
   } catch (e) {
@@ -260,7 +240,7 @@ Return JSON only: {"duration_minutes": number}`;
   }
 }
 
-async function normalizeTaskScheduleFields(input, apiKey, model) {
+async function normalizeTaskScheduleFields(input, runtime, signal) {
   const t = { ...input };
   // Canonicalize model-produced dates to DD/MM/YYYY — the notification
   // scheduler matches deadline dates by exact string, and the model does not
@@ -287,7 +267,8 @@ async function normalizeTaskScheduleFields(input, apiKey, model) {
   if (!t.estimate_deadline && t.end_date) t.estimate_deadline = t.end_date;
 
   const explicitMinutes = parseDurationMinutes(t.time_to_do);
-  const minutes = explicitMinutes || (await aiEstimateDurationMinutes(t.title, t.description, apiKey, model)) || 30;
+  const minutes = explicitMinutes || (await aiEstimateDurationMinutes(t.title, t.description, runtime, signal)) || 30;
+  signal?.throwIfAborted();
   if (!t.time_to_do) t.time_to_do = formatDuration(minutes);
 
   if (!t.end_datetime) {
@@ -430,7 +411,7 @@ async function loadTasksForCategory(categoryId, workspaceId) {
 // AI config — persisted in app_settings as JSON under key 'ai_config'
 // ---------------------------------------------------------------------------
 const AI_CONFIG_DEFAULTS = {
-  model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
+  model: defaultAiModel(),
   temperature: 0.2,
   max_rounds: 14,
   max_rounds_stream: 8,
@@ -452,6 +433,7 @@ const AI_CONFIG_DEFAULTS = {
   model_assets: '',
   model_focus: '',
   openai_api_key: '',
+  anthropic_api_key: '',
 };
 
 /**
@@ -493,25 +475,13 @@ function normalizeAiConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(r, 'tools_disabled_focus')) {
     c.tools_disabled_focus = legacyTd.filter((n) => n.startsWith('focus_'));
   }
-  const m = c.model || AI_CONFIG_DEFAULTS.model;
+  c.model = String(c.model || '').trim() || AI_CONFIG_DEFAULTS.model;
+  for (const suffix of ['tasks', 'money', 'relationship', 'assets', 'focus']) {
+    c['model_' + suffix] = String(c['model_' + suffix] || '').trim();
+  }
   const t = c.temperature ?? AI_CONFIG_DEFAULTS.temperature;
   const mr = c.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds;
   const mrs = c.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream;
-  if (!Object.prototype.hasOwnProperty.call(r, 'model_tasks') || !String(c.model_tasks || '').trim()) {
-    c.model_tasks = m;
-  }
-  if (!Object.prototype.hasOwnProperty.call(r, 'model_money') || !String(c.model_money || '').trim()) {
-    c.model_money = m;
-  }
-  if (!Object.prototype.hasOwnProperty.call(r, 'model_relationship') || !String(c.model_relationship || '').trim()) {
-    c.model_relationship = m;
-  }
-  if (!Object.prototype.hasOwnProperty.call(r, 'model_assets') || !String(c.model_assets || '').trim()) {
-    c.model_assets = m;
-  }
-  if (!Object.prototype.hasOwnProperty.call(r, 'model_focus') || !String(c.model_focus || '').trim()) {
-    c.model_focus = m;
-  }
   if (!Object.prototype.hasOwnProperty.call(r, 'temperature_tasks') || Number.isNaN(Number(c.temperature_tasks))) {
     c.temperature_tasks = t;
   }
@@ -563,7 +533,7 @@ function normalizeAiConfig(raw) {
 function pickRuntimeConfig(cfg, context) {
   const mode = context?.assistant_mode;
   const suffix =
-    mode === 'finance' ? 'money' :
+    mode === 'finance' || mode === 'money' ? 'money' :
     mode === 'relationship' ? 'relationship' :
     mode === 'assets' ? 'assets' :
     mode === 'focus' ? 'focus' :
@@ -573,7 +543,7 @@ function pickRuntimeConfig(cfg, context) {
   const maxRounds = cfg[`max_rounds_${suffix}`] ?? cfg.max_rounds ?? AI_CONFIG_DEFAULTS.max_rounds;
   const maxRoundsStream = cfg[`max_rounds_stream_${suffix}`] ?? cfg.max_rounds_stream ?? AI_CONFIG_DEFAULTS.max_rounds_stream;
   return {
-    model: String(model).trim() || AI_CONFIG_DEFAULTS.model,
+    ...resolveAiCredentials(cfg, String(model).trim() || AI_CONFIG_DEFAULTS.model),
     temperature: Math.max(0, Math.min(2, Number(temperature))),
     maxRounds: Math.max(1, Math.min(30, Math.floor(Number(maxRounds)))),
     maxRoundsStream: Math.max(1, Math.min(20, Math.floor(Number(maxRoundsStream)))),
@@ -582,22 +552,24 @@ function pickRuntimeConfig(cfg, context) {
 
 async function getAiConfig() {
   const row = await queryOne('SELECT value FROM app_settings WHERE key = $1', ['ai_config']);
+  return decodeAiConfig(row);
+}
+
+function decodeAiConfig(row) {
   if (!row) return normalizeAiConfig({});
   try {
     const raw = JSON.parse(row.value);
-    // API key is encrypted at rest (openai_api_key_enc); decrypt into the
-    // in-memory plaintext field the rest of the codebase reads. Rows saved
-    // before encryption existed still carry plaintext openai_api_key — keep
-    // honoring it; the next setAiConfig() rewrites it encrypted.
-    if (raw && typeof raw === 'object' && raw.openai_api_key_enc) {
-      const plain = decryptSecret(raw.openai_api_key_enc);
-      if (plain === null) {
-        console.error('[ai-config] Failed to decrypt openai_api_key_enc (encryption key changed?). Treating as unset.');
-        raw.openai_api_key = '';
-      } else {
-        raw.openai_api_key = plain;
+    // Keep reading legacy plaintext credentials until the next config save.
+    if (raw && typeof raw === 'object') {
+      for (const field of AI_KEY_FIELDS) {
+        const encryptedField = field + '_enc';
+        if (raw[encryptedField]) {
+          const secret = decryptSecret(raw[encryptedField]);
+          if (secret === null) console.error('[ai-config] Failed to decrypt ' + encryptedField);
+          raw[field] = secret || '';
+        }
+        delete raw[encryptedField];
       }
-      delete raw.openai_api_key_enc;
     }
     return normalizeAiConfig(raw);
   } catch {
@@ -613,10 +585,19 @@ function numOr(patchVal, fallback, min, max, isInt) {
 }
 
 async function setAiConfig(patch) {
-  const current = await getAiConfig();
+  return transaction(async (client) => {
+    await client.execute('INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', ['ai_config', '{}']);
+    const row = await client.queryOne('SELECT value FROM app_settings WHERE key = $1 FOR UPDATE', ['ai_config']);
+    const updated = mergeAiConfig(decodeAiConfig(row), patch);
+    const saved = await client.queryOne('UPDATE app_settings SET value = $2 WHERE key = $1 RETURNING value', ['ai_config', JSON.stringify(updated)]);
+    return decodeAiConfig(saved);
+  });
+}
+
+function mergeAiConfig(current, patch) {
   const next = { ...current };
   if (patch.model !== undefined) {
-    next.model = String(patch.model).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model = String(patch.model ?? '').trim() || AI_CONFIG_DEFAULTS.model;
   }
   if (patch.temperature !== undefined) {
     next.temperature = numOr(patch.temperature, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
@@ -676,19 +657,19 @@ async function setAiConfig(patch) {
       : [];
   }
   if (patch.model_tasks !== undefined) {
-    next.model_tasks = String(patch.model_tasks).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model_tasks = String(patch.model_tasks ?? '').trim();
   }
   if (patch.model_money !== undefined) {
-    next.model_money = String(patch.model_money).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model_money = String(patch.model_money ?? '').trim();
   }
   if (patch.model_relationship !== undefined) {
-    next.model_relationship = String(patch.model_relationship).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model_relationship = String(patch.model_relationship ?? '').trim();
   }
   if (patch.model_assets !== undefined) {
-    next.model_assets = String(patch.model_assets).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model_assets = String(patch.model_assets ?? '').trim();
   }
   if (patch.model_focus !== undefined) {
-    next.model_focus = String(patch.model_focus).trim() || AI_CONFIG_DEFAULTS.model;
+    next.model_focus = String(patch.model_focus ?? '').trim();
   }
   if (patch.temperature_tasks !== undefined) {
     next.temperature_tasks = numOr(patch.temperature_tasks, AI_CONFIG_DEFAULTS.temperature, 0, 2, false);
@@ -765,20 +746,13 @@ async function setAiConfig(patch) {
       true
     );
   }
-  if (patch.openai_api_key !== undefined) {
-    next.openai_api_key = String(patch.openai_api_key).trim();
-  }
-  // Never persist the API key in plaintext — store the AES-256-GCM ciphertext only.
   const toStore = { ...next };
-  if (toStore.openai_api_key) {
-    toStore.openai_api_key_enc = encryptSecret(toStore.openai_api_key);
+  for (const field of AI_KEY_FIELDS) {
+    const secret = patch[field] === undefined ? current[field] : String(patch[field] ?? '').trim();
+    if (secret) toStore[field + '_enc'] = encryptSecret(secret);
+    delete toStore[field];
   }
-  delete toStore.openai_api_key;
-  await execute(
-    'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value',
-    ['ai_config', JSON.stringify(toStore)]
-  );
-  return getAiConfig();
+  return toStore;
 }
 
 function getTools(toolsDisabled = []) {
@@ -1444,9 +1418,13 @@ async function runSuggestTaskSchedules(workspaceId, taskIds, userHint = '') {
   if (ids.length === 0) return { ok: false, error: 'task_ids required', updated: 0, tasks: [] };
 
   const cfg = await getAiConfig();
-  const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-  if (!apiKey) return { ok: false, error: 'AI is not configured (OPENAI_API_KEY)', updated: 0, tasks: [] };
   const rt = pickRuntimeConfig(cfg, {});
+
+  try {
+    requireAiKey(rt);
+  } catch (err) {
+    return { ok: false, error: err.message, updated: 0, tasks: [] };
+  }
 
   const rows = await queryAll(
     'SELECT * FROM tasks WHERE workspace_id = $1 AND id = ANY($2::text[]) ORDER BY sort_order ASC, task_number ASC',
@@ -1488,45 +1466,26 @@ User hint: ${hint || '(none)'}
 Tasks JSON:
 ${JSON.stringify(compact)}`;
 
-  let data;
+  let content;
   try {
-    const res = await fetch(OPENAI_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: rt.model,
-        temperature: Math.min(0.35, rt.temperature),
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: 'Return only the JSON object with updates.' },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const errBody = await res.text();
-        detail = errBody.slice(0, 300);
-      } catch (_) {}
-      return { ok: false, error: `OpenAI error ${res.status}: ${detail}`, updated: 0, tasks: [] };
-    }
-    data = await res.json();
-  } catch (e) {
-    return { ok: false, error: e.message || String(e), updated: 0, tasks: [] };
+    ({ content } = await requestAi([
+      { role: 'system', content: system },
+      { role: 'user', content: 'Return only the JSON object with updates.' },
+    ], { ...rt, temperature: Math.min(0.35, rt.temperature), json: 'object' }));
+  } catch (err) {
+    return { ok: false, error: err.message, updated: 0, tasks: [] };
   }
 
-  const content = data.choices?.[0]?.message?.content;
   if (!content || typeof content !== 'string') {
     return { ok: false, error: 'Empty model response', updated: 0, tasks: [] };
   }
   let parsed;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseAiJson(content);
   } catch {
     return { ok: false, error: 'Model returned invalid JSON', updated: 0, tasks: [] };
   }
-  const updates = Array.isArray(parsed.updates) ? parsed.updates : [];
+  const updates = Array.isArray(parsed?.updates) ? parsed.updates : [];
   const idSet = new Set(ids);
   const toolCtx = { workspace_id: workspaceId };
   let updated = 0;
@@ -1613,7 +1572,8 @@ async function executeTool(name, rawArgs, context) {
           },
         };
       }
-      const res = await _runAiChatInner([{ role: 'user', content: instructions }], subContext);
+      if (subContext.assistant_mode === 'money') subContext.assistant_mode = 'finance';
+      const res = await runAgentChat([{ role: 'user', content: instructions }], subContext, { signal: context.aiSignal });
       return { success: true, agent_reply: res.reply };
     } catch(e) {
       return { error: e.message };
@@ -1781,9 +1741,8 @@ async function executeTool(name, rawArgs, context) {
           } catch (_) {}
         }
         const cfg = await getAiConfig();
-        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
         const rt = pickRuntimeConfig(cfg, {});
-        const scheduled = await normalizeTaskScheduleFields(b, apiKey, rt.model);
+        const scheduled = await normalizeTaskScheduleFields(b, rt, context.aiSignal);
 
         await transaction(async (client) => {
           await client.execute('SELECT pg_advisory_xact_lock(hashtext($1))', [workspaceId]);
@@ -1960,11 +1919,10 @@ async function executeTool(name, rawArgs, context) {
         const bulkQuota = await aiCheckStorageQuota(context.user_id, bulkBytes);
         if (!bulkQuota.allowed) return { error: `Storage quota exceeded (${bulkQuota.current}/${bulkQuota.limit} bytes)` };
         const cfg = await getAiConfig();
-        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
         const rt = pickRuntimeConfig(cfg, {});
         
         const scheduledSubtasks = await Promise.all(
-          validSubtasks.map(s => normalizeTaskScheduleFields(s, apiKey, rt.model))
+          validSubtasks.map(s => normalizeTaskScheduleFields(s, rt, context.aiSignal))
         );
 
         const created = [];
@@ -2612,11 +2570,10 @@ async function executeTool(name, rawArgs, context) {
         }
 
         const cfg = await getAiConfig();
-        const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
         const rt = pickRuntimeConfig(cfg, {});
 
         const scheduledTasks = await Promise.all(
-          toCreate.map(t => normalizeTaskScheduleFields(t, apiKey, rt.model))
+          toCreate.map(t => normalizeTaskScheduleFields(t, rt, context.aiSignal))
         );
 
         const bulkBytes = Buffer.byteLength(JSON.stringify(toCreate), 'utf8');
@@ -3028,181 +2985,15 @@ Guidelines:
   return base;
 }
 
-async function openaiChat(messages, tools, { model: modelOpt, temperature: tempOpt, apiKey: apiKeyOpt } = {}) {
-  const apiKey = apiKeyOpt || process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
-
-  const model = modelOpt || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
-  const body = {
-    model,
-    messages,
-    tools,
-    tool_choice: 'auto',
-    temperature: tempOpt !== undefined ? tempOpt : 0.2,
-  };
-
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), 60000);
-  let res;
-  try {
-    res = await fetch(OPENAI_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal: ac.signal,
-    });
-  } finally {
-    clearTimeout(t);
-  }
-
-  if (!res.ok) {
-    let detail;
-    try {
-      const errText = await res.text();
-      const j = JSON.parse(errText);
-      detail = j.error?.message || errText;
-    } catch (_) {
-      detail = `status ${res.status}`;
-    }
-    throw new Error(`OpenAI error ${res.status}: ${detail}`);
-  }
-  return res.json();
-}
-
 async function runAiChat(history, context) {
-  // Hard timeout to prevent runaway tool loops (max_rounds=14 × ~12s each ≈ 168s)
-  const HARD_TIMEOUT = 180_000; // 3 minutes
-  let timeoutHandle;
-  const timeoutPromise = new Promise((_, reject) => {
-    timeoutHandle = setTimeout(() => reject(new Error('AI chat timed out after 3 minutes')), HARD_TIMEOUT);
+  return runAgentChat(history, context, { signal: AbortSignal.timeout(180_000) });
+}
+
+async function runAiChatStream(history, context, onToken, onStreamEvent, { config, signal } = {}) {
+  const timeout = AbortSignal.timeout(300_000);
+  return runAgentChat(history, context, {
+    config, onToken, onStreamEvent, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  try {
-    return await Promise.race([_runAiChatInner(history, context), timeoutPromise]);
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
-}
-
-async function _runAiChatInner(history, context) {
-  const cfg = await getAiConfig();
-  const resolvedApiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-  if (!resolvedApiKey) throw new Error('OPENAI_API_KEY is not set');
-  let ctx = await enrichFinanceAssistantContext(context);
-  ctx = await enrichOrchestratorContext(ctx);
-  const tools = resolveToolsForContext(ctx, cfg);
-  const systemContent = resolveSystemPrompt(ctx, cfg);
-  const apiMessages = [{ role: 'system', content: systemContent }];
-  const rt = pickRuntimeConfig(cfg, ctx);
-
-  for (const m of history) {
-    if (m.role !== 'user' && m.role !== 'assistant') continue;
-    if (typeof m.content !== 'string') continue;
-    apiMessages.push({ role: m.role, content: m.content });
-  }
-
-  const maxRounds = rt.maxRounds;
-  for (let round = 0; round < maxRounds; round++) {
-    const completion = await openaiChat(apiMessages, tools, { model: rt.model, temperature: rt.temperature, apiKey: resolvedApiKey });
-    const choice = completion.choices && completion.choices[0];
-    if (!choice || !choice.message) {
-      throw new Error('Invalid OpenAI response');
-    }
-    const msg = choice.message;
-
-    if (msg.tool_calls && msg.tool_calls.length) {
-      apiMessages.push({
-        role: 'assistant',
-        content: msg.content || null,
-        tool_calls: msg.tool_calls,
-      });
-      // Execute all tool calls in parallel for throughput
-      const toolResults = await Promise.all(
-        msg.tool_calls.map(tc => executeTool(tc.function.name, tc.function.arguments, ctx))
-      );
-      for (let i = 0; i < msg.tool_calls.length; i++) {
-        const tc = msg.tool_calls[i];
-        let resultStr = JSON.stringify(toolResults[i]);
-        if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
-        apiMessages.push({
-          role: 'tool',
-          tool_call_id: tc.id,
-          content: resultStr,
-        });
-      }
-      continue;
-    }
-
-    const reply = typeof msg.content === 'string' ? msg.content : '';
-    return { reply: reply || 'Done.' };
-  }
-
-  return { reply: 'Stopped after maximum tool rounds; please try a simpler request.' };
-}
-
-// ---------------------------------------------------------------------------
-// Streaming variant — tokens are forwarded via onToken as they arrive from OpenAI
-// ---------------------------------------------------------------------------
-async function parseOpenAiStream(streamResponse, onToken) {
-  const reader = streamResponse.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const toolCallsMap = {};
-  let mode = null; // 'text' | 'tool'
-  let fullContent = '';
-  try {
-    outer: while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const raw = line.slice(6).trim();
-        if (raw === '[DONE]') break outer;
-        let chunk;
-        try { chunk = JSON.parse(raw); } catch { continue; }
-        const delta = chunk.choices?.[0]?.delta;
-        if (!delta) continue;
-        if (mode === null) {
-          if (delta.tool_calls) mode = 'tool';
-          else if (delta.content) mode = 'text';
-        }
-        if (mode === 'text' && delta.content) {
-          fullContent += delta.content;
-          onToken(delta.content);
-        } else if (mode === 'tool' && delta.tool_calls) {
-          for (const tc of delta.tool_calls) {
-            const idx = tc.index ?? 0;
-            if (!toolCallsMap[idx]) toolCallsMap[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
-            if (tc.id) toolCallsMap[idx].id = tc.id;
-            if (tc.function?.name) toolCallsMap[idx].function.name += tc.function.name;
-            if (tc.function?.arguments) toolCallsMap[idx].function.arguments += tc.function.arguments;
-          }
-        }
-      }
-    }
-  } finally {
-    try { reader.releaseLock(); } catch {}
-  }
-  return { mode, toolCallsMap, fullContent };
-}
-
-async function runAiChatStream(history, context, onToken, onStreamEvent) {
-  // Hard timeout for streaming variant (max_rounds_stream=8 × ~30s each ≈ 240s)
-  const HARD_TIMEOUT = 300_000; // 5 minutes
-  let timeoutHandle;
-  const timeoutPromise = new Promise((_, reject) => {
-    timeoutHandle = setTimeout(() => reject(new Error('AI streaming chat timed out after 5 minutes')), HARD_TIMEOUT);
-  });
-  try {
-    return await Promise.race([_runAiChatStreamInner(history, context, onToken, onStreamEvent), timeoutPromise]);
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
 }
 
 function emitFinanceUiIfNeeded(result, onStreamEvent) {
@@ -3214,64 +3005,47 @@ function emitFinanceUiIfNeeded(result, onStreamEvent) {
   }
 }
 
-async function _runAiChatStreamInner(history, context, onToken, onStreamEvent) {
-  const cfg = await getAiConfig();
-  const apiKey = cfg.openai_api_key || process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY is not set');
-  const ctx = await enrichFinanceAssistantContext(context);
-  const rt = pickRuntimeConfig(cfg, ctx);
-  const model = rt.model || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+async function runAgentChat(history, context, { config, onToken, onStreamEvent, signal }) {
+  const cfg = config || await getAiConfig();
+  const runtime = pickRuntimeConfig(cfg, context);
+  requireAiKey(runtime);
+  let ctx = await enrichFinanceAssistantContext(context);
+  ctx = { ...await enrichOrchestratorContext(ctx), aiSignal: signal };
   const tools = resolveToolsForContext(ctx, cfg);
-  const systemContent = resolveSystemPrompt(ctx, cfg);
-  const apiMessages = [{ role: 'system', content: systemContent }];
+  const allowedTools = new Set(tools.map(({ function: tool }) => tool.name));
+  const apiMessages = [{ role: 'system', content: resolveSystemPrompt(ctx, cfg) }];
   for (const m of history) {
-    if (m.role !== 'user' && m.role !== 'assistant') continue;
-    if (typeof m.content !== 'string') continue;
-    apiMessages.push({ role: m.role, content: m.content });
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
+      apiMessages.push({ role: m.role, content: m.content });
+    }
   }
-  const maxRounds = rt.maxRoundsStream;
+
+  const maxRounds = onToken ? runtime.maxRoundsStream : runtime.maxRounds;
   for (let round = 0; round < maxRounds; round++) {
-    const body = { model, messages: apiMessages, tools, tool_choice: 'auto', temperature: rt.temperature, stream: true };
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), 60000);
-    let streamRes;
-    try {
-      streamRes = await fetch(OPENAI_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: ac.signal,
-      });
-    } finally {
-      clearTimeout(t);
+    const msg = await requestAi(apiMessages, { ...runtime, tools, onToken, signal });
+    if (!msg.tool_calls.length) {
+      if (!msg.content) onToken?.('Done.');
+      return { reply: msg.content || 'Done.' };
     }
-    if (!streamRes.ok) {
-      let detail;
-      try { const j = await streamRes.json(); detail = j.error?.message; } catch {}
-      throw new Error(`OpenAI error ${streamRes.status}: ${detail || streamRes.status}`);
-    }
-    const { mode, toolCallsMap, fullContent } = await parseOpenAiStream(streamRes, onToken);
-    if (mode === 'tool') {
-      const calls = Object.values(toolCallsMap);
-      apiMessages.push({ role: 'assistant', content: fullContent || null, tool_calls: calls });
-      // Execute all tool calls in parallel for throughput
-      const streamToolResults = await Promise.all(
-        calls.map(tc => executeTool(tc.function.name, tc.function.arguments, ctx))
-      );
-      for (let i = 0; i < calls.length; i++) {
-        const tc = calls[i];
-        const result = streamToolResults[i];
-        emitFinanceUiIfNeeded(result, onStreamEvent);
-        let resultStr = JSON.stringify(result);
-        if (resultStr.length > 50000) resultStr = resultStr.slice(0, 50000) + '... [truncated]';
-        apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: resultStr });
-      }
-    } else {
-      if (!fullContent) onToken('Done.');
-      return;
+
+    signal?.throwIfAborted();
+    apiMessages.push(msg);
+    const results = await Promise.all(msg.tool_calls.map(async ({ function: tool }) => {
+      if (!allowedTools.has(tool.name)) return { error: 'Tool is unavailable: ' + tool.name };
+      return executeTool(tool.name, tool.arguments, ctx);
+    }));
+    for (const [i, call] of msg.tool_calls.entries()) {
+      const result = results[i];
+      emitFinanceUiIfNeeded(result, onStreamEvent);
+      let content = JSON.stringify(result);
+      if (content.length > 50000) content = content.slice(0, 50000) + '... [truncated]';
+      apiMessages.push({ role: 'tool', tool_call_id: call.id, content, is_error: Boolean(result?.error) });
     }
   }
-  onToken('Stopped after maximum tool rounds; please try a simpler request.');
+
+  const reply = 'Stopped after maximum tool rounds; please try a simpler request.';
+  onToken?.(reply);
+  return { reply };
 }
 
 module.exports = {
