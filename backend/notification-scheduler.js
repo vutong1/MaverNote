@@ -9,7 +9,7 @@ const { loadEmailSettings, saveEmailSettings } = require('./email');
 const { sendEmailEvent, isEmailEventEnabled } = require('./email-events');
 const { notifyUsersViaTelegram, escapeMd } = require('./telegram-connector');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
+const { JWT_SECRET, AUTH_TOKEN, safeEqual } = require('./secrets');
 const COOKIE_NAME = 'auth_token';
 
 function parseCookieToken(cookieHeader) {
@@ -26,7 +26,7 @@ function parseCookieToken(cookieHeader) {
 
 async function verifySseToken(token) {
   if (!token) return null;
-  if (process.env.AUTH_TOKEN && token === process.env.AUTH_TOKEN) return { id: '__api_token__', role: 'admin' };
+  if (AUTH_TOKEN && safeEqual(token, AUTH_TOKEN)) return { id: '__api_token__', role: 'admin' };
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const user = await queryOne('SELECT id, approved, role, token_version FROM users WHERE id = $1', [decoded.sub]);

@@ -33,10 +33,13 @@ function runBackup() {
       const backupPath = path.join(BACKUP_DIR, `taskmanager_backup_${timestamp}${ext}`);
       const tmpPath = backupPath + '.tmp';
 
-      const dbUrl = (process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim()) || 'postgresql://mavernote:mavernote@localhost:5432/mavernote';
+      // Without DATABASE_URL, pg_dump reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
+      const dbUrl = (process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim()) || '';
       const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
+      const dumpArgs = ['--format=custom', '--no-owner', '--no-privileges'];
+      if (dbUrl) dumpArgs.push(dbUrl);
 
-      execFile(pgDumpBin, ['--format=custom', '--no-owner', '--no-privileges', dbUrl], { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {
+      execFile(pgDumpBin, dumpArgs, { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {
         if (err) {
           let errMsg = (stderr && stderr.toString()) || err.message;
           if (err.code === 'ENOENT') {

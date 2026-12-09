@@ -20,7 +20,7 @@ const {
 } = require('yjs');
 const { queryOne, queryAll, execute } = require('./database');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
+const { JWT_SECRET } = require('./secrets');
 
 const COOKIE_NAME = 'auth_token';
 

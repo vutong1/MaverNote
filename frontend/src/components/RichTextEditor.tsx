@@ -92,7 +92,9 @@ function markdownToHtml(text: string): string {
     }
   });
 
-  return html;
+  // marked passes raw HTML through, and pasted text can come from anywhere.
+  // Strip scripts and event handlers before the result reaches innerHTML.
+  return typeof window === 'undefined' ? html : DOMPurify.sanitize(html);
 }
 
 function ensureHtml(content: string): string {

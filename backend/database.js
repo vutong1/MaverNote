@@ -20,9 +20,8 @@ types.setTypeParser(types.builtins.TIMESTAMP, (val) => val);
 types.setTypeParser(types.builtins.DATE, (val) => val);
 
 const pool = new Pool({
-  connectionString:
-    process.env.DATABASE_URL ||
-    'postgresql://mavernote:mavernote@postgres:5432/mavernote',
+  // Without DATABASE_URL, pg reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
+  connectionString: process.env.DATABASE_URL || undefined,
   // When running under cluster.js each worker gets its own pool.
   // DB_POOL_MAX is the *total* target; we divide by CLUSTER_WORKERS so we
   // don't exceed postgres max_connections (default 100).

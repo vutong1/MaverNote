@@ -3,19 +3,12 @@
  * Same construction as telegram-connector.js token encryption, but keyed
  * independently so the two can rotate separately.
  *
- * Key material: SECRET_ENCRYPTION_KEY > JWT_SECRET > dev fallback (warns).
+ * Key material: SECRET_ENCRYPTION_KEY, or JWT_SECRET when unset (see secrets.js).
  * Format: base64( iv[12] | authTag[16] | ciphertext ).
  */
 const crypto = require('crypto');
 
-const KEY_MATERIAL =
-  process.env.SECRET_ENCRYPTION_KEY ||
-  process.env.JWT_SECRET ||
-  'mavernote-secret-dev-key-change-me';
-if (KEY_MATERIAL === 'mavernote-secret-dev-key-change-me') {
-  const level = process.env.NODE_ENV === 'production' ? 'error' : 'warn';
-  console[level]('[SECURITY WARNING] Secrets are encrypted with the hardcoded dev key. Set SECRET_ENCRYPTION_KEY (or JWT_SECRET) in .env.');
-}
+const { SECRET_ENCRYPTION_KEY: KEY_MATERIAL } = require('./secrets');
 const KEY = crypto.createHash('sha256').update(KEY_MATERIAL).digest();
 
 function encryptSecret(plain) {
