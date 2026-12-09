@@ -108,7 +108,9 @@ Restart the backend after changing its environment. Models and keys saved in **A
 
 ## Contribute
 
-The web app lives in [`frontend/`](frontend/), the API and database migrations in [`backend/`](backend/), and the reverse proxy configuration in [`nginx/`](nginx/). Bug reports, documentation fixes and code contributions are welcome. [Read the contribution guide](CONTRIBUTING.md).
+The web app lives in [`frontend/`](frontend/), the API and database migrations in [`backend/`](backend/), and the reverse proxy configuration in [`nginx/`](nginx/). Bug reports, documentation fixes and code contributions are welcome. [Read the contribution guide](CONTRIBUTING.md), pick a [good first issue](https://github.com/vutong1/MaverNote/labels/good%20first%20issue), or see the [roadmap](ROADMAP.md). Ask questions in [Discussions](https://github.com/vutong1/MaverNote/discussions), and report security issues as described in the [security policy](SECURITY.md).
+
+Changes in each version are listed in the [changelog](CHANGELOG.md) and on the [releases page](https://github.com/vutong1/MaverNote/releases).
 
 ## Support the project
 
