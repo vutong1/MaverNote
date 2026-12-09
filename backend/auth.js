@@ -12,14 +12,9 @@ const { validateUserStorageLimit, defaultStorageLimitForNewUser, getStoragePoolS
 
 const router = express.Router();
 
-// JWT signing must use JWT_SECRET only — never reuse AUTH_TOKEN (static API bearer) as a signing key
-const JWT_SECRET = process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me';
-if (JWT_SECRET === 'mavernote-jwt-secret-change-me') {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('[SECURITY FATAL] JWT_SECRET must be set in production! Refusing to start with default secret.');
-  }
-  console.warn('[SECURITY WARNING] JWT_SECRET is using the default fallback value. Set JWT_SECRET env var!');
-}
+// JWT signing must use JWT_SECRET only — never reuse AUTH_TOKEN (static API bearer) as a signing key.
+// secrets.js refuses to start without a JWT_SECRET or with a publicly known default.
+const { JWT_SECRET } = require('./secrets');
 const JWT_EXPIRES_IN = '7d';
 
 const COOKIE_NAME = 'auth_token';

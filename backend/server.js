@@ -122,13 +122,6 @@ async function sendTaskEmailToUsers(eventKey, userIds, task, title, message) {
   });
 }
 
-// Warn prominently if JWT_SECRET is missing in non-production (auth.js refuses default secret in production)
-if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
-  console.warn(
-    '[SECURITY WARNING] JWT_SECRET is not set. Development mode uses a default signing secret — set JWT_SECRET for realistic testing.'
-  );
-}
-
 // Warn if Postgres is likely running with the default "mavernote" password.
 // This does NOT exit — rotating the DB password requires a maintenance window.
 // Prioritise staying up over a forced crash; the operator sees this in logs.
@@ -140,11 +133,8 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'production') {
   }
 }
 
-// BACKUP_TOKEN guards the /api/system/backup/download endpoint — require ≥ 32 chars
-const _backupToken = process.env.BACKUP_TOKEN;
-if (_backupToken && _backupToken.length < 32) {
-  console.warn(`[SECURITY WARNING] BACKUP_TOKEN is only ${_backupToken.length} characters — use at least 32 random characters.`);
-}
+// BACKUP_TOKEN guards the /api/system/backup/download endpoint. secrets.js warns when it is shorter than 32 characters.
+const { JWT_SECRET: _JWT_SECRET, BACKUP_TOKEN: _BACKUP_TOKEN, safeEqual: _safeEqual } = require('./secrets');
 
 // Wrap broadcastEntityChange to also invalidate Redis cache
 function broadcastEntityChange(workspaceId, entityType, action, entityId, payload) {
@@ -255,7 +245,7 @@ app.use(express.json({ limit: '2mb' }));
   // Derive a CSRF-specific secret from JWT_SECRET with a domain separator.
   const _CSRF_SECRET = crypto
     .createHash('sha256')
-    .update('csrf:' + (process.env.JWT_SECRET || 'mavernote-jwt-secret-change-me'))
+    .update('csrf:' + _JWT_SECRET)
     .digest();
 
   function _makeCsrfToken() {
@@ -3948,10 +3938,9 @@ app.delete('/api/system/backup/file/:filename', requireAdmin, (req, res) => {
 
 app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
   try {
-    const backupToken = process.env.BACKUP_TOKEN;
-    if (backupToken) {
+    if (_BACKUP_TOKEN) {
       const auth = req.headers.authorization;
-      if (!auth || auth !== `Bearer ${backupToken}`) {
+      if (!auth || !_safeEqual(auth, `Bearer ${_BACKUP_TOKEN}`)) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
     }

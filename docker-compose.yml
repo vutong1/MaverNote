@@ -19,9 +19,8 @@ services:
       -c min_wal_size=1GB
     environment:
       POSTGRES_USER: mavernote
-      # Fallback keeps dev working; set a strong value in .env for production.
-      # Generate with: openssl rand -base64 32
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mavernote}
+      # Required. Generate with: openssl rand -hex 32
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 32)}
       POSTGRES_DB: mavernote
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -67,9 +66,9 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://mavernote:${POSTGRES_PASSWORD:-mavernote}@postgres:5432/mavernote
+      DATABASE_URL: postgresql://mavernote:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/mavernote
       AUTH_TOKEN: ${AUTH_TOKEN:-}
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}
       NODE_ENV: ${NODE_ENV:-production}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -87,7 +86,7 @@ services:
       PGHOST: postgres
       PGPORT: 5432
       PGUSER: mavernote
-      PGPASSWORD: ${POSTGRES_PASSWORD:-mavernote}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PGDATABASE: mavernote
       # Storage pool: caps sum of all users' storage_limit_bytes (default 50% of disk at MAVERNOTE_STORAGE_DISK_PATH, or set an explicit cap).
       # MAVERNOTE_STORAGE_POOL_CAP_BYTES: "21474836480"
