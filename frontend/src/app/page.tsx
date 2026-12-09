@@ -1,13 +1,21 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { Bot, Asterisk } from 'lucide-react';
+import { Heart, Copy, Check, Landmark } from 'lucide-react';
 import './landing.css';
+
+const repoUrl = 'https://github.com/vutong1/MaverNote';
+const donateUrl = 'https://paypal.me/tongnamtuanvu';
+const bankDetails = [
+  { label: 'Bank name', value: 'ASIA COMMERCIAL JOINT STOCK BANK' },
+  { label: 'SWIFT code', value: 'ASCBVNVXXXX' },
+  { label: 'Account number', value: '1690578888' },
+  { label: 'Account name', value: 'TONG NAM TUAN VU' },
+];
 
 /* ─── Scroll-reveal hook ──────────────────────────────────────────── */
 function useReveal() {
@@ -56,12 +64,6 @@ const ArrowRightIcon = () => (
 const MessageIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  </svg>
-);
-
-const ListIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
   </svg>
 );
 
@@ -145,19 +147,16 @@ function PlanningTableVisual() {
     {
       title: 'Create messaging structure',
       date: 'Mar 1 - 10',
-      avatar: '/landing/iTLjczQGRrbn8igTC8WGlsKrzDk.png',
       score: '3',
     },
     {
       title: 'Compose project outline',
       date: 'Mar 5 - 15',
-      avatar: '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
       score: null,
     },
     {
       title: 'Execute startup blueprint',
       date: 'Apr 12 - 15',
-      avatar: '/landing/zfqFn8UXaNwg9uQ8MHYFDZIJW8.png',
       score: '4',
       docCount: '20',
     },
@@ -184,7 +183,6 @@ function PlanningTableVisual() {
                   <DocumentIcon /> {row.docCount}
                 </span>
               )}
-              <Image src={row.avatar} alt="avatar" width={20} height={20} className="landing-planning-avatar" />
               <span className="landing-planning-date">{row.date}</span>
             </div>
           </div>
@@ -273,11 +271,6 @@ function TimelineChartVisual() {
 }
 
 function WorkStagesVisual() {
-  const avatarImages = [
-    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
-    '/landing/dd62dYQNyyynWEmy6n61i7CltYc.jpg',
-    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
-  ];
 
   return (
     <div className="landing-stages-kanban-wrapper">
@@ -295,8 +288,6 @@ function WorkStagesVisual() {
             desc="This page showing user list for this product"
             subtaskDone={1} subtaskTotal={3}
             progressColor="var(--landing-yellow)"
-            avatars={avatarImages}
-            overflowText="+4"
           />
         </div>
 
@@ -313,8 +304,6 @@ function WorkStagesVisual() {
             desc="This page showing FAQ for this product"
             subtaskDone={3} subtaskTotal={5}
             progressColor="var(--landing-blue)"
-            avatars={avatarImages}
-            overflowText="+4"
           />
           <KanbanCard
             tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
@@ -322,8 +311,6 @@ function WorkStagesVisual() {
             desc="This page showing helper center for this product"
             subtaskDone={7} subtaskTotal={8}
             progressColor="var(--landing-blue)"
-            avatars={avatarImages}
-            overflowText="+4"
           />
         </div>
       </div>
@@ -373,11 +360,6 @@ function AutomationVisual() {
 }
 
 function UseCaseVisual({ activeTab }: { activeTab: number }) {
-  const avatarImages = [
-    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
-    '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
-    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
-  ];
 
   if (activeTab === 0) {
     // Marketing Teams: Timeline view
@@ -420,7 +402,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
             <span className="row-label">Landing page</span>
             <div className="track-bar-container">
               <div className="track-bar purple" style={{ left: '10%', width: '40%' }}>
-                <Image src={avatarImages[0]} alt="avatar" width={16} height={16} />
                 <span className="bar-text">Design wireframes</span>
               </div>
             </div>
@@ -430,7 +411,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
             <span className="row-label">Final edit endorsement</span>
             <div className="track-bar-container">
               <div className="track-bar orange" style={{ left: '30%', width: '40%' }}>
-                <Image src={avatarImages[1]} alt="avatar" width={16} height={16} />
                 <span className="bar-text">Due Feb 1</span>
               </div>
             </div>
@@ -440,7 +420,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
             <span className="row-label">Final edit endorsement</span>
             <div className="track-bar-container">
               <div className="track-bar blue" style={{ left: '50%', width: '40%' }}>
-                <Image src={avatarImages[2]} alt="avatar" width={16} height={16} />
                 <span className="bar-text">Review content</span>
               </div>
             </div>
@@ -481,9 +460,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
                 <span className="bug-badge red">High</span>
               </div>
               <div className="card-title">Database CPU Spike</div>
-              <div className="card-footer">
-                <Image src={avatarImages[2]} alt="avatar" width={16} height={16} />
-              </div>
             </div>
           </div>
           {/* Column 2 */}
@@ -494,9 +470,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
                 <span className="bug-badge red">Critical</span>
               </div>
               <div className="card-title">Fix Memory Leak in API</div>
-              <div className="card-footer">
-                <Image src={avatarImages[0]} alt="avatar" width={16} height={16} />
-              </div>
             </div>
           </div>
           {/* Column 3 */}
@@ -507,9 +480,6 @@ function UseCaseVisual({ activeTab }: { activeTab: number }) {
                 <span className="bug-badge green">Resolved</span>
               </div>
               <div className="card-title">Broken SSO Redirect</div>
-              <div className="card-footer">
-                <Image src={avatarImages[1]} alt="avatar" width={16} height={16} />
-              </div>
             </div>
           </div>
         </div>
@@ -644,34 +614,14 @@ function PricingSproutIcon({ active }: { active?: boolean }) {
   );
 }
 
-function TestimonialCard({ quote, author, role, avatar }: { quote: string; author: string; role: string; avatar: string }) {
-  return (
-    <div className="landing-testimonial-card">
-      <div className="landing-testimonial-pattern" />
-      <p className="landing-testimonial-text">“{quote}”</p>
-      <div className="landing-testimonial-author">
-        <div className="landing-testimonial-avatar">
-          <Image src={avatar} alt={author} width={36} height={36} style={{ objectFit: 'cover', borderRadius: '50%' }} />
-        </div>
-        <div className="landing-testimonial-info">
-          <h4 className="landing-testimonial-name">{author}</h4>
-          <p className="landing-testimonial-role">{role}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ─── Kanban Card Component ───────────────────────────────────────── */
-function KanbanCard({ tags, title, desc, subtaskDone, subtaskTotal, progressColor, avatars, overflowText }: {
+function KanbanCard({ tags, title, desc, subtaskDone, subtaskTotal, progressColor }: {
   tags: { label: string; cls: string }[];
   title: string;
   desc: string;
   subtaskDone: number;
   subtaskTotal: number;
   progressColor: string;
-  avatars: string[];
-  overflowText?: string;
 }) {
   return (
     <div className="landing-kanban-card">
@@ -700,17 +650,30 @@ function KanbanCard({ tags, title, desc, subtaskDone, subtaskTotal, progressColo
         <div className="landing-kanban-card-comments">
           <MessageIcon /> 12
         </div>
-        <div className="landing-kanban-card-avatars">
-          {avatars.map((src, i) => (
-            <Image key={i} src={src} alt="avatar" width={24} height={24} style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card-hover)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
-          ))}
-          {overflowText && (
-            <span className="landing-kanban-card-avatar-overflow">
-              {overflowText}
-            </span>
-          )}
-        </div>
       </div>
+    </div>
+  );
+}
+
+/* ─── Bank detail row with copy button ───────────────────────────── */
+function BankDetailRow({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable: the value stays selectable */
+    }
+  };
+  return (
+    <div className="landing-bank-row">
+      <span className="landing-bank-label">{label}</span>
+      <span className="landing-bank-value">{value}</span>
+      <button type="button" className="landing-bank-copy" onClick={copy} aria-label={'Copy ' + label}>
+        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      </button>
     </div>
   );
 }
@@ -775,85 +738,20 @@ export default function LandingPage() {
     return null;
   }
 
-  const avatarImages = [
-    '/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg',
-    '/landing/H8hcvVEBapY8RrScL76c1JgKY.png',
-    '/landing/MERjg8hlRV3juxAX1aCaOgI9KHo.png',
-    '/landing/r2WiR7zD0P2vUq9W2ZgEBYwYrQ.png',
-  ];
 
-  const testimonials = [
-    {
-      quote: "MaverNote has revolutionized my productivity at Tech Innovators. I get more done in less time!",
-      author: "David Johnson",
-      role: "Founder, Tech Innovators",
-      avatar: "/landing/SiHj8IXtMQ0A70pTrI5LN5msw.jpg",
-    },
-    {
-      quote: "I can't imagine managing my tasks at ABC Inc. without MaverNote. It's a game-changer!",
-      author: "Sarah Johnson",
-      role: "Project Manager, Success INC",
-      avatar: "/landing/iTLjczQGRrbn8igTC8WGlsKrzDk.png",
-    },
-    {
-      quote: "MaverNote is my go-to task manager at Tech Innovators. It keeps me organized and on track every day.",
-      author: "Emily Smith",
-      role: "Ceo-Founder, Tech Innovators",
-      avatar: "/landing/5AR5WjJxyvJ43labZsGKHxyRNaw.jpg",
-    },
-    {
-      quote: "I love the simplicity and power of MaverNote at Global Solutions. It's perfect for both work and personal tasks.",
-      author: "Jenny Parker",
-      role: "Designer, Creative Designs",
-      avatar: "/landing/vO4Lehy8EUVUWZLoikaQ86PqE.jpg",
-    },
-    {
-      quote: "MaverNote's user-friendly interface at Creative Designs makes task management a breeze. Highly recommended!",
-      author: "Mark Thompson",
-      role: "CEO, Global Solutions",
-      avatar: "/landing/dd62dYQNyyynWEmy6n61i7CltYc.jpg",
-    },
-    {
-      quote: "MaverNote's features are top-notch at Achieve Success Inc. It's the best tool for keeping my team on target.",
-      author: "John Deo",
-      role: "Founder, Carter's Boutique",
-      avatar: "/landing/zfqFn8UXaNwg9uQ8MHYFDZIJW8.png",
-    },
-  ];
-
-  const freeFeatures = [
-    'Max 3 Workspaces',
-    'Core Kanban boards (To Do, Doing, Done)',
-    'Standard Notes & checklists',
-    'Personal CRM (up to 20 contacts)',
-    '100MB File storage',
-    'Standard support',
-  ];
-
-  const proFeatures = [
-    'Everything in FREE, plus:',
-    'Unlimited Workspaces & Task Boards',
+  const includedFeatures = [
+    'Unlimited Workspaces & Kanban boards',
+    'Notes, documents & checklists',
     'Sprints & Sprint Roadmaps',
     'Study Hub (Recall, cards, quizzes)',
-    'Time Visual Analytics & heatmaps',
+    'Time analytics & heatmaps',
     'Personal Finance & Money Flow tracking',
-    'Asset Management logger',
+    'Personal CRM & Asset Management',
     'Life Calendar grids',
-    '10GB File storage',
-    'Priority support',
+    'AI-Agents Org Chart & CEO dashboard',
+    'Email automations & sync connectors',
+    'Self-host on your own server',
   ];
-
-  const promaxFeatures = [
-    'Everything in PRO, plus:',
-    'Autonomous AI-Agents Org Chart',
-    'You Are The CEO executive dashboard',
-    'Email Automations & Alert triggers',
-    'Sync Connectors (GitHub, Slack, etc.)',
-    'Admin Centralized Console',
-    '100GB File storage',
-    'Dedicated account manager & 24/7 SLA',
-  ];
-
 
   const useCaseTabs = ['Marketing teams', 'IT Teams', 'Operations', 'Project'];
   const useCaseItems = [
@@ -896,7 +794,7 @@ export default function LandingPage() {
           </Link>
 
           <div className="landing-nav-links">
-            {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
+            {['Home', 'Docs', 'Integrations', 'Pricing', 'Donate'].map((link) => (
               <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
                 {link}
               </Link>
@@ -907,14 +805,19 @@ export default function LandingPage() {
             <Link href="/login" className="landing-btn-login" prefetch={false}>
               <span className="hide-mobile">Login</span>
             </Link>
-            <Link href="/register" className="landing-btn-primary" prefetch={false}>
-              <span className="hide-mobile">Get started free</span>
-              <span className="show-mobile">Get started</span>
-            </Link>
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-source">
+              GitHub Open Source
+            </a>
+            <a href={donateUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-donate nav-donate" aria-label="Donate via PayPal">
+              <Heart size={14} aria-hidden />
+              Donate
+            </a>
             <button 
               className={`landing-nav-hamburger ${mobileMenuOpen ? 'open' : ''}`}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="landing-mobile-menu"
             >
               <span></span>
               <span></span>
@@ -924,9 +827,9 @@ export default function LandingPage() {
         </div>
 
         {/* Mobile Dropdown Menu */}
-        <div className={`landing-mobile-menu ${mobileMenuOpen ? 'open' : ''}`}>
+        <div id="landing-mobile-menu" className={`landing-mobile-menu ${mobileMenuOpen ? 'open' : ''}`} inert={!mobileMenuOpen}>
           <div className="landing-mobile-menu-links">
-            {['Home', 'Integrations', 'Pricing', 'Docs', 'Changelog'].map((link) => (
+            {['Home', 'Docs', 'Integrations', 'Pricing', 'Donate'].map((link) => (
               <Link 
                 key={link} 
                 href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} 
@@ -937,14 +840,23 @@ export default function LandingPage() {
               </Link>
             ))}
             <div className="landing-mobile-menu-divider" />
-            <Link 
-              href="/login" 
+            <Link
+              href="/login"
               className="landing-mobile-menu-link login-link"
-              onClick={() => setMobileMenuOpen(false)}
               prefetch={false}
+              onClick={() => setMobileMenuOpen(false)}
             >
               Login
             </Link>
+            <a
+              href={repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="landing-mobile-menu-link source-link"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              GitHub Open Source
+            </a>
           </div>
         </div>
       </nav>
@@ -956,28 +868,25 @@ export default function LandingPage() {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
             </svg>
-            Built for productivity
+            100% free &amp; open source
           </div>
         </Reveal>
 
         <Reveal delay={80}>
-          <h1>The best platform for cross-functional work.</h1>
+          <h1>The free, open-source platform for cross-functional work.</h1>
         </Reveal>
 
         <Reveal delay={160}>
           <p className="landing-hero-subtitle">
-            Want better results in your organization? MaverNote helps teams get clarity, achieve greater impact, and scale to meet company goals.
+            MaverNote is an open-source project, 100% free for everyone. No paid plans, no trials, no locked features. Use it online or host it yourself, and help teams get clarity and ship their goals.
           </p>
         </Reveal>
 
         <Reveal delay={240}>
           <div className="landing-hero-ctas">
-            <Link href="/register" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }} prefetch={false}>
-              Get started
-            </Link>
-            <Link href="/login" className="landing-btn-secondary" style={{ padding: '14px 32px', fontSize: 15 }} prefetch={false}>
-              See how it works
-            </Link>
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }}>
+              View source on GitHub
+            </a>
           </div>
         </Reveal>
       </section>
@@ -1013,12 +922,6 @@ export default function LandingPage() {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><SettingsIcon /></span>
-                <div className="landing-preview-avatars">
-                  {avatarImages.slice(0, 3).map((src, i) => (
-                    <Image key={i} src={src} alt="user" width={28} height={28} priority style={{ borderRadius: '50%', border: '2px solid var(--landing-bg-card)', marginLeft: i > 0 ? -6 : 0, objectFit: 'cover' }} />
-                  ))}
-                  <span className="count">+4</span>
-                </div>
                 <button className="landing-preview-invite">
                   <SettingsIcon /> <span className="hide-mobile">Invite</span>
                 </button>
@@ -1064,7 +967,6 @@ export default function LandingPage() {
                     desc="Reviewing dashboard menu for the maily product"
                     subtaskDone={7} subtaskTotal={12}
                     progressColor="var(--landing-red)"
-                    avatars={avatarImages.slice(0, 2)}
                   />
                   <KanbanCard
                     tags={[{ label: 'Review', cls: 'review' }, { label: 'Testing', cls: 'testing' }]}
@@ -1072,7 +974,6 @@ export default function LandingPage() {
                     desc="Reviewing dashboard menu for the maily product"
                     subtaskDone={6} subtaskTotal={12}
                     progressColor="var(--landing-red)"
-                    avatars={avatarImages.slice(1, 4)}
                   />
                 </div>
 
@@ -1089,7 +990,6 @@ export default function LandingPage() {
                     desc="This page showing user list for this product"
                     subtaskDone={1} subtaskTotal={3}
                     progressColor="var(--landing-yellow)"
-                    avatars={avatarImages.slice(0, 2)}
                   />
                 </div>
 
@@ -1106,7 +1006,6 @@ export default function LandingPage() {
                     desc="This page showing FAQ for this product"
                     subtaskDone={3} subtaskTotal={5}
                     progressColor="var(--landing-blue)"
-                    avatars={avatarImages.slice(2, 4)}
                   />
                   <KanbanCard
                     tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
@@ -1114,7 +1013,6 @@ export default function LandingPage() {
                     desc="This page showing helper center for this product"
                     subtaskDone={7} subtaskTotal={8}
                     progressColor="var(--landing-blue)"
-                    avatars={avatarImages.slice(0, 3)}
                   />
                 </div>
 
@@ -1131,7 +1029,6 @@ export default function LandingPage() {
                     desc="All about Foundation color for make the designer easy to work"
                     subtaskDone={7} subtaskTotal={12}
                     progressColor="var(--landing-green)"
-                    avatars={avatarImages.slice(1, 3)}
                   />
                   <KanbanCard
                     tags={[{ label: 'Branding', cls: 'branding' }, { label: 'Visual Identity', cls: 'visual-identity' }]}
@@ -1139,7 +1036,6 @@ export default function LandingPage() {
                     desc="Branding for the brand"
                     subtaskDone={6} subtaskTotal={12}
                     progressColor="var(--landing-green)"
-                    avatars={avatarImages.slice(0, 2)}
                   />
                 </div>
               </div>
@@ -1151,24 +1047,11 @@ export default function LandingPage() {
       {/* ═══════════ SOCIAL PROOF ═══════════ */}
       <section className="landing-social-proof">
         <Reveal>
-          <h3>Fueling top product teams across the globe.</h3>
-          <p>Spanning innovative startups to established enterprises.</p>
+          <h3>Built in the open, for teams across the globe.</h3>
+          <p>From solo makers to growing teams, free for everyone.</p>
         </Reveal>
         <Reveal delay={100}>
-          <div className="landing-logos">
-            {[
-              { name: 'Agentify', icon: <Bot size={16} aria-hidden /> },
-              { name: 'Codify', icon: '◆' },
-              { name: 'Identify', icon: <Asterisk size={16} aria-hidden /> },
-              { name: 'Flexify', icon: '◻' },
-              { name: 'Landify', icon: '◈' },
-            ].map((logo) => (
-              <div key={logo.name} className="logo-item">
-                <span className="logo-icon">{logo.icon}</span>
-                {logo.name}
-              </div>
-            ))}
-          </div>
+          <p className="landing-founders">MaverNote founded by Vu Tong &amp; Quoc Le</p>
         </Reveal>
       </section>
 
@@ -1183,9 +1066,6 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-orange">Organize with Ease</span>
               <h2>Streamlined Task Management for Better Organization.</h2>
               <p>Simplify task management and delegation. Lists help teams quickly understand their tasks, determine priorities, and track deadlines.</p>
-              <Link href="/register" className="landing-btn-feature" prefetch={false}>
-                Get Free Trial <ArrowRightIcon />
-              </Link>
             </div>
           </div>
         </Reveal>
@@ -1197,9 +1077,6 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-red">Visual Task Progression</span>
               <h2>Work Progression and Task Visualization</h2>
               <p>Visualize Work Progression Over Time. Effectively handle dependent, overlapping, and unscheduled tasks to create dependable team plans.</p>
-              <Link href="/register" className="landing-btn-feature" prefetch={false}>
-                Get Free Trial <ArrowRightIcon />
-              </Link>
             </div>
             <div className="landing-feature-visual">
               <TimelineChartVisual />
@@ -1217,9 +1094,6 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-green">Work stages</span>
               <h2>By defining each work stage, you can easily identify priorities and pinpoint any obstacles in progress.</h2>
               <p>Move tasks through customizable workflows that match your team&apos;s process. Get real-time visibility into blockers and bottlenecks.</p>
-              <Link href="/register" className="landing-btn-feature" prefetch={false}>
-                Get Free Trial <ArrowRightIcon />
-              </Link>
             </div>
           </div>
         </Reveal>
@@ -1231,9 +1105,6 @@ export default function LandingPage() {
               <span className="landing-feature-eyebrow eyebrow-violet">Automated approvals</span>
               <h2>Automate processes for approvals</h2>
               <p>Set up automated workflows to route tasks for approval, notify stakeholders, and keep projects moving without manual intervention.</p>
-              <Link href="/register" className="landing-btn-feature" prefetch={false}>
-                Get Free Trial <ArrowRightIcon />
-              </Link>
             </div>
             <div className="landing-feature-visual">
               <AutomationVisual />
@@ -1247,7 +1118,7 @@ export default function LandingPage() {
         <Reveal>
           <div className="landing-use-cases-header">
             <h2>Explore how teams are leveraging MaverNote.</h2>
-            <p>Spanning innovative startups to established enterprises.</p>
+            <p>Every feature is free and open source, whatever your team does.</p>
           </div>
         </Reveal>
 
@@ -1272,9 +1143,6 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-primary" prefetch={false}>
-                Get Free Trial <ArrowRightIcon />
-              </Link>
             </div>
             <div className="landing-usecase-visual-wrapper">
               <UseCaseVisual activeTab={activeTab} />
@@ -1283,129 +1151,77 @@ export default function LandingPage() {
         </Reveal>
       </section>
 
-      {/* ═══════════ TESTIMONIALS ═══════════ */}
-      <section className="landing-testimonials" id="testimonials">
-        <Reveal>
-          <div className="landing-testimonials-header">
-            <span className="landing-feature-eyebrow eyebrow-pink-purple">OUR CUSTOMERS</span>
-            <h2 className="landing-gradient-title">What people are saying</h2>
-          </div>
-        </Reveal>
-
-        <Reveal delay={100}>
-          <div className="landing-testimonials-grid">
-            {testimonials.map((t, idx) => (
-              <TestimonialCard
-                key={idx}
-                quote={t.quote}
-                author={t.author}
-                role={t.role}
-                avatar={t.avatar}
-              />
-            ))}
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ PRICING ═══════════ */}
+      {/* ═══════════ PRICING / DONATE ═══════════ */}
       <section className="landing-pricing" id="pricing">
         <Reveal>
           <div className="landing-pricing-header">
             <h2 className="landing-gradient-title pricing-title">
-              Pricing built for your scale
+              100% free. Forever.
             </h2>
             <p className="landing-pricing-subtitle">
-              Choose a plan that fits your team. Start for free, upgrade when you need to.
+              MaverNote is an open-source project under the MIT License. Every feature is free for everyone, and donations from the community keep it alive.
             </p>
           </div>
         </Reveal>
 
         <Reveal delay={100}>
-          <div className="landing-pricing-tiers">
+          <div className="landing-pricing-tiers two-col">
             {/* Free Card */}
             <div className="landing-pricing-tier-card">
               <div className="tier-header">
-                <div className="tier-icon-box">
-                  <PricingSproutIcon />
+                <div className="tier-icon-box active">
+                  <PricingSproutIcon active />
                 </div>
-                <span className="tier-eyebrow">FREE</span>
+                <span className="tier-eyebrow">OPEN SOURCE</span>
               </div>
               <div className="tier-price-row">
                 <span className="price">$0</span>
                 <span className="period">/ forever</span>
               </div>
-              <div className="tier-included-title">What's included:</div>
+              <div className="tier-included-title">Everything included:</div>
               <ul className="tier-features-list">
-                {freeFeatures.map((f) => (
+                {includedFeatures.map((f) => (
                   <li key={f}>
-                    <span className="landing-check-icon"><CheckIcon /></span>
+                    <span className="landing-check-icon active"><CheckIcon /></span>
                     {f}
                   </li>
                 ))}
               </ul>
-              <Link href="/register" className="landing-btn-secondary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
-                Start for Free
-              </Link>
+              <div className="tier-actions">
+                <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-primary">
+                  View on GitHub
+                </a>
+              </div>
             </div>
 
-            {/* Pro Card */}
-            <div className="landing-pricing-tier-card">
+            {/* Donate Card */}
+            <div className="landing-pricing-tier-card donate" id="donate">
               <div className="tier-header">
-                <div className="tier-icon-box active">
-                  <PricingSproutIcon active />
+                <div className="tier-icon-box donate">
+                  <Heart size={16} aria-hidden />
                 </div>
-                <span className="tier-eyebrow">PRO</span>
+                <span className="tier-eyebrow">SUPPORT THE PROJECT</span>
               </div>
-              <div className="tier-price-row">
-                <span className="price">$9</span>
-                <span className="period">/ month</span>
-              </div>
-              <div className="tier-included-title">What's included:</div>
-              <ul className="tier-features-list">
-                {proFeatures.map((f) => (
-                  <li key={f}>
-                    <span className={`landing-check-icon ${f.startsWith('Everything') ? '' : 'active'}`} style={{ opacity: f.startsWith('Everything') ? 0.6 : 1 }}>
-                      <CheckIcon />
-                    </span>
-                    <span style={{ fontWeight: f.startsWith('Everything') ? 600 : 'normal', color: f.startsWith('Everything') ? 'var(--landing-text-primary)' : 'inherit' }}>
-                      {f}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
-                Get Started
-              </Link>
-            </div>
+              <h3 className="landing-donate-title">Enjoying MaverNote? Buy us a coffee.</h3>
+              <p className="landing-donate-text">
+                MaverNote stays free because of people like you. Any amount helps cover servers and development time. Donate via PayPal or by bank transfer.
+              </p>
 
-            {/* Pro Max Card */}
-            <div className="landing-pricing-tier-card active">
-              <div className="tier-header">
-                <div className="tier-icon-box active">
-                  <PricingSproutIcon active />
+              <a href={donateUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-donate large">
+                <Heart size={16} aria-hidden />
+                Donate via PayPal
+              </a>
+
+              <div className="landing-donate-divider"><span>or bank transfer</span></div>
+
+              <div className="landing-bank-card">
+                <div className="landing-bank-card-title">
+                  <Landmark size={14} aria-hidden /> International / local bank transfer
                 </div>
-                <span className="tier-eyebrow">PRO MAX</span>
-              </div>
-              <div className="tier-price-row">
-                <span className="price">$29</span>
-                <span className="period">/ month</span>
-              </div>
-              <div className="tier-included-title">What's included:</div>
-              <ul className="tier-features-list">
-                {promaxFeatures.map((f) => (
-                  <li key={f}>
-                    <span className={`landing-check-icon ${f.startsWith('Everything') ? '' : 'active'}`} style={{ opacity: f.startsWith('Everything') ? 0.6 : 1 }}>
-                      <CheckIcon />
-                    </span>
-                    <span style={{ fontWeight: f.startsWith('Everything') ? 600 : 'normal', color: f.startsWith('Everything') ? 'var(--landing-text-primary)' : 'inherit' }}>
-                      {f}
-                    </span>
-                  </li>
+                {bankDetails.map((d) => (
+                  <BankDetailRow key={d.label} label={d.label} value={d.value} />
                 ))}
-              </ul>
-              <Link href="/register" className="landing-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }} prefetch={false}>
-                Get Started
-              </Link>
+              </div>
             </div>
           </div>
         </Reveal>
@@ -1446,23 +1262,23 @@ export default function LandingPage() {
           <div>
             <FaqItem
               question="What is MaverNote?"
-              answer="MaverNote is an AI-powered task management and productivity platform designed to help teams collaborate, track projects, and achieve goals. It combines task management, document editing, financial tracking, and relationship management all in one workspace."
+              answer="MaverNote is an open-source, AI-powered task management and productivity platform. It combines task management, document editing, financial tracking, and relationship management in one workspace."
             />
             <FaqItem
-              question="How does the free trial work?"
-              answer="You can sign up and start using MaverNote for free right away. Our freemium plan includes core features. When you're ready for advanced capabilities, you can upgrade to a premium plan with no commitment."
+              question="Is MaverNote really free?"
+              answer="Yes, 100%. There are no paid plans, no trials, and no locked features. MaverNote is released under the MIT License, so anyone can use, modify, and share it."
             />
             <FaqItem
-              question="Can I change my plan later?"
-              answer="Absolutely! You can upgrade or downgrade your plan at any time. Changes take effect immediately, and we'll prorate your billing accordingly."
+              question="Can I host MaverNote myself?"
+              answer="Yes. The full source code is on GitHub. Clone the repository and follow the README to run MaverNote on your own server."
             />
             <FaqItem
-              question="What is your refund policy?"
-              answer="We offer a 30-day money-back guarantee on all paid plans. If you're not satisfied with MaverNote, simply contact our support team within 30 days for a full refund."
+              question="How can I support the project?"
+              answer="You can donate via PayPal (paypal.me/tongnamtuanvu) or by bank transfer to ACB, account 1690578888, Tong Nam Tuan Vu, SWIFT ASCBVNVXXXX. Starring the repository, reporting bugs, and contributing code help too."
             />
             <FaqItem
-              question="How do I contact support?"
-              answer="You can reach our support team via email or through the in-app chat. We typically respond within 24 hours on business days. Premium plan users get priority support with faster response times."
+              question="How do I get help or report a bug?"
+              answer="Open an issue on the MaverNote GitHub repository. The community and maintainers will follow up there."
             />
           </div>
         </Reveal>
@@ -1471,7 +1287,7 @@ export default function LandingPage() {
       {/* ═══════════ CTA / NEWSLETTER ═══════════ */}
       <section className="landing-cta">
         <Reveal>
-          <h2>Get exclusive content and become a part of the MaverNote community</h2>
+          <h2>Get project updates and become a part of the MaverNote open-source community</h2>
           <div className="landing-newsletter">
             <input type="email" placeholder="Email address" />
             <button aria-label="Subscribe">
@@ -1491,7 +1307,7 @@ export default function LandingPage() {
               </div>
               MaverNote
             </Link>
-            <p>AI-powered task management and productivity platform for teams who ship.</p>
+            <p>Free, open-source, AI-powered task management and productivity platform for teams who ship.</p>
           </div>
 
           <div className="landing-footer-col">
@@ -1502,22 +1318,22 @@ export default function LandingPage() {
           </div>
 
           <div className="landing-footer-col">
-            <h5>Company</h5>
-            <Link href="#">About us</Link>
-            <Link href="#">Contact</Link>
-            <Link href="#">Resources</Link>
+            <h5>Community</h5>
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href={repoUrl + '/blob/main/CONTRIBUTING.md'} target="_blank" rel="noopener noreferrer">Contributing</a>
+            <a href={donateUrl} target="_blank" rel="noopener noreferrer">Donate</a>
           </div>
 
           <div className="landing-footer-col">
             <h5>Legal</h5>
-            <Link href="/privacy" prefetch={false}>DPA</Link>
-            <Link href="/privacy" prefetch={false}>Privacy Policy</Link>
-            <Link href="/privacy" prefetch={false}>Terms of service</Link>
+            <Link href="/privacy">DPA</Link>
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/privacy">Terms of service</Link>
           </div>
         </div>
 
         <div className="landing-footer-bottom">
-          <p>&copy; {new Date().getFullYear()} MaverNote INC. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} MaverNote contributors. Open source under the MIT License.</p>
           <div className="landing-footer-socials">
             <a href="#" className="landing-footer-social" aria-label="Twitter">
               <XIcon />
