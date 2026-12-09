@@ -928,71 +928,6 @@
   border-bottom: none;
 }
 
-/* ── Integrations ────────────────────────────── */
-.landing-integrations {
-  max-width: 1140px;
-  margin: 0 auto;
-  padding: 80px 32px;
-}
-
-.landing-integrations h2 {
-  font-family: "SF Pro Display", var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 36px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  text-align: center;
-  max-width: 640px;
-  margin: 0 auto 48px;
-  line-height: 1.25;
-  background-image: linear-gradient(0deg, rgb(97, 100, 107) -14.0625%, rgb(255, 255, 255) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  text-fill-color: transparent;
-}
-
-.landing-integrations-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
-.landing-integration-card {
-  background: var(--landing-bg-card);
-  border: 1px solid var(--landing-border);
-  border-radius: 16px;
-  padding: 24px;
-  transition: border-color 0.2s, transform 0.2s;
-}
-.landing-integration-card:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-  transform: translateY(-2px);
-}
-
-.landing-integration-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 16px;
-  font-size: 20px;
-}
-
-.landing-integration-card h4 {
-  font-size: 16px;
-  font-weight: 700;
-  margin-bottom: 8px;
-}
-
-.landing-integration-card p {
-  font-size: 14px;
-  color: var(--landing-text-muted);
-  line-height: 1.6;
-}
-
 /* ── FAQ ─────────────────────────────────────── */
 .landing-faq {
   max-width: 720px;
@@ -1225,9 +1160,6 @@
   .landing-use-case-content {
     grid-template-columns: 1fr;
   }
-  .landing-integrations-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .landing-footer-grid {
     grid-template-columns: 1fr 1fr;
     gap: 32px;
@@ -1250,9 +1182,6 @@
   .landing-kanban-sidebar {
     flex-direction: row;
     width: auto;
-  }
-  .landing-integrations-grid {
-    grid-template-columns: 1fr;
   }
   .landing-feature-text h2 {
     font-size: 28px;

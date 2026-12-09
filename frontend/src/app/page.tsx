@@ -794,7 +794,7 @@ export default function LandingPage() {
           </Link>
 
           <div className="landing-nav-links">
-            {['Home', 'Docs', 'Integrations', 'Pricing', 'Donate'].map((link) => (
+            {['Home', 'Docs', 'Pricing', 'Donate'].map((link) => (
               <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
                 {link}
               </Link>
@@ -829,7 +829,7 @@ export default function LandingPage() {
         {/* Mobile Dropdown Menu */}
         <div id="landing-mobile-menu" className={`landing-mobile-menu ${mobileMenuOpen ? 'open' : ''}`} inert={!mobileMenuOpen}>
           <div className="landing-mobile-menu-links">
-            {['Home', 'Docs', 'Integrations', 'Pricing', 'Donate'].map((link) => (
+            {['Home', 'Docs', 'Pricing', 'Donate'].map((link) => (
               <Link 
                 key={link} 
                 href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} 
@@ -873,12 +873,12 @@ export default function LandingPage() {
         </Reveal>
 
         <Reveal delay={80}>
-          <h1>The free, open-source platform for cross-functional work.</h1>
+          <h1>The open-source, ADHD-friendly Notion alternative.</h1>
         </Reveal>
 
         <Reveal delay={160}>
           <p className="landing-hero-subtitle">
-            MaverNote is an open-source project, 100% free for everyone. No paid plans, no trials, no locked features. Use it online or host it yourself, and help teams get clarity and ship their goals.
+            MaverNote is an open-source, self-hosted, ADHD-friendly productivity workspace and Notion alternative. Manage tasks, take notes, organize projects, use Kanban boards and calendars, and collaborate on documents in real time. 100% free: no paid plans, no trials, no locked features.
           </p>
         </Reveal>
 
@@ -1227,31 +1227,6 @@ export default function LandingPage() {
         </Reveal>
       </section>
 
-      {/* ═══════════ INTEGRATIONS ═══════════ */}
-      <section className="landing-integrations" id="integrations">
-        <Reveal>
-          <h2>Seamlessly use your preferred tools for unified work, start to finish.</h2>
-        </Reveal>
-
-        <Reveal delay={100}>
-          <div className="landing-integrations-grid">
-            {[
-              { name: 'Medium', icon: 'M', desc: "MaverNote's Medium integration enhances content management for seamless publishing." },
-              { name: 'Patreon', icon: 'P', desc: "MaverNote's Patreon integration provides strong support for creator workflows." },
-              { name: 'Slack', icon: 'S', desc: 'Effortlessly centralize team communication and boost productivity with Slack.' },
-              { name: 'Notion', icon: 'N', desc: 'Customize versatile workspaces to enhance project management and collaboration.' },
-              { name: 'GitHub', icon: 'G', desc: 'Join a thriving developer community for coding solutions and version control.' },
-              { name: 'Discord', icon: 'D', desc: 'Get exclusive content and become a part of the MaverNote community.' },
-            ].map((integration) => (
-              <div key={integration.name} className="landing-integration-card">
-                <div className="landing-integration-icon">{integration.icon}</div>
-                <h4>{integration.name}</h4>
-                <p>{integration.desc}</p>
-              </div>
-            ))}
-          </div>
-        </Reveal>
-      </section>
 
       {/* ═══════════ FAQ ═══════════ */}
       <section className="landing-faq">
@@ -1312,7 +1287,6 @@ export default function LandingPage() {
 
           <div className="landing-footer-col">
             <h5>Product</h5>
-            <Link href="#integrations">Integrations</Link>
             <Link href="#pricing">Pricing</Link>
             <Link href="#docs">Docs</Link>
           </div>
