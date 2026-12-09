@@ -8,6 +8,7 @@ const { requireAuth, requireAdmin, jwtTokenVersionMatches } = require('./auth');
 const { loadEmailSettings, saveEmailSettings } = require('./email');
 const { sendEmailEvent, isEmailEventEnabled } = require('./email-events');
 const { notifyUsersViaTelegram, escapeMd } = require('./telegram-connector');
+const { postSafely } = require('./ssrf-guard');
 
 const { JWT_SECRET, AUTH_TOKEN, safeEqual } = require('./secrets');
 const COOKIE_NAME = 'auth_token';
@@ -319,84 +320,21 @@ function buildPayload(task, reminder, event) {
   return { event, timestamp: new Date().toISOString(), task: { id: task.id, title: task.title, status: task.status, estimate_deadline: task.estimate_deadline, end_date: task.end_date, work_for: task.work_for }, reminder };
 }
 
-function isPrivateIP(ip) {
-  // RFC1918 + loopback + link-local + CGNAT (100.64.0.0/10) + IPv6 private
-  if (/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|169\.254\.)/.test(ip)) return true;
-  if (/^(::1|::ffff:127\.|fe80:|fc00:|fd00:)/.test(ip)) return true;
-  // CGNAT range 100.64.0.0/10 (100.64.x.x – 100.127.x.x)
-  const m = ip.match(/^100\.(\d+)\./);
-  if (m) {
-    const second = parseInt(m[1], 10);
-    if (second >= 64 && second <= 127) return true;
-  }
-  return false;
-}
-
 async function postWebhook(url, secret, body) {
   if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) return;
-  
-  try {
-    const parsed = new URL(url.trim());
-    const host = parsed.hostname.toLowerCase();
-    
-    // Block localhost, internal domains
-    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
-        host === 'metadata.google.internal' || host.startsWith('[')) {
-      console.warn('[notifications] Webhook blocked: private hostname', host);
-      return;
-    }
-    
-    // Check if hostname is already an IP address
-    if (/^[\d.:]+$/.test(host)) {
-      if (isPrivateIP(host)) {
-        console.warn('[notifications] Webhook blocked: private IP', host);
-        return;
-      }
-    } else {
-      // Resolve DNS and check all resolved IPs to prevent DNS rebinding
-      const dns = require('dns').promises;
-      let addresses = [];
-      try {
-        addresses = await dns.resolve4(host);
-      } catch {
-        try {
-          addresses = await dns.resolve6(host);
-        } catch {
-          console.warn('[notifications] Webhook blocked: DNS resolution failed', host);
-          return;
-        }
-      }
-      
-      // Check if any resolved IP is private
-      for (const ip of addresses) {
-        if (isPrivateIP(ip)) {
-          console.warn('[notifications] Webhook blocked: resolves to private IP', ip);
-          return;
-        }
-      }
-    }
-  } catch (err) {
-    console.error('[notifications] Webhook validation error:', err);
-    return;
-  }
-  
   const raw = JSON.stringify(body);
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'MaverNote-Webhook/1.0' };
   if (secret) headers['X-Maver-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), 12000);
   try {
-    // Use redirect: 'manual' to prevent SSRF via open-redirect chains
-    const res = await fetch(url.trim(), { method: 'POST', headers, body: raw, signal: ac.signal, redirect: 'manual' });
-    if (res.type === 'opaqueredirect') {
-      console.warn('[notifications] Webhook blocked: server returned a redirect (possible SSRF)');
-      return;
+    // postSafely checks the address it connects to, so DNS rebinding cannot reach
+    // private networks, and it never follows redirects.
+    const { status } = await postSafely(url, raw, headers, { timeoutMs: 12000 });
+    if (status >= 300 && status < 400) {
+      console.warn('[notifications] Webhook returned a redirect; redirects are not followed');
     }
-    await res.text(); // Consume response to release connection
   } catch (e) {
-    console.error('[notifications] Webhook POST failed:', e.message || e);
-  } finally {
-    clearTimeout(t);
+    if (e && e.code === 'EBLOCKEDADDRESS') console.warn('[notifications] Webhook blocked:', e.message);
+    else console.error('[notifications] Webhook POST failed:', (e && e.message) || e);
   }
 }
 
