@@ -1,7 +1,7 @@
 {
-  "name": "AIMaver",
-  "short_name": "AIMaver",
-  "description": "AI-powered task management",
+  "name": "MaverNote",
+  "short_name": "MaverNote",
+  "description": "An ADHD-friendly AI Workspace and LifeOS for tasks, notes, focus and everyday planning.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

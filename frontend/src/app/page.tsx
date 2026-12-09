@@ -1,1319 +1,328 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import {
+  ArrowRight, BookOpen, CalendarDays, Check, CircleCheck, ClipboardList, Code2, Copy,
+  Heart, Menu, Server, Sparkles, Target, Wallet, X,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace, getWorkspaceUrl } from '@/lib/workspace-context';
-import { Heart, Copy, Check, Landmark } from 'lucide-react';
+import { getWorkspaceUrl, useWorkspace } from '@/lib/workspace-context';
 import './landing.css';
 
 const repoUrl = 'https://github.com/vutong1/MaverNote';
+const readmeUrl = repoUrl + '#readme';
 const donateUrl = 'https://paypal.me/tongnamtuanvu';
+
+const navigation = [
+  { label: 'How it works', href: '#workflow' },
+  { label: 'LifeOS', href: '#lifeos' },
+  { label: 'Self-host', href: '#docs' },
+];
+
+const workflow = [
+  {
+    name: 'Capture with AI',
+    feature: 'AI Workspace',
+    description: 'Write down the messy version in Notes or Documents. Give the Tasks Assistant the context and ask it to turn the launch brief into smaller tasks you can review and schedule.',
+    image: 'documents',
+    alt: 'The MaverNote document editor with a website launch brief and a table of checkpoints',
+    icon: Sparkles,
+  },
+  {
+    name: 'Focus on today',
+    feature: 'ADHD-friendly planning',
+    description: 'Use ADHD Mode to see what’s due today and what’s coming up. Then choose a short list in Focus Mode and pick one next step, like reviewing the homepage on mobile.',
+    image: 'focus-mode',
+    alt: 'Focus Mode showing today’s launch tasks, the next task and near-term and long-term goals',
+    icon: Target,
+  },
+  {
+    name: 'Review what’s ahead',
+    feature: 'LifeOS',
+    description: 'Check the calendar before committing to more launch work. Review what moved forward, reschedule what needs more time, and make room for the rest of your week.',
+    image: 'calendar',
+    alt: 'MaverNote’s workspace calendar with scheduled tasks for the website launch',
+    icon: CalendarDays,
+  },
+];
+
+const lifeAreas = [
+  {
+    title: 'Projects and routines',
+    description: 'Organize tasks in a grid, Kanban board or calendar. Keep project documents and repeatable checklists close at hand.',
+    icon: ClipboardList,
+  },
+  {
+    title: 'Learning and goals',
+    description: 'Save research notes, review flashcards and quizzes in Study, and keep longer-term goals visible in Manifest.',
+    icon: BookOpen,
+  },
+  {
+    title: 'Money and relationships',
+    description: 'Track spending and savings in Finance, follow your assets, and keep a record of the people you want to stay in touch with.',
+    icon: Wallet,
+  },
+];
+
+const questions = [
+  {
+    question: 'What makes MaverNote ADHD-friendly?',
+    answer: 'ADHD Mode groups tasks by when they matter. Focus Mode gives you a daily checklist and one next task to look at. You can use reminders, check off small steps and adjust the plan when your day changes.',
+  },
+  {
+    question: 'Do I need an AI account to use MaverNote?',
+    answer: 'Tasks, notes, calendars and Focus Mode work on their own. To enable AI assistants and suggestions, an administrator can add an OpenAI or Anthropic API key and choose models in AI Agents settings.',
+  },
+  {
+    question: 'Where does my data live?',
+    answer: 'When you self-host MaverNote, your workspace data lives in the database you run. When you use an AI feature, MaverNote sends the request and relevant context to the provider you configure.',
+  },
+  {
+    question: 'How do I contribute or report a problem?',
+    answer: 'Open an issue for a bug or feature request, or read the contribution guide on GitHub if you want to help with code and documentation.',
+  },
+];
+
 const bankDetails = [
-  { label: 'Bank name', value: 'ASIA COMMERCIAL JOINT STOCK BANK' },
+  { label: 'Bank', value: 'ASIA COMMERCIAL JOINT STOCK BANK' },
   { label: 'SWIFT code', value: 'ASCBVNVXXXX' },
   { label: 'Account number', value: '1690578888' },
   { label: 'Account name', value: 'TONG NAM TUAN VU' },
 ];
 
-/* ─── Scroll-reveal hook ──────────────────────────────────────────── */
-function useReveal() {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([e]) => { if (e.isIntersecting) { el.classList.add('visible'); io.unobserve(el); } },
-      { threshold: 0.12 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  return ref;
-}
-
-function Reveal({ children, className = '', delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
-  const ref = useReveal();
+function Brand() {
   return (
-    <div ref={ref} className={`landing-reveal ${className}`} style={{ transitionDelay: `${delay}ms` }}>
-      {children}
-    </div>
+    <Link href="/" className="landing-brand">
+      <span className="landing-brand-icon"><CircleCheck size={19} strokeWidth={2.5} aria-hidden /></span>
+      MaverNote
+    </Link>
   );
 }
 
-/* ─── SVG Icons ───────────────────────────────────────────────────── */
-const CheckIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
-
-const PlusIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-  </svg>
-);
-
-const ArrowRightIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
-  </svg>
-);
-
-const MessageIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  </svg>
-);
-
-const KanbanIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="9" y1="3" x2="9" y2="21" /><line x1="15" y1="3" x2="15" y2="21" />
-  </svg>
-);
-
-const TagIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
-  </svg>
-);
-
-const SettingsIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-  </svg>
-);
-
-const HomeIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-  </svg>
-);
-
-const MoreIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="1" /><circle cx="12" cy="5" r="1" /><circle cx="12" cy="19" r="1" />
-  </svg>
-);
-
-const SubtaskIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
-  </svg>
-);
-
-const LockIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-  </svg>
-);
-
-const CheckSquareIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-  </svg>
-);
-
-const XIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 4l11.733 16h4.267l-11.733 -16h-4.267z" /><path d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772" />
-  </svg>
-);
-
-/* ─── Extra Icons for Features ───────────────────────────────────── */
-const CircleCheckIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="16" height="16" fill="currentColor" style={{ display: 'inline-block', flexShrink: 0, color: 'var(--landing-green)' }}>
-    <path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2" />
-    <path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z" />
-  </svg>
-);
-
-const ThumbsUpIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="12" height="12" fill="currentColor" style={{ display: 'inline-block', flexShrink: 0 }}>
-    <path d="M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21l12-96A24,24,0,0,0,234,80.12ZM32,112H72v88H32ZM223.94,97l-12,96a8,8,0,0,1-7.94,7H88V105.89l36.71-73.43A24,24,0,0,1,144,56V80a8,8,0,0,0,8,8h64a8,8,0,0,1,7.94,9Z" />
-  </svg>
-);
-
-const DocumentIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'inline-block', flexShrink: 0 }}>
-    <path d="M216,40H40A16,16,0,0,0,24,56V184a16,16,0,0,0,16,16h60.43l13.68,23.94a16,16,0,0,0,27.78,0L155.57,200H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,144H150.93a8,8,0,0,0-7,4l-16,28-16-28a8,8,0,0,0-7-4H40V56H216Z" fill="currentColor" stroke="none" />
-  </svg>
-);
-
-/* ─── Feature Visual Components ───────────────────────────────────── */
-function PlanningTableVisual() {
-  const rows = [
-    {
-      title: 'Create messaging structure',
-      date: 'Mar 1 - 10',
-      score: '3',
-    },
-    {
-      title: 'Compose project outline',
-      date: 'Mar 5 - 15',
-      score: null,
-    },
-    {
-      title: 'Execute startup blueprint',
-      date: 'Apr 12 - 15',
-      score: '4',
-      docCount: '20',
-    },
-  ];
-
-  return (
-    <div className="landing-planning-table-container">
-      <div className="landing-planning-table-header">Planning</div>
-      <div className="landing-planning-table-body">
-        {rows.map((row, i) => (
-          <div key={i} className="landing-planning-table-row">
-            <div className="landing-planning-table-left">
-              <span className="landing-planning-check"><CircleCheckIcon /></span>
-              <span className="landing-planning-title">{row.title}</span>
-            </div>
-            <div className="landing-planning-table-right">
-              {row.score && (
-                <span className="landing-planning-badge score">
-                  <ThumbsUpIcon /> {row.score}
-                </span>
-              )}
-              {row.docCount && (
-                <span className="landing-planning-badge doc">
-                  <DocumentIcon /> {row.docCount}
-                </span>
-              )}
-              <span className="landing-planning-date">{row.date}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TimelineChartVisual() {
-  const tasks = [
-    {
-      title: 'Write campaign brief',
-      date: 'Mar 5 - 12',
-      startOffset: '15%',
-      width: '25%',
-      color: '#fc8181', // red
-    },
-    {
-      title: 'Develop messaging framework',
-      date: 'Mar 10 - 20',
-      startOffset: '30%',
-      width: '35%',
-      color: '#a68af8', // violet
-    },
-    {
-      title: 'Create marketing materials',
-      date: 'Apr 1 - 20',
-      startOffset: '55%',
-      width: '40%',
-      color: '#fabe24', // yellow
-    },
-    {
-      title: 'Review campaign assets',
-      date: 'Apr 1 - 15',
-      startOffset: '55%',
-      width: '25%',
-      color: '#60a5f9', // blue
-    },
-  ];
-
-  return (
-    <div className="landing-timeline-container">
-      <div className="landing-timeline-header">
-        <div className="landing-timeline-title">Timeline</div>
-        <div className="landing-timeline-grid-headers">
-          <span>Mar 1</span>
-          <span>Mar 10</span>
-          <span>Apr 1</span>
-          <span>Apr 15</span>
-        </div>
-      </div>
-      <div className="landing-timeline-body">
-        {/* Grid lines */}
-        <div className="landing-timeline-grid-lines">
-          <div className="grid-line" style={{ left: '30%' }} />
-          <div className="grid-line" style={{ left: '50%' }} />
-          <div className="grid-line" style={{ left: '70%' }} />
-          <div className="grid-line" style={{ left: '90%' }} />
-        </div>
-
-        {tasks.map((task, i) => (
-          <div key={i} className="landing-timeline-row">
-            <div className="landing-timeline-row-info">
-              <span className="landing-planning-check"><CircleCheckIcon /></span>
-              <span className="landing-timeline-row-title">{task.title}</span>
-            </div>
-            <div className="landing-timeline-track">
-              <div
-                className="landing-timeline-bar"
-                style={{
-                  left: task.startOffset,
-                  width: task.width,
-                  backgroundColor: task.color,
-                  boxShadow: `0 0 10px ${task.color}40`,
-                }}
-              >
-                <span className="landing-timeline-bar-label">{task.date}</span>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function WorkStagesVisual() {
-
-  return (
-    <div className="landing-stages-kanban-wrapper">
-      <div className="landing-kanban" style={{ padding: 0, gap: 12 }}>
-        {/* Doing */}
-        <div className="landing-kanban-column" style={{ minWidth: 200, flex: 1 }}>
-          <div className="landing-kanban-column-header">
-            <div className="landing-kanban-column-title">Doing <span className="landing-kanban-count">2</span></div>
-            <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-          </div>
-          <button className="landing-kanban-add">Add task <PlusIcon /></button>
-          <KanbanCard
-            tags={[{ label: 'Wireframer', cls: 'wireframer' }]}
-            title="UI Design"
-            desc="This page showing user list for this product"
-            subtaskDone={1} subtaskTotal={3}
-            progressColor="var(--landing-yellow)"
-          />
-        </div>
-
-        {/* In Review */}
-        <div className="landing-kanban-column" style={{ minWidth: 200, flex: 1 }}>
-          <div className="landing-kanban-column-header">
-            <div className="landing-kanban-column-title">In Review <span className="landing-kanban-count">2</span></div>
-            <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-          </div>
-          <button className="landing-kanban-add">Add task <PlusIcon /></button>
-          <KanbanCard
-            tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
-            title="FAQ list"
-            desc="This page showing FAQ for this product"
-            subtaskDone={3} subtaskTotal={5}
-            progressColor="var(--landing-blue)"
-          />
-          <KanbanCard
-            tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
-            title="Help center"
-            desc="This page showing helper center for this product"
-            subtaskDone={7} subtaskTotal={8}
-            progressColor="var(--landing-blue)"
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AutomationVisual() {
-  return (
-    <div className="landing-automation-container">
-      <div className="landing-automation-header">Automation</div>
-      <div className="landing-automation-flow">
-        {/* Node 1: Trigger */}
-        <div className="landing-automation-node trigger">
-          <div className="landing-automation-node-icon trigger">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-            </svg>
-          </div>
-          <div className="landing-automation-node-text">
-            <span className="label">Trigger</span>
-            <span className="val">Task status moves to <b>In Review</b></span>
-          </div>
-        </div>
-
-        {/* Link line */}
-        <div className="landing-automation-line">
-          <div className="line-flow" />
-        </div>
-
-        {/* Node 2: Action */}
-        <div className="landing-automation-node action">
-          <div className="landing-automation-node-icon action">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-          </div>
-          <div className="landing-automation-node-text">
-            <span className="label">Action</span>
-            <span className="val">Change assignee to <b>Manager</b></span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function UseCaseVisual({ activeTab }: { activeTab: number }) {
-
-  if (activeTab === 0) {
-    // Marketing Teams: Timeline view
-    return (
-      <div className="landing-usecase-card">
-        {/* Header */}
-        <div className="landing-usecase-card-header">
-          <div className="landing-usecase-title-group">
-            <div className="landing-usecase-icon-box">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
-            </div>
-            <span className="landing-usecase-title">Marketing Campaign Launch</span>
-          </div>
-          <div className="landing-usecase-subtabs">
-            <span>List</span>
-            <span>Board</span>
-            <span className="active">Timeline</span>
-          </div>
-        </div>
-
-        {/* Date Row */}
-        <div className="landing-usecase-timeline-dates">
-          <span className="month">February</span>
-          <div className="dates-grid">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(d => (
-              <span key={d} className={`date-num ${d > 5 ? 'hide-mobile' : ''}`}>{d}</span>
-            ))}
-          </div>
-        </div>
-
-        {/* Timeline Rows */}
-        <div className="landing-usecase-timeline-rows">
-          {/* Row 1 */}
-          <div className="landing-usecase-timeline-row">
-            <span className="row-label">Landing page</span>
-            <div className="track-bar-container">
-              <div className="track-bar purple" style={{ left: '10%', width: '40%' }}>
-                <span className="bar-text">Design wireframes</span>
-              </div>
-            </div>
-          </div>
-          {/* Row 2 */}
-          <div className="landing-usecase-timeline-row">
-            <span className="row-label">Final edit endorsement</span>
-            <div className="track-bar-container">
-              <div className="track-bar orange" style={{ left: '30%', width: '40%' }}>
-                <span className="bar-text">Due Feb 1</span>
-              </div>
-            </div>
-          </div>
-          {/* Row 3 */}
-          <div className="landing-usecase-timeline-row">
-            <span className="row-label">Final edit endorsement</span>
-            <div className="track-bar-container">
-              <div className="track-bar blue" style={{ left: '50%', width: '40%' }}>
-                <span className="bar-text">Review content</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (activeTab === 1) {
-    // IT Teams: Kanban bug/incident tracker
-    return (
-      <div className="landing-usecase-card">
-        <div className="landing-usecase-card-header">
-          <div className="landing-usecase-title-group">
-            <div className="landing-usecase-icon-box alert">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                <line x1="12" y1="9" x2="12" y2="13" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-            </div>
-            <span className="landing-usecase-title">Incident Tracker</span>
-          </div>
-          <div className="landing-usecase-subtabs">
-            <span>List</span>
-            <span className="active">Board</span>
-            <span>Timeline</span>
-          </div>
-        </div>
-
-        <div className="landing-usecase-board-columns">
-          {/* Column 1 */}
-          <div className="board-col">
-            <div className="board-col-header">Backlog <span className="count">1</span></div>
-            <div className="board-mini-card">
-              <div className="card-top">
-                <span className="bug-badge red">High</span>
-              </div>
-              <div className="card-title">Database CPU Spike</div>
-            </div>
-          </div>
-          {/* Column 2 */}
-          <div className="board-col">
-            <div className="board-col-header">In Progress <span className="count">1</span></div>
-            <div className="board-mini-card active">
-              <div className="card-top">
-                <span className="bug-badge red">Critical</span>
-              </div>
-              <div className="card-title">Fix Memory Leak in API</div>
-            </div>
-          </div>
-          {/* Column 3 */}
-          <div className="board-col">
-            <div className="board-col-header">Resolved <span className="count">2</span></div>
-            <div className="board-mini-card completed">
-              <div className="card-top">
-                <span className="bug-badge green">Resolved</span>
-              </div>
-              <div className="card-title">Broken SSO Redirect</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (activeTab === 2) {
-    // Operations: SOP list
-    return (
-      <div className="landing-usecase-card">
-        <div className="landing-usecase-card-header">
-          <div className="landing-usecase-title-group">
-            <div className="landing-usecase-icon-box operations">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <line x1="3" y1="6" x2="3.01" y2="6" />
-                <line x1="3" y1="12" x2="3.01" y2="12" />
-                <line x1="3" y1="18" x2="3.01" y2="18" />
-              </svg>
-            </div>
-            <span className="landing-usecase-title">Logistics & SOP Checklist</span>
-          </div>
-          <div className="landing-usecase-subtabs">
-            <span className="active">List</span>
-            <span>Board</span>
-            <span>Timeline</span>
-          </div>
-        </div>
-
-        <div className="landing-usecase-list-items">
-          <div className="list-item checked">
-            <div className="check-box checked"><CheckIcon /></div>
-            <span className="item-text">Inventory Audit Q2</span>
-            <span className="progress-badge green">100%</span>
-          </div>
-          <div className="list-item checked">
-            <div className="check-box checked"><CheckIcon /></div>
-            <span className="item-text">Warehouse Safety Protocols</span>
-            <span className="progress-badge green">100%</span>
-          </div>
-          <div className="list-item">
-            <div className="check-box"><div className="loader-ring" /></div>
-            <span className="item-text">Vendor SLA Re-negotiations</span>
-            <span className="progress-badge yellow">45%</span>
-          </div>
-          <div className="list-item">
-            <div className="check-box"><div className="loader-ring simple" /></div>
-            <span className="item-text">Standardize Dispatch Workflows</span>
-            <span className="progress-badge text-dim">15%</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // activeTab === 3 (Project / Sprint roadmap)
-  return (
-    <div className="landing-usecase-card">
-      <div className="landing-usecase-card-header">
-        <div className="landing-usecase-title-group">
-          <div className="landing-usecase-icon-box project">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M12 2L2 7l10 5 10-5-10-5z" />
-              <path d="M2 17l10 5 10-5" />
-              <path d="M2 12l10 5 10-5" />
-            </svg>
-          </div>
-          <span className="landing-usecase-title">Sprint Board Roadmap</span>
-        </div>
-        <div className="landing-usecase-subtabs">
-          <span>List</span>
-          <span>Board</span>
-          <span className="active">Timeline</span>
-        </div>
-      </div>
-
-      <div className="landing-usecase-timeline-dates">
-        <span className="month">Sprint Weeks</span>
-        <div className="dates-grid four-weeks">
-          <span>Wk 1</span>
-          <span>Wk 2</span>
-          <span className="hide-mobile">Wk 3</span>
-          <span className="hide-mobile">Wk 4</span>
-        </div>
-      </div>
-
-      <div className="landing-usecase-timeline-rows">
-        <div className="landing-usecase-timeline-row">
-          <span className="row-label">Sprint Core features</span>
-          <div className="track-bar-container">
-            <div className="track-bar progress-style green" style={{ left: '0%', width: '60%' }}>
-              <div className="progress-fill" style={{ width: '80%' }} />
-              <span className="bar-text-on">80% Done</span>
-            </div>
-          </div>
-        </div>
-        <div className="landing-usecase-timeline-row">
-          <span className="row-label">Integration & Testing</span>
-          <div className="track-bar-container">
-            <div className="track-bar progress-style yellow" style={{ left: '40%', width: '40%' }}>
-              <div className="progress-fill" style={{ width: '20%' }} />
-              <span className="bar-text-on">20% Done</span>
-            </div>
-          </div>
-        </div>
-        <div className="landing-usecase-timeline-row">
-          <span className="row-label">Deployment & Release</span>
-          <div className="track-bar-container">
-            <div className="track-bar progress-style blue" style={{ left: '70%', width: '30%' }}>
-              <div className="progress-fill" style={{ width: '0%' }} />
-              <span className="bar-text-on">Scheduled</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PricingSproutIcon({ active }: { active?: boolean }) {
-  const color = active ? "var(--landing-green)" : "var(--landing-text-primary)";
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" xmlns="http://www.w3.org/2000/svg">
-      <path d="M7 20h10" strokeWidth="2" stroke={active ? "rgba(162,228,53,0.4)" : "rgba(255,255,255,0.3)"} />
-      <path d="M10 20c5.5-3 .5-8 .5-14" />
-      <path d="M13 14c-5-2-7-6-7-6s4 1 7 3" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.08)"} />
-      <path d="M13 9c4-1 6-5 6-5s-4 .5-7 2" fill={active ? "rgba(162,228,53,0.15)" : "rgba(255,255,255,0.08)"} />
-    </svg>
-  );
-}
-
-/* ─── Kanban Card Component ───────────────────────────────────────── */
-function KanbanCard({ tags, title, desc, subtaskDone, subtaskTotal, progressColor }: {
-  tags: { label: string; cls: string }[];
+function ProductPreview({ title, image, alt, preload = false }: {
   title: string;
-  desc: string;
-  subtaskDone: number;
-  subtaskTotal: number;
-  progressColor: string;
+  image: string;
+  alt: string;
+  preload?: boolean;
 }) {
   return (
-    <div className="landing-kanban-card">
-      <div className="landing-kanban-tags">
-        {tags.map((t) => (
-          <span key={t.label} className={`landing-tag ${t.cls}`}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
-            {t.label}
-          </span>
-        ))}
-        <span style={{ marginLeft: 'auto', cursor: 'pointer', color: 'var(--landing-text-dim)' }}>
-          <MoreIcon />
-        </span>
-      </div>
-      <div className="landing-kanban-card-title">{title}</div>
-      <div className="landing-kanban-card-desc">{desc}</div>
-      <div className="landing-kanban-card-subtask">
-        <SubtaskIcon />
-        <span className="landing-kanban-card-subtask-text">Sub task</span>
-        <span className="landing-kanban-card-subtask-count">{subtaskDone}/{subtaskTotal}</span>
-      </div>
-      <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.08)', marginBottom: 12, overflow: 'hidden' }}>
-        <div style={{ width: `${(subtaskDone / subtaskTotal) * 100}%`, height: '100%', borderRadius: 2, background: progressColor }} />
-      </div>
-      <div className="landing-kanban-card-footer">
-        <div className="landing-kanban-card-comments">
-          <MessageIcon /> 12
-        </div>
-      </div>
-    </div>
+    <figure className="landing-product-preview">
+      <figcaption className="landing-preview-caption">
+        <span className="landing-preview-dot" aria-hidden />
+        {title}
+      </figcaption>
+      <Image
+        src={'/landing/' + image + '.webp'}
+        alt={alt}
+        width={1600}
+        height={960}
+        sizes="(max-width: 880px) 92vw, 720px"
+        preload={preload}
+      />
+    </figure>
   );
 }
 
-/* ─── Bank detail row with copy button ───────────────────────────── */
-function BankDetailRow({ label, value }: { label: string; value: string }) {
+function BankDetail({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
-  const copy = async () => {
+
+  async function copy() {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* clipboard unavailable: the value stays selectable */
+      setCopied(false);
     }
-  };
+  }
+
   return (
-    <div className="landing-bank-row">
-      <span className="landing-bank-label">{label}</span>
-      <span className="landing-bank-value">{value}</span>
-      <button type="button" className="landing-bank-copy" onClick={copy} aria-label={'Copy ' + label}>
-        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+    <div className="landing-bank-detail">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      <button type="button" aria-label={(copied ? 'Copied ' : 'Copy ') + label} onClick={copy}>
+        {copied ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
       </button>
     </div>
   );
 }
 
-/* ─── FAQ Item Component ──────────────────────────────────────────── */
-function FaqItem({ question, answer }: { question: string; answer: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`landing-faq-item ${open ? 'open' : ''}`}>
-      <button className="landing-faq-question" onClick={() => setOpen(!open)}>
-        {question}
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-      </button>
-      <div className="landing-faq-answer">
-        <p>{answer}</p>
-      </div>
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════════════ */
-/*  MAIN LANDING PAGE                                                */
-/* ═══════════════════════════════════════════════════════════════════ */
 export default function LandingPage() {
   const { user, loading: authLoading } = useAuth();
   const { currentWorkspace, loading: wsLoading } = useWorkspace();
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState(0);
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeStep, setActiveStep] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const step = workflow[activeStep];
 
   useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 20);
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+    if (user && !authLoading && !wsLoading) router.replace(getWorkspaceUrl(currentWorkspace));
+  }, [authLoading, currentWorkspace, router, user, wsLoading]);
 
-  useEffect(() => {
-    if (authLoading || wsLoading) return;
-    if (user && currentWorkspace) {
-      router.replace(getWorkspaceUrl(currentWorkspace));
-    }
-  }, [authLoading, wsLoading, user, currentWorkspace, router]);
-
-  if (authLoading || wsLoading) {
+  if (user) {
     return (
-      <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center', background: '#09090f' }}>
-        <div style={{ width: 48, height: 48, borderRadius: 14, background: '#7808ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ width: 20, height: 20, border: '2px solid white', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-        </div>
-        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <div className="landing-page landing-opening" role="status">
+        Opening your workspace…
       </div>
     );
   }
 
-  if (user && !currentWorkspace) {
-    router.replace('/workspaces');
-    return null;
-  }
-
-
-  const includedFeatures = [
-    'Unlimited Workspaces & Kanban boards',
-    'Notes, documents & checklists',
-    'Sprints & Sprint Roadmaps',
-    'Study Hub (Recall, cards, quizzes)',
-    'Time analytics & heatmaps',
-    'Personal Finance & Money Flow tracking',
-    'Personal CRM & Asset Management',
-    'Life Calendar grids',
-    'AI-Agents Org Chart & CEO dashboard',
-    'Email automations & sync connectors',
-    'Self-host on your own server',
-  ];
-
-  const useCaseTabs = ['Marketing teams', 'IT Teams', 'Operations', 'Project'];
-  const useCaseItems = [
-    [
-      'Deliver impactful marketing strategies',
-      'Collaborate on cross-team work for campaigns',
-      'Help teams quickly refocus around shifting priorities',
-      'Automate processes for approvals',
-    ],
-    [
-      'Streamline incident management workflows',
-      'Track and resolve technical debt efficiently',
-      'Coordinate cross-team deployments seamlessly',
-      'Automate CI/CD pipeline monitoring',
-    ],
-    [
-      'Optimize supply chain and logistics workflows',
-      'Standardize operating procedures across teams',
-      'Monitor KPIs and operational metrics in real-time',
-      'Reduce bottlenecks with automated task routing',
-    ],
-    [
-      'Plan sprints and track progress with ease',
-      'Visualize dependencies across workstreams',
-      'Keep stakeholders aligned with real-time updates',
-      'Manage resources and capacity effectively',
-    ],
-  ];
-
   return (
-    <div className="landing-page">
-      {/* ═══════════ NAV ═══════════ */}
-      <nav className={`landing-nav ${scrolled ? 'scrolled' : ''}`}>
-        <div className="landing-nav-inner">
-          <Link href="/" className="landing-nav-logo" onClick={() => setMobileMenuOpen(false)}>
-            <div className="landing-nav-logo-icon">
-              <CheckSquareIcon />
-            </div>
-            MaverNote
-          </Link>
-
-          <div className="landing-nav-links">
-            {['Home', 'Docs', 'Pricing', 'Donate'].map((link) => (
-              <Link key={link} href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} className="landing-nav-link">
-                {link}
-              </Link>
+    <div className="landing-page landing-home">
+      <a href="#main-content" className="landing-skip">Skip to content</a>
+      <header className="landing-header">
+        <div className="landing-container landing-header-inner">
+          <Brand />
+          <nav aria-label="Main navigation" className={'landing-navigation' + (menuOpen ? ' is-open' : '')} id="landing-navigation">
+            {navigation.map(({ label, href }) => (
+              <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
-          </div>
-
-          <div className="landing-nav-actions">
-            <Link href="/login" className="landing-btn-login" prefetch={false}>
-              <span className="hide-mobile">Login</span>
-            </Link>
-            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-source">
-              GitHub Open Source
-            </a>
-            <a href={donateUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-donate nav-donate" aria-label="Donate via PayPal">
-              <Heart size={14} aria-hidden />
-              Donate
-            </a>
-            <button 
-              className={`landing-nav-hamburger ${mobileMenuOpen ? 'open' : ''}`}
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Toggle navigation menu"
-              aria-expanded={mobileMenuOpen}
-              aria-controls="landing-mobile-menu"
+          </nav>
+          <div className="landing-header-actions">
+            <a className="landing-github-link" href={repoUrl}>GitHub</a>
+            <Link href="/login" className="landing-signin" prefetch={false}>Sign in</Link>
+            <button
+              type="button"
+              className="landing-menu-toggle"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-controls="landing-navigation"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(open => !open)}
             >
-              <span></span>
-              <span></span>
-              <span></span>
+              {menuOpen ? <X size={22} aria-hidden /> : <Menu size={22} aria-hidden />}
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Mobile Dropdown Menu */}
-        <div id="landing-mobile-menu" className={`landing-mobile-menu ${mobileMenuOpen ? 'open' : ''}`} inert={!mobileMenuOpen}>
-          <div className="landing-mobile-menu-links">
-            {['Home', 'Docs', 'Pricing', 'Donate'].map((link) => (
-              <Link 
-                key={link} 
-                href={link === 'Home' ? '/' : `#${link.toLowerCase()}`} 
-                className="landing-mobile-menu-link"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                {link}
+      <main id="main-content">
+        <section className="landing-container landing-hero" aria-labelledby="hero-heading">
+          <div className="landing-hero-copy">
+            <p className="landing-kicker">Open source · Self-hosted</p>
+            <h1 id="hero-heading">An AI Workspace for the way <em>you focus.</em></h1>
+            <p className="landing-hero-description">
+              MaverNote brings work and everyday life into one ADHD-friendly LifeOS. Turn rough notes into tasks with AI,
+              pick a manageable next step in Focus Mode, and keep your bigger plans in view.
+            </p>
+            <div className="landing-actions">
+              <Link href="/register" prefetch={false} className="landing-button landing-button-primary">
+                Get started <ArrowRight size={17} aria-hidden />
               </Link>
-            ))}
-            <div className="landing-mobile-menu-divider" />
-            <Link
-              href="/login"
-              className="landing-mobile-menu-link login-link"
-              prefetch={false}
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Login
-            </Link>
-            <a
-              href={repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="landing-mobile-menu-link source-link"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              GitHub Open Source
-            </a>
-          </div>
-        </div>
-      </nav>
-
-      {/* ═══════════ HERO ═══════════ */}
-      <section className="landing-hero">
-        <Reveal>
-          <div className="landing-hero-badge">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
-            </svg>
-            100% free &amp; open source
-          </div>
-        </Reveal>
-
-        <Reveal delay={80}>
-          <h1>The open-source, ADHD-friendly Notion alternative.</h1>
-        </Reveal>
-
-        <Reveal delay={160}>
-          <p className="landing-hero-subtitle">
-            MaverNote is an open-source, self-hosted, ADHD-friendly productivity workspace and Notion alternative. Manage tasks, take notes, organize projects, use Kanban boards and calendars, and collaborate on documents in real time. 100% free: no paid plans, no trials, no locked features.
-          </p>
-        </Reveal>
-
-        <Reveal delay={240}>
-          <div className="landing-hero-ctas">
-            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-primary" style={{ padding: '14px 32px', fontSize: 15 }}>
-              View source on GitHub
-            </a>
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ APP PREVIEW — KANBAN BOARD ═══════════ */}
-      <section className="landing-preview">
-        <Reveal delay={300}>
-          <div className="landing-preview-card">
-            {/* Titlebar */}
-            <div className="landing-preview-titlebar">
-              <div className="landing-preview-dots">
-                <span /><span /><span />
-              </div>
-              <div className="landing-preview-url">
-                <div className="landing-preview-url-bar">
-                  <LockIcon />
-                  https://www.mavernote.com/workspace
-                </div>
-              </div>
+              <a className="landing-button landing-button-secondary" href="#workflow">See how it works</a>
             </div>
+          </div>
+          <div className="landing-hero-preview">
+            <ProductPreview title="Focus Mode · Launch week" image={workflow[1].image} alt={workflow[1].alt} preload />
+          </div>
+        </section>
 
-            {/* Header */}
-            <div className="landing-preview-header">
-              <div className="landing-preview-header-left">
-                <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--landing-purple)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CheckSquareIcon />
-                </div>
-                <span className="project-name" style={{ fontSize: 14, fontWeight: 600, color: 'var(--landing-text-secondary)' }}>Workspace</span>
-                <div className="landing-preview-tabs">
-                  <span className="active">Tasks</span>
-                  <span>Document</span>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><SettingsIcon /></span>
-                <button className="landing-preview-invite">
-                  <SettingsIcon /> <span className="hide-mobile">Invite</span>
+        <section className="landing-container landing-section landing-workflow" id="workflow" aria-labelledby="workflow-heading">
+          <div className="landing-section-intro">
+            <h2 id="workflow-heading">From a rough note to a plan for today</h2>
+            <p>Here’s how a website launch moves through MaverNote.</p>
+          </div>
+          <div className="landing-workflow-grid">
+            <div className="landing-workflow-steps" role="group" aria-label="Explore the workflow">
+              {workflow.map(({ name, icon: Icon, feature }, index) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={activeStep === index}
+                  aria-controls="landing-workflow-example"
+                  onClick={() => setActiveStep(index)}
+                >
+                  <span className="landing-step-icon"><Icon size={20} aria-hidden /></span>
+                  <span><strong>{name}</strong><small>{feature}</small></span>
+                  <ArrowRight className="landing-step-arrow" size={17} aria-hidden />
                 </button>
-              </div>
+              ))}
             </div>
-
-            {/* Project description */}
-            <div className="landing-preview-desc">
-              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Maily - Chrome Extension</div>
-              <div style={{ fontSize: 13, color: 'var(--landing-text-dim)', lineHeight: 1.5 }}>
-                This project will be create awesome product. Will running around 6 months with superfast pace working but touch with awesome visual
-              </div>
-            </div>
-
-            {/* Kanban board */}
-            <div className="landing-kanban-wrapper">
-              {/* Sidebar */}
-              <div className="landing-kanban-sidebar">
-                <div className="landing-kanban-sidebar-title">MENU</div>
-                <div className="landing-kanban-sidebar-item"><HomeIcon /></div>
-                <div className="landing-kanban-sidebar-item"><KanbanIcon /></div>
-                <div className="landing-kanban-sidebar-item"><TagIcon /></div>
-                <div className="landing-kanban-sidebar-title label">Labels</div>
-                <div className="landing-kanban-sidebar-labels">
-                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-purple)' }} />
-                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-green)' }} />
-                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--landing-red)' }} />
-                </div>
-              </div>
-
-              {/* Columns */}
-              <div className="landing-kanban" style={{ flex: 1 }}>
-                {/* To Do */}
-                <div className="landing-kanban-column">
-                  <div className="landing-kanban-column-header">
-                    <div className="landing-kanban-column-title">To Do <span className="landing-kanban-count">2</span></div>
-                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-                  </div>
-                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
-                  <KanbanCard
-                    tags={[{ label: 'Review', cls: 'review' }, { label: 'Testing', cls: 'testing' }]}
-                    title="Testing report"
-                    desc="Reviewing dashboard menu for the maily product"
-                    subtaskDone={7} subtaskTotal={12}
-                    progressColor="var(--landing-red)"
-                  />
-                  <KanbanCard
-                    tags={[{ label: 'Review', cls: 'review' }, { label: 'Testing', cls: 'testing' }]}
-                    title="Testing dashboard"
-                    desc="Reviewing dashboard menu for the maily product"
-                    subtaskDone={6} subtaskTotal={12}
-                    progressColor="var(--landing-red)"
-                  />
-                </div>
-
-                {/* Doing */}
-                <div className="landing-kanban-column">
-                  <div className="landing-kanban-column-header">
-                    <div className="landing-kanban-column-title">Doing <span className="landing-kanban-count">2</span></div>
-                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-                  </div>
-                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
-                  <KanbanCard
-                    tags={[{ label: 'Wireframer', cls: 'wireframer' }, { label: 'UI Design', cls: 'ui-design' }]}
-                    title="UI Design"
-                    desc="This page showing user list for this product"
-                    subtaskDone={1} subtaskTotal={3}
-                    progressColor="var(--landing-yellow)"
-                  />
-                </div>
-
-                {/* In Review */}
-                <div className="landing-kanban-column">
-                  <div className="landing-kanban-column-header">
-                    <div className="landing-kanban-column-title">In Review <span className="landing-kanban-count">2</span></div>
-                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-                  </div>
-                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
-                  <KanbanCard
-                    tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
-                    title="FAQ list"
-                    desc="This page showing FAQ for this product"
-                    subtaskDone={3} subtaskTotal={5}
-                    progressColor="var(--landing-blue)"
-                  />
-                  <KanbanCard
-                    tags={[{ label: 'Review', cls: 'review' }, { label: 'UI Design', cls: 'ui-design' }]}
-                    title="Help center"
-                    desc="This page showing helper center for this product"
-                    subtaskDone={7} subtaskTotal={8}
-                    progressColor="var(--landing-blue)"
-                  />
-                </div>
-
-                {/* Done */}
-                <div className="landing-kanban-column">
-                  <div className="landing-kanban-column-header">
-                    <div className="landing-kanban-column-title">Done <span className="landing-kanban-count">2</span></div>
-                    <span style={{ color: 'var(--landing-text-dim)', cursor: 'pointer' }}><MoreIcon /></span>
-                  </div>
-                  <button className="landing-kanban-add">Add task <PlusIcon /></button>
-                  <KanbanCard
-                    tags={[{ label: 'Design system', cls: 'design-system' }]}
-                    title="Foundation color"
-                    desc="All about Foundation color for make the designer easy to work"
-                    subtaskDone={7} subtaskTotal={12}
-                    progressColor="var(--landing-green)"
-                  />
-                  <KanbanCard
-                    tags={[{ label: 'Branding', cls: 'branding' }, { label: 'Visual Identity', cls: 'visual-identity' }]}
-                    title="Branding"
-                    desc="Branding for the brand"
-                    subtaskDone={6} subtaskTotal={12}
-                    progressColor="var(--landing-green)"
-                  />
-                </div>
-              </div>
+            <div className="landing-workflow-example" id="landing-workflow-example" aria-live="polite">
+              <ProductPreview title={step.feature} image={step.image} alt={step.alt} />
+              <p>{step.description}</p>
             </div>
           </div>
-        </Reveal>
-      </section>
+        </section>
 
-      {/* ═══════════ SOCIAL PROOF ═══════════ */}
-      <section className="landing-social-proof">
-        <Reveal>
-          <h3>Built in the open, for teams across the globe.</h3>
-          <p>From solo makers to growing teams, free for everyone.</p>
-        </Reveal>
-        <Reveal delay={100}>
-          <p className="landing-founders">MaverNote founded by Vu Tong &amp; Quoc Le</p>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ FEATURE 1 — Task Management ═══════════ */}
-      <section className="landing-features" id="docs">
-        <Reveal>
-          <div className="landing-feature-block">
-            <div className="landing-feature-visual">
-              <PlanningTableVisual />
-            </div>
-            <div className="landing-feature-text">
-              <span className="landing-feature-eyebrow eyebrow-orange">Organize with Ease</span>
-              <h2>Streamlined Task Management for Better Organization.</h2>
-              <p>Simplify task management and delegation. Lists help teams quickly understand their tasks, determine priorities, and track deadlines.</p>
-            </div>
+        <section className="landing-container landing-section" id="lifeos" aria-labelledby="lifeos-heading">
+          <div className="landing-section-intro">
+            <h2 id="lifeos-heading">A LifeOS for the rest of your week, too</h2>
+            <p>Use the same workspace for a shared project, a study plan or something you want to take care of at home.</p>
           </div>
-        </Reveal>
-
-        {/* ═══════════ FEATURE 2 — Timeline ═══════════ */}
-        <Reveal>
-          <div className="landing-feature-block">
-            <div className="landing-feature-text">
-              <span className="landing-feature-eyebrow eyebrow-red">Visual Task Progression</span>
-              <h2>Work Progression and Task Visualization</h2>
-              <p>Visualize Work Progression Over Time. Effectively handle dependent, overlapping, and unscheduled tasks to create dependable team plans.</p>
-            </div>
-            <div className="landing-feature-visual">
-              <TimelineChartVisual />
-            </div>
-          </div>
-        </Reveal>
-
-        {/* ═══════════ FEATURE 3 — Work stages ═══════════ */}
-        <Reveal>
-          <div className="landing-feature-block">
-            <div className="landing-feature-visual">
-              <WorkStagesVisual />
-            </div>
-            <div className="landing-feature-text">
-              <span className="landing-feature-eyebrow eyebrow-green">Work stages</span>
-              <h2>By defining each work stage, you can easily identify priorities and pinpoint any obstacles in progress.</h2>
-              <p>Move tasks through customizable workflows that match your team&apos;s process. Get real-time visibility into blockers and bottlenecks.</p>
-            </div>
-          </div>
-        </Reveal>
-
-        {/* ═══════════ FEATURE 4 — Automation ═══════════ */}
-        <Reveal>
-          <div className="landing-feature-block">
-            <div className="landing-feature-text">
-              <span className="landing-feature-eyebrow eyebrow-violet">Automated approvals</span>
-              <h2>Automate processes for approvals</h2>
-              <p>Set up automated workflows to route tasks for approval, notify stakeholders, and keep projects moving without manual intervention.</p>
-            </div>
-            <div className="landing-feature-visual">
-              <AutomationVisual />
-            </div>
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ USE CASES ═══════════ */}
-      <section className="landing-use-cases">
-        <Reveal>
-          <div className="landing-use-cases-header">
-            <h2>Explore how teams are leveraging MaverNote.</h2>
-            <p>Every feature is free and open source, whatever your team does.</p>
-          </div>
-        </Reveal>
-
-        <Reveal delay={100}>
-          <div className="landing-tabs">
-            {useCaseTabs.map((tab, i) => (
-              <button key={tab} className={`landing-tab ${i === activeTab ? 'active' : ''}`} onClick={() => setActiveTab(i)}>
-                {tab}
-              </button>
+          <div className="landing-life-grid">
+            {lifeAreas.map(({ title, description, icon: Icon }) => (
+              <article key={title} className="landing-life-card">
+                <Icon size={23} aria-hidden />
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
             ))}
           </div>
-        </Reveal>
+        </section>
 
-        <Reveal delay={200}>
-          <div className="landing-use-case-content">
-            <div>
-              <ul className="landing-use-case-list">
-                {useCaseItems[activeTab].map((item) => (
-                  <li key={item}>
-                    <span className="landing-check-icon"><CheckIcon /></span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="landing-usecase-visual-wrapper">
-              <UseCaseVisual activeTab={activeTab} />
-            </div>
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ PRICING / DONATE ═══════════ */}
-      <section className="landing-pricing" id="pricing">
-        <Reveal>
-          <div className="landing-pricing-header">
-            <h2 className="landing-gradient-title pricing-title">
-              100% free. Forever.
-            </h2>
-            <p className="landing-pricing-subtitle">
-              MaverNote is an open-source project under the MIT License. Every feature is free for everyone, and donations from the community keep it alive.
+        <section className="landing-container landing-section landing-hosting" id="docs" aria-labelledby="hosting-heading">
+          <div className="landing-section-intro" id="pricing">
+            <h2 id="hosting-heading">Run MaverNote on your own hardware</h2>
+            <p>
+              MaverNote is free and open source under the MIT License. Start with local storage on your computer or use
+              Docker Compose with PostgreSQL. Connect Claude or OpenAI whenever you want AI assistance.
             </p>
           </div>
-        </Reveal>
-
-        <Reveal delay={100}>
-          <div className="landing-pricing-tiers two-col">
-            {/* Free Card */}
-            <div className="landing-pricing-tier-card">
-              <div className="tier-header">
-                <div className="tier-icon-box active">
-                  <PricingSproutIcon active />
-                </div>
-                <span className="tier-eyebrow">OPEN SOURCE</span>
-              </div>
-              <div className="tier-price-row">
-                <span className="price">$0</span>
-                <span className="period">/ forever</span>
-              </div>
-              <div className="tier-included-title">Everything included:</div>
-              <ul className="tier-features-list">
-                {includedFeatures.map((f) => (
-                  <li key={f}>
-                    <span className="landing-check-icon active"><CheckIcon /></span>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <div className="tier-actions">
-                <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-primary">
-                  View on GitHub
-                </a>
-              </div>
-            </div>
-
-            {/* Donate Card */}
-            <div className="landing-pricing-tier-card donate" id="donate">
-              <div className="tier-header">
-                <div className="tier-icon-box donate">
-                  <Heart size={16} aria-hidden />
-                </div>
-                <span className="tier-eyebrow">SUPPORT THE PROJECT</span>
-              </div>
-              <h3 className="landing-donate-title">Enjoying MaverNote? Buy us a coffee.</h3>
-              <p className="landing-donate-text">
-                MaverNote stays free because of people like you. Any amount helps cover servers and development time. Donate via PayPal or by bank transfer.
-              </p>
-
-              <a href={donateUrl} target="_blank" rel="noopener noreferrer" className="landing-btn-donate large">
-                <Heart size={16} aria-hidden />
-                Donate via PayPal
-              </a>
-
-              <div className="landing-donate-divider"><span>or bank transfer</span></div>
-
-              <div className="landing-bank-card">
-                <div className="landing-bank-card-title">
-                  <Landmark size={14} aria-hidden /> International / local bank transfer
-                </div>
-                {bankDetails.map((d) => (
-                  <BankDetailRow key={d.label} label={d.label} value={d.value} />
-                ))}
-              </div>
-            </div>
+          <div className="landing-host-grid">
+            <article className="landing-host-card">
+              <Code2 size={23} aria-hidden />
+              <h3>Node.js and PGlite</h3>
+              <p>Start the app locally and keep data across restarts with embedded PostgreSQL.</p>
+              <a href={repoUrl + '/blob/main/README.md#run-locally-with-nodejs'} className="landing-text-link">Local setup <ArrowRight size={16} aria-hidden /></a>
+            </article>
+            <article className="landing-host-card">
+              <Server size={23} aria-hidden />
+              <h3>Docker Compose</h3>
+              <p>Run the web app, API and PostgreSQL together on your own machine or server.</p>
+              <a href={repoUrl + '/blob/main/README.md#run-locally-with-docker'} className="landing-text-link">Docker setup <ArrowRight size={16} aria-hidden /></a>
+            </article>
           </div>
-        </Reveal>
-      </section>
+        </section>
 
-
-      {/* ═══════════ FAQ ═══════════ */}
-      <section className="landing-faq">
-        <Reveal>
-          <h2>Frequently Asked Questions</h2>
-        </Reveal>
-        <Reveal delay={100}>
+        <section className="landing-container landing-section landing-questions" aria-labelledby="questions-heading">
+          <div className="landing-section-intro">
+            <h2 id="questions-heading">Common questions</h2>
+          </div>
           <div>
-            <FaqItem
-              question="What is MaverNote?"
-              answer="MaverNote is an open-source, AI-powered task management and productivity platform. It combines task management, document editing, financial tracking, and relationship management in one workspace."
-            />
-            <FaqItem
-              question="Is MaverNote really free?"
-              answer="Yes, 100%. There are no paid plans, no trials, and no locked features. MaverNote is released under the MIT License, so anyone can use, modify, and share it."
-            />
-            <FaqItem
-              question="Can I host MaverNote myself?"
-              answer="Yes. The full source code is on GitHub. Clone the repository and follow the README to run MaverNote on your own server."
-            />
-            <FaqItem
-              question="How can I support the project?"
-              answer="You can donate via PayPal (paypal.me/tongnamtuanvu) or by bank transfer to ACB, account 1690578888, Tong Nam Tuan Vu, SWIFT ASCBVNVXXXX. Starring the repository, reporting bugs, and contributing code help too."
-            />
-            <FaqItem
-              question="How do I get help or report a bug?"
-              answer="Open an issue on the MaverNote GitHub repository. The community and maintainers will follow up there."
-            />
+            {questions.map(({ question, answer }) => (
+              <details key={question}>
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
+            ))}
           </div>
-        </Reveal>
-      </section>
+        </section>
 
-      {/* ═══════════ CTA / NEWSLETTER ═══════════ */}
-      <section className="landing-cta">
-        <Reveal>
-          <h2>Get project updates and become a part of the MaverNote open-source community</h2>
-          <div className="landing-newsletter">
-            <input type="email" placeholder="Email address" />
-            <button aria-label="Subscribe">
-              <ArrowRightIcon />
-            </button>
-          </div>
-        </Reveal>
-      </section>
-
-      {/* ═══════════ FOOTER ═══════════ */}
-      <footer className="landing-footer">
-        <div className="landing-footer-grid">
-          <div className="landing-footer-brand">
-            <Link href="/" className="landing-nav-logo" style={{ marginBottom: 8 }}>
-              <div className="landing-nav-logo-icon">
-                <CheckSquareIcon />
-              </div>
-              MaverNote
-            </Link>
-            <p>Free, open-source, AI-powered task management and productivity platform for teams who ship.</p>
-          </div>
-
-          <div className="landing-footer-col">
-            <h5>Product</h5>
-            <Link href="#pricing">Pricing</Link>
-            <Link href="#docs">Docs</Link>
-          </div>
-
-          <div className="landing-footer-col">
-            <h5>Community</h5>
-            <a href={repoUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href={repoUrl + '/blob/main/CONTRIBUTING.md'} target="_blank" rel="noopener noreferrer">Contributing</a>
-            <a href={donateUrl} target="_blank" rel="noopener noreferrer">Donate</a>
-          </div>
-
-          <div className="landing-footer-col">
-            <h5>Legal</h5>
-            <Link href="/privacy">DPA</Link>
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/privacy">Terms of service</Link>
-          </div>
-        </div>
-
-        <div className="landing-footer-bottom">
-          <p>&copy; {new Date().getFullYear()} MaverNote contributors. Open source under the MIT License.</p>
-          <div className="landing-footer-socials">
-            <a href="#" className="landing-footer-social" aria-label="Twitter">
-              <XIcon />
+        <section className="landing-container landing-section landing-support" id="donate" aria-labelledby="support-heading">
+          <div>
+            <h2 id="support-heading">Support MaverNote</h2>
+            <p>Help cover development and hosting costs through PayPal or bank transfer.</p>
+            <a href={donateUrl} className="landing-button landing-button-secondary">
+              <Heart size={17} aria-hidden /> Donate via PayPal
             </a>
           </div>
+          <dl className="landing-bank">
+            {bankDetails.map(detail => <BankDetail key={detail.label} {...detail} />)}
+          </dl>
+        </section>
+      </main>
+
+      <footer className="landing-container landing-footer">
+        <Brand />
+        <div className="landing-footer-links">
+          <a href={readmeUrl}>Documentation</a>
+          <a href={repoUrl + '/issues'}>Report an issue</a>
+          <a href={repoUrl + '/blob/main/CONTRIBUTING.md'}>Contribute</a>
+          <Link href="/privacy">Privacy</Link>
         </div>
+        <p>MIT License · Vu Tong and Quoc Le</p>
       </footer>
     </div>
   );

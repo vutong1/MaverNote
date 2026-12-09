@@ -1,62 +1,79 @@
 # MaverNote
 
-[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/tongnamtuanvu)
-[![Bank transfer](https://img.shields.io/badge/Donate-Bank%20transfer-F5B700?style=for-the-badge)](#support-the-project)
+**An ADHD-friendly AI Workspace and LifeOS you can self-host.**
 
-MaverNote is a self-hosted workspace for tasks, notes, and collaborative documents. Organize work in projects, switch between a task grid, a Kanban board, and a calendar, and edit documents together in real time.
+MaverNote helps you turn a rough idea into something you can do today. Capture it in a note, use an AI agent to break it into tasks, then choose a manageable next step in Focus Mode. When you’re ready to look up from today’s list, your projects, calendars, goals and everyday routines are in the same app.
 
-- **Project planning** with inline task editing, filters, priorities, and deadlines
-- **Workspace collaboration** with invitations, shared documents, and real-time editing
-- **Personal productivity** with checklists, focus sessions, and sprint planning
-- **Optional AI agents** powered by your own OpenAI or Anthropic API key. [Set up AI agents](#configure-claude-or-openai).
+[See MaverNote](https://mavernote.com) · [Run locally](#run-locally-with-nodejs) · [Run with Docker](#run-locally-with-docker) · [Configure AI](#configure-claude-or-openai)
 
-## App screenshots
+[![Focus Mode with a daily launch checklist and near-term and long-term goals](docs/screenshots/focus-mode.png)](docs/screenshots/focus-mode.png)
 
-| Task grid | Kanban board |
+## From a rough note to a plan for today
+
+Imagine you’re planning a website launch alongside everything else in your week.
+
+1. **Capture and organize in the AI Workspace.** Start a launch brief in Notes or Documents and ask the Tasks Assistant to break it into tasks you can review. Plan the work in the task grid, Kanban board or calendar. Share documents and edit them together in real time when you’re working with a team.
+2. **Choose a next step with ADHD-friendly tools.** ADHD Mode groups overdue, today’s and upcoming tasks. Focus Mode gives you a short daily checklist, a visible next task and room for near-term and longer-term goals. On a busy day, you might pick one concrete step, such as reviewing the homepage on mobile.
+3. **Review the bigger picture in LifeOS.** Check the calendar before committing to more launch work and use checklists for routines you repeat. Use Study for research, flashcards and quizzes, Manifest and Life Calendar for goals and longer horizons, and Finance, Assets and Relationships to stay on top of everyday commitments.
+
+Use the parts that fit your day. Tasks, notes, calendars and Focus Mode work independently of the optional AI integration.
+
+## Inside MaverNote
+
+| Plan a project | See work in progress |
 | --- | --- |
-| [![Task grid with priorities, dates, and assignees](docs/screenshots/task-grid.png)](docs/screenshots/task-grid.png) | [![Kanban board with tasks grouped by status](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) |
+| [![Task grid with priorities, dates and assignees](docs/screenshots/task-grid.png)](docs/screenshots/task-grid.png) | [![Kanban board with tasks grouped by status](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) |
 
-| Calendar | Workspace overview |
+| Keep the context | Review the schedule |
 | --- | --- |
-| [![Monthly calendar with scheduled project tasks](docs/screenshots/calendar.png)](docs/screenshots/calendar.png) | [![Workspace overview with task counts and project charts](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png) |
+| [![Collaborative document editor with a website launch brief](docs/screenshots/documents.png)](docs/screenshots/documents.png) | [![Calendar with scheduled website launch tasks](docs/screenshots/calendar.png)](docs/screenshots/calendar.png) |
 
-| Document editor | Focus Mode |
-| --- | --- |
-| [![Document editor showing a website launch brief](docs/screenshots/documents.png)](docs/screenshots/documents.png) | [![Focus Mode with daily tasks and launch goals](docs/screenshots/focus-mode.png)](docs/screenshots/focus-mode.png) |
+[See the workspace overview and project dashboard](docs/screenshots/dashboard.png).
 
 ## Run locally with Node.js
 
-Use Node.js 22. Create `backend/.env` with a generated `JWT_SECRET` and `COOKIE_SECURE=false` for local HTTP. Generate the secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`.
+Use Node.js 22 and run these commands from the repository root. Generate a signing secret and put it in `backend/.env` as `JWT_SECRET`. Set `COOKIE_SECURE=false` for local HTTP.
 
-With `DATABASE_URL` and the `PG*` connection settings unset, the development backend uses embedded PostgreSQL (PGlite). It saves data in `backend/local-data/postgres/` across restarts. Set `LOCAL_DATA_DIR` in `backend/.env` to use another directory.
+```sh
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
 
-Local mode uses one backend process and one database connection. To move your local data to PostgreSQL 16, create an SQL backup in **Admin → Backups**, restore it into an empty database, then set `DATABASE_URL` to that database. The app needs the same encryption keys to read any stored secrets from the backup.
+Start the API in one terminal.
 
-Run `npm ci` and `npm run dev` in `backend/`. In another terminal, run the same commands in `frontend/`. Open [http://localhost:3000](http://localhost:3000) and register your first account. See the [contribution guide](CONTRIBUTING.md) for more local settings.
+```sh
+cd backend
+npm ci
+npm run dev
+```
+
+Start the web app in another terminal.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) and register your first account.
+
+With `DATABASE_URL` and the `PG*` connection settings unset, the development backend uses embedded PostgreSQL (PGlite) in a single backend process. It saves data in `backend/local-data/postgres/` across restarts. Set `LOCAL_DATA_DIR` in `backend/.env` to use another directory.
+
+To move your data to PostgreSQL 16, create an SQL backup in **Admin → Backups**, restore it into an empty database, then set `DATABASE_URL` to that database. Keep the same encryption keys so the app can read stored secrets from the backup. [More local development settings](CONTRIBUTING.md).
 
 ## Run locally with Docker
 
-Install Docker with the Compose plugin, then open a terminal at the repository root. Compose runs the Next.js frontend, the Express API, PostgreSQL 16, Redis, and Nginx.
+Install Docker and the Compose plugin. From the repository root, copy `.env.example` to `.env` using `cp .env.example .env` or `Copy-Item .env.example .env` in PowerShell. Compose runs Next.js, Express, PostgreSQL 16, Redis and Nginx.
 
-Copy the environment template.
-
-```sh
-cp .env.example .env
-```
-
-In Windows PowerShell, use `Copy-Item .env.example .env`.
-
-Edit `.env` before the first start. Generate different values for `JWT_SECRET` and `POSTGRES_PASSWORD`, and for `ADMIN_PASSWORD` if you set one. Use `openssl rand -hex 32` once per secret, or use `node -p "require('node:crypto').randomBytes(32).toString('hex')"` with Node.js.
+Generate a different value for each secret with `openssl rand -hex 32` or the Node.js command above, then edit `.env`.
 
 | Setting | Local setup |
 | --- | --- |
 | `JWT_SECRET` | Generated JWT signing secret |
 | `POSTGRES_PASSWORD` | Generated database password. A hex value also works in the database URL. |
-| `ADMIN_EMAIL` | Optional. Email for an administrator created at startup |
-| `ADMIN_PASSWORD` | Optional. Generated password for that administrator |
-| `COOKIE_SECURE` | `false` for local HTTP |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Optional credentials for an administrator created at startup |
+| `COOKIE_SECURE` | `false` for local HTTP and `true` for HTTPS deployments |
 | `HTTP_PORT` | `127.0.0.1:3001` to bind the proxy to loopback |
-| `FRONTEND_URL` | `http://localhost:3001` for links generated by the backend |
+| `FRONTEND_URL` | `http://localhost:3001` for links generated by the API |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3001` for browser requests to the local stack |
 | `CLUSTER_WORKERS` | `1` for local development |
 
@@ -65,21 +82,19 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Open [http://localhost:3001](http://localhost:3001). If you set `ADMIN_EMAIL` and `ADMIN_PASSWORD`, sign in with them. Otherwise, choose **Login**, then register: the first account on a new server becomes its administrator. Create it right after the first start, before the server is reachable by anyone else.
+Open [http://localhost:3001](http://localhost:3001). Sign in with the administrator credentials if you set them. Otherwise, register the first account before exposing the server. The first account becomes the administrator.
 
-Later registrations wait for approval. An administrator approves them in the admin panel at `/admin`. If email delivery is configured, users can also approve themselves by confirming their email address. The API health endpoint at [http://localhost:3001/api/health](http://localhost:3001/api/health) returns `{"status":"ok"}` when the backend is ready.
-
-AI and email credentials are optional for core workspace features. See [the environment template](.env.example) for integrations. Set `COOKIE_SECURE=true` on HTTPS deployments.
-
-Run `docker compose down` to stop the local stack and keep its data volumes.
+Later registrations wait for approval through `/admin` or through email verification if email delivery is configured. You can check API readiness at [http://localhost:3001/api/health](http://localhost:3001/api/health). Run `docker compose down` to stop the stack and keep its data volumes. [See all environment settings](.env.example).
 
 ## Configure Claude or OpenAI
 
-Sign in as an administrator and open **AI Agents → Settings**. Enter your Anthropic API key, then select `claude-sonnet-5-5` or `claude-opus-5-5` as the default model or for an individual agent. Click **Apply Configuration** to save.
+AI is optional. As an administrator, open **AI Agents → Settings**, enter your Anthropic or OpenAI API key, choose a default model or a model for an individual agent, and click **Apply Configuration**.
 
-Select **Use default** for any agent that should inherit the default model. Agents with an explicit model keep their selection when the default changes. OpenAI models use the OpenAI key, so you can use both providers in the same workspace. Quick task parsing, scheduling, and study generation use the Tasks Assistant model.
+- Claude model options include `claude-sonnet-5-5` and `claude-opus-5-5`. You can use an OpenAI model for one agent and a Claude model for another.
+- Select **Use default** for agents that should inherit the default model. Explicit model selections stay in effect when the default changes.
+- Quick task parsing, scheduling and study generation use the Tasks Assistant model.
 
-For local backend development, you can configure Claude in `backend/.env`. For Docker Compose, put the same settings in the root `.env`.
+For local Node.js development, put environment-based settings in `backend/.env`. For Docker Compose, use the root `.env`.
 
 ```dotenv
 AI_PROVIDER=anthropic
@@ -87,42 +102,27 @@ ANTHROPIC_API_KEY=sk-ant-...
 ANTHROPIC_MODEL=claude-sonnet-5-5
 ```
 
-Restart the backend after changing its environment. Models and provider keys saved in **AI Agents → Settings** take precedence over the corresponding environment defaults. The app encrypts saved API keys in the database.
+For OpenAI, use `AI_PROVIDER=openai`, `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. If your Anthropic key spans multiple Claude Console workspaces, use `ANTHROPIC_WORKSPACE_ID` to select one.
 
-If your Anthropic API key spans several Claude Console workspaces, set `ANTHROPIC_WORKSPACE_ID` in the backend environment to choose one.
+Restart the backend after changing its environment. Models and keys saved in **AI Agents → Settings** take precedence over environment defaults. Saved keys are encrypted in the database. When you use AI, the app sends the request and relevant context to the selected provider. [See the environment template](.env.example).
 
-## Repository layout
+## Contribute
 
-| Path | Contents |
-| --- | --- |
-| [`frontend/`](frontend/) | Next.js application and browser clients |
-| [`backend/`](backend/) | Express API, PostgreSQL access, WebSocket server, and background jobs |
-| [`backend/migrations/`](backend/migrations/) | PostgreSQL migration scripts |
-| [`nginx/`](nginx/) | Reverse proxy configuration |
-
-## Contributing
-
-See the [contribution guide](CONTRIBUTING.md) for local development and how to submit a change.
+The web app lives in [`frontend/`](frontend/), the API and database migrations in [`backend/`](backend/), and the reverse proxy configuration in [`nginx/`](nginx/). Bug reports, documentation fixes and code contributions are welcome. [Read the contribution guide](CONTRIBUTING.md).
 
 ## Support the project
 
-MaverNote is open source and 100% free. If it helps you, a donation keeps the servers running and development going.
+MaverNote is free and open source. Donations help cover development and hosting.
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/tongnamtuanvu)
 
-To donate by bank transfer, use these details:
-
-| | |
+| Bank transfer | Details |
 | --- | --- |
-| Bank name | ASIA COMMERCIAL JOINT STOCK BANK |
+| Bank | ASIA COMMERCIAL JOINT STOCK BANK |
 | SWIFT code | ASCBVNVXXXX |
 | Account number | 1690578888 |
 | Account name | Tong Nam Tuan Vu |
 
-## Authors
+## Authors and license
 
-MaverNote is created by **Vu Tong** and **Quoc Le**.
-
-## License
-
-MaverNote project code is released under the [MIT License](LICENSE). Third-party dependencies and materials are subject to their own license terms.
+MaverNote was created by **Vu Tong** and **Quoc Le**. The project code is released under the [MIT License](LICENSE). Third-party dependencies and materials retain their respective licenses.

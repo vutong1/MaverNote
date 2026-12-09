@@ -1,36 +1,23 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MaverNote web app
 
-## Getting Started
+This is the Next.js frontend for MaverNote, a self-hosted, ADHD-friendly AI Workspace and LifeOS. The public homepage shows how AI tools, Focus Mode and the planning apps work together.
 
-First, run the development server:
+## Development
 
-```bash
+Use Node.js 22. Start the Express API before running the web app. [Follow the backend setup](../README.md#run-locally-with-nodejs).
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). The frontend proxies API and WebSocket requests to `http://127.0.0.1:4000` by default.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Location | Purpose |
+| --- | --- |
+| [`src/app/page.tsx`](src/app/page.tsx) | Public landing page |
+| [`src/app/landing.css`](src/app/landing.css) | Landing page styles and shared authentication theme |
+| [`src/app/layout.tsx`](src/app/layout.tsx) | Root document metadata and app providers |
+| [`public/landing/`](public/landing/) | Optimized images from the app’s [screenshots](../docs/screenshots) |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Use `npm run build` to check the production build. The repository includes a Docker Compose setup for the full stack. [Run with Docker](../README.md#run-locally-with-docker).

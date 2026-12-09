@@ -18,11 +18,20 @@ const inter = Inter({
   display: "swap",
 });
 
+const productTitle = "MaverNote | ADHD-friendly AI Workspace & LifeOS";
+const productDescription = "A self-hosted AI Workspace and ADHD-friendly LifeOS. Turn notes into tasks, focus on your next step, and organize work and everyday life.";
+
 export const metadata: Metadata = {
-  title: "MaverNote",
-  description: "AI-powered task & productivity management",
+  title: productTitle,
+  description: productDescription,
+  openGraph: {
+    title: productTitle,
+    description: productDescription,
+    type: 'website',
+    siteName: 'MaverNote',
+  },
   manifest: '/manifest.json',
-  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'AIMaver' },
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'MaverNote' },
   icons: {
     icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
     shortcut: '/favicon.svg',
