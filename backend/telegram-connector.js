@@ -18,16 +18,8 @@ const { requireAuth } = require('./auth');
 
 // ── Crypto ─────────────────────────────────────────────────────────────────
 
-const KEY_MATERIAL =
-  process.env.TELEGRAM_TOKEN_KEY ||
-  process.env.JWT_SECRET ||
-  'mavernote-telegram-dev-key-change-me';
-if (KEY_MATERIAL === 'mavernote-telegram-dev-key-change-me') {
-  // Warn but do not crash — existing bot tokens encrypted under the dev key would be
-  // unreadable after a forced restart, and operators need time to set TELEGRAM_TOKEN_KEY.
-  const level = process.env.NODE_ENV === 'production' ? 'error' : 'warn';
-  console[level]('[SECURITY WARNING] Telegram bot tokens are encrypted with the hardcoded dev key. Set TELEGRAM_TOKEN_KEY (or JWT_SECRET) in .env before storing real bot tokens.');
-}
+// TELEGRAM_TOKEN_KEY, or JWT_SECRET when unset (see secrets.js).
+const { TELEGRAM_TOKEN_KEY: KEY_MATERIAL } = require('./secrets');
 const KEY = crypto.createHash('sha256').update(KEY_MATERIAL).digest();
 
 function encryptToken(plain) {
