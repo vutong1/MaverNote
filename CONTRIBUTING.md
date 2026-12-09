@@ -10,7 +10,7 @@ For hot reload, create an empty database on a local PostgreSQL server. Put the d
 
 - `DATABASE_URL` pointing to your local database
 - `JWT_SECRET` generated as described in the README
-- `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first administrator
+- optionally `ADMIN_EMAIL` and `ADMIN_PASSWORD`; otherwise the first account you register becomes the administrator
 - `COOKIE_SECURE=false` and `FRONTEND_URL=http://localhost:3000` for local HTTP
 
 In one terminal, run the API on port 4000.

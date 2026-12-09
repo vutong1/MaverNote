@@ -1535,10 +1535,10 @@ async function seedAdmin() {
   try {
     const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     const ADMIN_PASS = process.env.ADMIN_PASSWORD != null ? String(process.env.ADMIN_PASSWORD) : '';
-    const isProd = process.env.NODE_ENV === 'production';
     if (!ADMIN_EMAIL || !ADMIN_PASS) {
-      if (isProd) {
-        console.warn('[boot] Admin seed skipped: set ADMIN_EMAIL and ADMIN_PASSWORD to create the initial admin.');
+      const anyUser = await queryOne('SELECT 1 FROM users LIMIT 1');
+      if (!anyUser) {
+        console.warn('[boot] No ADMIN_EMAIL/ADMIN_PASSWORD set and no accounts yet: the first account to register will become the administrator. Register it before exposing this server.');
       }
       return;
     }
@@ -1562,26 +1562,27 @@ async function seedData() {
       await execute("INSERT INTO app_settings (key,value) VALUES ('seeded','1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
       return;
     }
+    // Demo categories and tasks for a new install. All names are fictional.
     const cats = [
-      { id: uuidv4(), name: 'Rules', type: 'section', parent_id: null, sort_order: 0 },
-      { id: uuidv4(), name: 'Rules for myself', type: 'folder', parent_id: null, sort_order: 1 },
-      { id: uuidv4(), name: 'Tasks Overall Epic', type: 'section', parent_id: null, sort_order: 2 },
+      { id: uuidv4(), name: 'Team Guidelines', type: 'section', parent_id: null, sort_order: 0 },
+      { id: uuidv4(), name: 'Personal Rules', type: 'folder', parent_id: null, sort_order: 1 },
+      { id: uuidv4(), name: 'Monthly Goals', type: 'section', parent_id: null, sort_order: 2 },
     ];
-    const epic2 = { id: uuidv4(), name: '2-2026', type: 'folder', parent_id: cats[2].id, sort_order: 0 };
-    const epic3 = { id: uuidv4(), name: '3-2026', type: 'folder', parent_id: cats[2].id, sort_order: 1 };
-    const ps = { id: uuidv4(), name: 'Project Breakdown Tasks', type: 'section', parent_id: null, sort_order: 3 };
+    const epic2 = { id: uuidv4(), name: 'This month', type: 'folder', parent_id: cats[2].id, sort_order: 0 };
+    const epic3 = { id: uuidv4(), name: 'Next month', type: 'folder', parent_id: cats[2].id, sort_order: 1 };
+    const ps = { id: uuidv4(), name: 'Projects', type: 'section', parent_id: null, sort_order: 3 };
     const projs = [
-      { id: uuidv4(), name: 'agentzolab.ai', type: 'project', parent_id: ps.id, sort_order: 0 },
-      { id: uuidv4(), name: 'Thanh Tam Watch', type: 'project', parent_id: ps.id, sort_order: 1 },
-      { id: uuidv4(), name: 'Change Interaction', type: 'project', parent_id: ps.id, sort_order: 2 },
-      { id: uuidv4(), name: 'GDG HCMC', type: 'project', parent_id: ps.id, sort_order: 3 },
-      { id: uuidv4(), name: 'SAS Agenxy', type: 'project', parent_id: ps.id, sort_order: 4 },
-      { id: uuidv4(), name: 'Freelancer X', type: 'project', parent_id: ps.id, sort_order: 5 },
+      { id: uuidv4(), name: 'Website Redesign', type: 'project', parent_id: ps.id, sort_order: 0 },
+      { id: uuidv4(), name: 'Mobile App', type: 'project', parent_id: ps.id, sort_order: 1 },
+      { id: uuidv4(), name: 'Product Documentation', type: 'project', parent_id: ps.id, sort_order: 2 },
+      { id: uuidv4(), name: 'Community Meetup', type: 'project', parent_id: ps.id, sort_order: 3 },
+      { id: uuidv4(), name: 'Marketing Campaign', type: 'project', parent_id: ps.id, sort_order: 4 },
+      { id: uuidv4(), name: 'Client Work', type: 'project', parent_id: ps.id, sort_order: 5 },
     ];
-    const ss = { id: uuidv4(), name: 'Startup', type: 'section', parent_id: null, sort_order: 4 };
+    const ss = { id: uuidv4(), name: 'Side Projects', type: 'section', parent_id: null, sort_order: 4 };
     const startups = [
-      { id: uuidv4(), name: 'Maver', type: 'project', parent_id: ss.id, sort_order: 0 },
-      { id: uuidv4(), name: 'ChattingFlow', type: 'project', parent_id: ss.id, sort_order: 1 },
+      { id: uuidv4(), name: 'Blog', type: 'project', parent_id: ss.id, sort_order: 0 },
+      { id: uuidv4(), name: 'Open Source Library', type: 'project', parent_id: ss.id, sort_order: 1 },
     ];
     const community = { id: uuidv4(), name: 'Community', type: 'project', parent_id: ps.id, sort_order: 6 };
     const allCats = [...cats, epic2, epic3, ps, ...projs, ss, ...startups, community];
@@ -1592,9 +1593,9 @@ async function seedData() {
         await client.query('INSERT INTO categories (id,name,type,parent_id,sort_order) VALUES ($1,$2,$3,$4,$5)', [c.id, c.name, c.type, c.parent_id, c.sort_order]);
       }
       const tasks = [
-        { title: 'Publish quarterly marketing presentation', priority: 'Important', status: 'Completed', work_for: projs[4].name, estimate_deadline: '09/03/2026', category_id: epic3.id },
-        { title: 'Finalize architectural design docs', priority: 'Important', status: 'In process', work_for: projs[2].name, estimate_deadline: '11/03/2026', category_id: epic3.id },
-        { title: 'Email confirmed speakers for tech panel', priority: 'Important', status: 'Completed', work_for: projs[3].name, estimate_deadline: '', category_id: epic3.id },
+        { title: 'Publish the campaign launch post', priority: 'Important', status: 'Completed', work_for: projs[4].name, estimate_deadline: '', category_id: epic2.id },
+        { title: 'Write the getting started guide', priority: 'Important', status: 'In process', work_for: projs[2].name, estimate_deadline: '', category_id: epic2.id },
+        { title: 'Confirm speakers for the meetup', priority: 'Important', status: 'Completed', work_for: projs[3].name, estimate_deadline: '', category_id: epic3.id },
       ];
       for (let i = 0; i < tasks.length; i++) {
         const t = tasks[i];
