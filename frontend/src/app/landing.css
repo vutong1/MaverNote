@@ -138,7 +138,7 @@
   gap: 12px;
 }
 
-.landing-btn-login {
+.landing-btn-source {
   text-decoration: none;
   color: var(--landing-text-secondary);
   font-size: 14px;
@@ -147,7 +147,7 @@
   border-radius: 10px;
   transition: color 0.2s;
 }
-.landing-btn-login:hover {
+.landing-btn-source:hover {
   color: var(--landing-text-primary);
 }
 
@@ -360,28 +360,6 @@
 .landing-preview-tabs span.active {
   background: rgba(255, 255, 255, 0.06);
   color: var(--landing-text-primary);
-}
-
-.landing-preview-avatars {
-  display: flex;
-  align-items: center;
-  gap: -4px;
-}
-.landing-preview-avatars img {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid var(--landing-bg-card);
-  object-fit: cover;
-  margin-left: -6px;
-}
-.landing-preview-avatars img:first-child {
-  margin-left: 0;
-}
-.landing-preview-avatars .count {
-  font-size: 11px;
-  color: var(--landing-text-muted);
-  margin-left: 6px;
 }
 
 .landing-preview-invite {
@@ -619,21 +597,6 @@
   color: var(--landing-text-dim);
 }
 
-.landing-kanban-card-avatars {
-  display: flex;
-}
-.landing-kanban-card-avatars img {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--landing-bg-card-hover);
-  margin-left: -6px;
-  object-fit: cover;
-}
-.landing-kanban-card-avatars img:first-child {
-  margin-left: 0;
-}
-
 /* ── Social proof ────────────────────────────── */
 .landing-social-proof {
   text-align: center;
@@ -655,33 +618,11 @@
   margin-bottom: 40px;
 }
 
-.landing-logos {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 48px;
-  flex-wrap: wrap;
-  padding: 20px 0;
-  opacity: 0.6;
-}
-
-.landing-logos .logo-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.landing-social-proof .landing-founders {
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--landing-text-primary);
-  letter-spacing: -0.02em;
-}
-
-.landing-logos .logo-icon {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--landing-text-secondary);
+  margin-bottom: 0;
 }
 
 /* ── Feature sections ────────────────────────── */
@@ -1325,14 +1266,11 @@
   .landing-tabs {
     flex-wrap: wrap;
   }
-  .landing-logos {
-    gap: 24px;
-  }
 }
 
 @media (max-width: 480px) {
   .landing-hero {
-    padding: 60px 16px 40px;
+    padding: 116px 16px 40px;
   }
   .landing-hero-ctas {
     flex-direction: column;
@@ -1480,14 +1418,6 @@
   color: var(--landing-violet);
   background: rgba(166, 138, 248, 0.05);
   border-color: rgba(166, 138, 248, 0.15);
-}
-
-.landing-planning-avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid var(--landing-bg-card);
 }
 
 .landing-planning-date {
@@ -1819,22 +1749,6 @@
   border-radius: 14px;
   padding: 20px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
-}
-
-.landing-kanban-card-avatar-overflow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #1b1b21;
-  border: 2px solid var(--landing-bg-card-hover);
-  color: var(--landing-text-secondary);
-  font-size: 9px;
-  font-weight: 700;
-  margin-left: -6px;
-  z-index: 1;
 }
 
 .eyebrow-pink-purple {
@@ -2260,104 +2174,6 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
-/* ── Testimonials Section Styling ───────── */
-.landing-testimonials {
-  max-width: 1140px;
-  margin: 0 auto;
-  padding: 80px 32px;
-  text-align: center;
-}
-
-.landing-testimonials-header {
-  margin-bottom: 48px;
-}
-
-.landing-testimonials-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.landing-testimonial-card {
-  position: relative;
-  background: var(--landing-bg-card);
-  border: 1px solid var(--landing-border);
-  border-radius: 16px;
-  padding: 28px 24px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  text-align: left;
-  min-height: 200px;
-  transition: border-color 0.2s, transform 0.2s;
-}
-
-.landing-testimonial-card:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-  transform: translateY(-2px);
-}
-
-.landing-testimonial-pattern {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-image: url('/landing/PaH10L7Y7EOc4eScQUuExPmuQ.png');
-  background-repeat: no-repeat;
-  background-position: top right;
-  background-size: 80px 80px;
-  opacity: 0.12;
-  pointer-events: none;
-}
-
-.landing-testimonial-text {
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.6;
-  color: var(--landing-text-secondary);
-  margin-bottom: 24px;
-  position: relative;
-  z-index: 1;
-}
-
-.landing-testimonial-author {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  position: relative;
-  z-index: 1;
-  margin-top: auto;
-}
-
-.landing-testimonial-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.landing-testimonial-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.landing-testimonial-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--landing-text-primary);
-  margin: 0 0 2px;
-}
-
-.landing-testimonial-role {
-  font-size: 11px;
-  color: var(--landing-text-dim);
-  margin: 0;
-}
-
 /* ── Updated Pricing Section Styling ────── */
 .landing-pricing-tiers {
   display: grid;
@@ -2493,9 +2309,6 @@
 
 /* ── Testimonials & Pricing Responsive ───── */
 @media (max-width: 1024px) {
-  .landing-testimonials-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .landing-pricing-tiers {
     grid-template-columns: 1fr;
     max-width: 480px;
@@ -2505,9 +2318,6 @@
 }
 
 @media (max-width: 768px) {
-  .landing-testimonials-grid {
-    grid-template-columns: 1fr;
-  }
   .landing-pricing-tier-card {
     padding: 30px 24px;
   }
@@ -2575,7 +2385,7 @@
   .landing-nav-hamburger {
     display: flex;
   }
-  .landing-btn-login {
+  .landing-btn-source {
     display: none !important;
   }
 }
@@ -2659,12 +2469,12 @@
   margin: 8px 16px;
 }
 
-.landing-mobile-menu-link.login-link {
+.landing-mobile-menu-link.source-link {
   color: var(--landing-purple-light);
   font-weight: 600;
 }
 
-.landing-mobile-menu-link.login-link:hover {
+.landing-mobile-menu-link.source-link:hover {
   background: rgba(120, 8, 255, 0.1);
   color: var(--landing-text-primary);
 }
@@ -2775,3 +2585,219 @@
   }
 }
 
+/* ── Open source pricing & Donate ────────────── */
+.landing-pricing-tiers.two-col {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 980px;
+}
+
+.tier-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: auto;
+}
+.tier-actions a {
+  flex: 1 1 160px;
+  justify-content: center;
+}
+
+.landing-btn-donate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  color: #1a1300;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 12px;
+  background: var(--landing-yellow);
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.15s;
+}
+.landing-btn-donate:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+.landing-btn-donate.large {
+  width: 100%;
+  padding: 14px 24px;
+  font-size: 15px;
+}
+
+.landing-pricing-tier-card.donate {
+  border-color: rgba(250, 190, 36, 0.35);
+  box-shadow: 0 10px 30px rgba(250, 190, 36, 0.08);
+  scroll-margin-top: 100px;
+}
+
+.tier-icon-box.donate {
+  background: rgba(250, 190, 36, 0.12);
+  color: var(--landing-yellow);
+}
+
+.landing-pricing-tier-card.donate .tier-eyebrow {
+  color: var(--landing-yellow);
+}
+
+.landing-donate-title {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--landing-text-primary);
+  margin: 0 0 12px;
+}
+
+.landing-donate-text {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--landing-text-muted);
+  margin: 0 0 24px;
+}
+
+.landing-donate-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 24px 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--landing-text-dim);
+}
+.landing-donate-divider::before,
+.landing-donate-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--landing-border-accent);
+}
+
+.landing-bank-card {
+  width: 100%;
+  border: 1px solid var(--landing-border-accent);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+  padding: 8px 16px;
+}
+
+.landing-bank-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--landing-text-secondary);
+  border-bottom: 1px solid var(--landing-border);
+}
+
+.landing-bank-row {
+  display: grid;
+  grid-template-columns: 120px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--landing-border);
+}
+.landing-bank-row:last-child {
+  border-bottom: none;
+}
+
+.landing-bank-label {
+  font-size: 12px;
+  color: var(--landing-text-dim);
+}
+
+.landing-bank-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--landing-text-primary);
+  word-break: break-word;
+  user-select: all;
+}
+
+.landing-bank-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--landing-border-accent);
+  background: transparent;
+  color: var(--landing-text-muted);
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+.landing-bank-copy:hover {
+  color: var(--landing-text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 1024px) {
+  .landing-pricing-tiers.two-col {
+    grid-template-columns: 1fr;
+    max-width: 520px;
+  }
+}
+
+@media (max-width: 768px) {
+  .landing-btn-donate.nav-donate {
+    padding: 9px 12px;
+  }
+}
+
+.landing-btn-donate.nav-donate {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .landing-nav-actions {
+    gap: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .landing-bank-row {
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+  }
+  .landing-bank-label {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ── In-app login link (the app's front page keeps a way to sign in) ── */
+.landing-btn-login {
+  text-decoration: none;
+  color: var(--landing-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px 16px;
+  border-radius: 10px;
+  transition: color 0.2s;
+}
+.landing-btn-login:hover {
+  color: var(--landing-text-primary);
+}
+
+.landing-mobile-menu-link.login-link {
+  color: var(--landing-purple-light);
+  font-weight: 600;
+}
+.landing-mobile-menu-link.login-link:hover {
+  background: rgba(120, 8, 255, 0.1);
+  color: var(--landing-text-primary);
+}
+
+@media (max-width: 768px) {
+  .landing-btn-login {
+    display: none !important;
+  }
+}
