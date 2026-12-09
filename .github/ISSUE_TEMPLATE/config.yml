@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/vutong1/MaverNote/discussions
+    about: Ask how to use or self-host MaverNote, share what you built, or discuss an idea before opening an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/vutong1/MaverNote/security/advisories/new
+    about: Report vulnerabilities privately instead of in a public issue.

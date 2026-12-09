@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in MaverNote does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Remove passwords, API keys, tokens and personal data from logs and screenshots before you submit.
+        To report a security vulnerability, do not open an issue. Follow the [security policy](https://github.com/vutong1/MaverNote/security/policy) instead.
+  - type: input
+    id: area
+    attributes:
+      label: Affected feature
+      description: For example tasks, Kanban, documents, Focus Mode, AI agents, sign-in or setup.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include error messages, browser console output or backend logs if you have them.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run MaverNote?
+      options:
+        - Docker Compose
+        - Node.js with embedded PostgreSQL (local mode)
+        - Node.js with my own PostgreSQL server
+        - mavernote.com
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag, or the output of `git rev-parse --short HEAD`.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system

@@ -1,6 +1,18 @@
 # Contributing to MaverNote
 
-Use GitHub Issues to report a bug or discuss a change. Include the affected feature, steps to reproduce, expected behavior, and what happened. Remove credentials and personal data from logs and screenshots.
+Thanks for helping build MaverNote. Everyone who takes part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Find something to work on
+
+- Issues labeled [`good first issue`](https://github.com/vutong1/MaverNote/labels/good%20first%20issue) are a good place to start. Issues labeled [`help wanted`](https://github.com/vutong1/MaverNote/labels/help%20wanted) need someone to pick them up.
+- Comment on an issue before you start, so two people don't work on the same thing.
+- See the [roadmap](ROADMAP.md) for where the project is heading, and use [Discussions](https://github.com/vutong1/MaverNote/discussions) for questions and ideas.
+
+## Report a bug or suggest a change
+
+Open an issue with the bug report or feature request template. For a bug, include the affected feature, steps to reproduce, expected behavior, and what happened. Remove credentials and personal data from logs and screenshots.
+
+Report security vulnerabilities privately, as described in the [security policy](SECURITY.md).
 
 ## Develop locally
 
@@ -45,3 +57,7 @@ npm run build
 For backend changes, run `node --check` on each changed JavaScript file and verify the affected flow against a local database.
 
 Contributions are distributed under the project's [MIT License](LICENSE).
+
+## Releases
+
+Maintainers publish releases as described in [RELEASING.md](RELEASING.md). Label your pull request `bug`, `enhancement`, `security` or `documentation` so it lands in the right section of the release notes, and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for a user-facing change.
