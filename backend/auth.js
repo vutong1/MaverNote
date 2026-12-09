@@ -209,11 +209,28 @@ router.post('/register', async (req, res) => {
     const storageLimitBytes = await defaultStorageLimitForNewUser();
     const displayName = (name || '').trim() || emailStr.split('@')[0];
     const userSlug = await findUniqueUserSlug(generateSlug(displayName), id);
-    await execute(
-      'INSERT INTO users (id, email, password_hash, name, slug, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-      [id, emailStr, hash, displayName, userSlug, 'user', 0, storageLimitBytes]
-    );
-    const user = await queryOne('SELECT * FROM users WHERE id = $1', [id]);
+    // The first account on a new server becomes its administrator, so a fresh
+    // install never ends up with users that nobody can approve. "First" means
+    // the users table is empty: deleting the admin later must not hand admin
+    // rights to the next person who signs up. The advisory lock makes two
+    // simultaneous first registrations run one after the other.
+    const { user, isFirstUser } = await transaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('mavernote:first-user'))");
+      const anyUser = await client.queryOne('SELECT 1 FROM users LIMIT 1');
+      const first = !anyUser;
+      await client.execute(
+        'INSERT INTO users (id, email, password_hash, name, slug, role, approved, storage_limit_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [id, emailStr, hash, displayName, userSlug, first ? 'admin' : 'user', first ? 1 : 0, storageLimitBytes]
+      );
+      return { user: await client.queryOne('SELECT * FROM users WHERE id = $1', [id]), isFirstUser: first };
+    });
+    if (isFirstUser) {
+      console.log('[auth] First account registered and made administrator:', emailStr);
+      return res.status(201).json({
+        user: sanitizeUser(user),
+        message: 'Account created. As the first account on this server, you are its administrator. You can sign in now.',
+      });
+    }
     sendVerificationEmail(user).catch((e) => console.error('[auth] sendVerificationEmail:', e.message));
     try { await claimWorkspaceInvitesForUser(emailStr, id); } catch (e) { console.error('[auth] claimWorkspaceInvitesForUser:', e.message); }
     // Notify admins about new pending user
