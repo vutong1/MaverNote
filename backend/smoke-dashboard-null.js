@@ -3,7 +3,7 @@
  * (worst-case: every DB query fails, e.g. missing table/column on old DB).
  * If this script runs without throwing, the dashboard route won't 500.
  *
- * Run with: node backend/test-dashboard-null.js
+ * Run with: node backend/smoke-dashboard-null.js
  */
 
 function simulateDashboardProcessing({
