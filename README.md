@@ -1,6 +1,6 @@
-# MaverNote
+# MaverNote — An ADHD-Friendly LifeOS
 
-**An ADHD-friendly AI Workspace and LifeOS you can self-host.**
+**An open-source AI Workspace you can self-host.**
 
 MaverNote helps you turn a rough idea into something you can do today. Capture it in a note, use an AI agent to break it into tasks, then choose a manageable next step in Focus Mode. When you’re ready to look up from today’s list, your projects, calendars, goals and everyday routines are in the same app.
 
