@@ -24,16 +24,20 @@ if [ ! -f .env ]; then
     touch .env
 fi
 
-if ! grep -q "^JWT_SECRET=" .env; then
-    echo -e "${YELLOW}⚠ JWT_SECRET not found in .env${NC}"
+if ! grep -Eq '^JWT_SECRET=[^[:space:]]+' .env; then
+    echo -e "${YELLOW}⚠ JWT_SECRET is missing or empty in .env${NC}"
     echo "Generating new JWT_SECRET..."
-    NEW_SECRET=$(openssl rand -base64 32)
-    echo "JWT_SECRET=$NEW_SECRET" >> .env
-    echo -e "${GREEN}✓ JWT_SECRET added${NC}"
+    NEW_SECRET=$(openssl rand -hex 32)
+    if grep -q '^JWT_SECRET=' .env; then
+        sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$NEW_SECRET/" .env
+    else
+        printf '\nJWT_SECRET=%s\n' "$NEW_SECRET" >> .env
+    fi
+    echo -e "${GREEN}✓ JWT_SECRET configured${NC}"
 elif grep -q "JWT_SECRET=mavernote-jwt-secret-change-me" .env; then
     echo -e "${RED}✗ JWT_SECRET is using default value!${NC}"
     echo "Generating new JWT_SECRET..."
-    NEW_SECRET=$(openssl rand -base64 32)
+    NEW_SECRET=$(openssl rand -hex 32)
     sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$NEW_SECRET/" .env
     echo -e "${GREEN}✓ JWT_SECRET updated${NC}"
 else
@@ -189,6 +193,6 @@ echo "  3. Verify all endpoints are working"
 echo ""
 echo "If you still see errors, send me:"
 echo "  - Backend logs (last 50 lines)"
-echo "  - Output of: cat .env | grep JWT_SECRET"
+echo "  - Whether JWT_SECRET is set (omit its value)"
 echo "  - Output of: git log -1 --oneline"
 echo "═══════════════════════════════════════════════════════════"
