@@ -705,6 +705,7 @@ function WorkspaceInner() {
     }
   };
 
+  const selectedProjectName = selectedCat?.type === 'project' ? selectedCat.name : undefined;
   const scopedTaskPayload = useCallback((): Partial<Task> => {
     const payload: Partial<Task> = {
       title: 'Draft Action Item',
@@ -713,13 +714,13 @@ function WorkspaceInner() {
     };
     if (isAllTasks) {
       payload.category_id = null;
-    } else if (selectedCat?.type === 'project') {
-      payload.work_for = selectedCat.name;
+    } else if (selectedProjectName !== undefined) {
+      payload.work_for = selectedProjectName;
     } else if (selectedCategory) {
       payload.category_id = selectedCategory;
     }
     return payload;
-  }, [isAllTasks, selectedCat?.type, selectedCat?.name, selectedCategory]);
+  }, [isAllTasks, selectedProjectName, selectedCategory]);
 
   const handleAddInBucket = async (bucket: 'today' | 'upcoming') => {
     if (isDocumentCategory || isFolderCategory) return;

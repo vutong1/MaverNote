@@ -355,7 +355,7 @@ function SettingsInner() {
     data: 'Data & Activity',
   };
 
-  const SidebarContent = () => (
+  const sidebarContent = (
     <>
       <div className="p-4 border-b border-[var(--border-color)] space-y-2">
         <Link
@@ -439,7 +439,7 @@ function SettingsInner() {
         transition-transform duration-200 ease-out
         ${mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
       `}>
-        <SidebarContent />
+        {sidebarContent}
       </div>
 
       {/* Main Content Area */}
