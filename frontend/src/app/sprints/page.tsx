@@ -186,11 +186,6 @@ function SprintsInner() {
 
   useEffect(() => { loadSprints(); }, [loadSprints]);
 
-  useEntityChangeListener((msg) => {
-    if (msg.entity_type === 'sprint') loadSprints();
-    if (msg.entity_type === 'task') loadSprintTasks();
-  });
-
   // ── Load tasks for selected sprint ─────────────────────────────────────
   const loadSprintTasks = useCallback(async () => {
     if (!workspaceId || !selectedSprint) return;
@@ -208,6 +203,11 @@ function SprintsInner() {
       setTasksLoading(false);
     }
   }, [workspaceId, selectedSprint]);
+
+  useEntityChangeListener((msg) => {
+    if (msg.entity_type === 'sprint') loadSprints();
+    if (msg.entity_type === 'task') loadSprintTasks();
+  });
 
   useEffect(() => { loadSprintTasks(); }, [loadSprintTasks]);
 

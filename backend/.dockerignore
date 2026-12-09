@@ -1,5 +1,11 @@
 node_modules
 *.db
+*.db-shm
+*.db-wal
+*.sqlite*
+*.dump
+*.bak
 backups/
+test_fresh/
 .env
 .env.*

@@ -179,8 +179,9 @@ function DashboardInner() {
     [metrics?.byProject],
   );
 
+  const treemapData = metrics?.treemapData;
   const treemapPayload = useMemo(() => {
-    const raw = metrics?.treemapData?.length ? metrics.treemapData : [{ name: 'No data', size: 1 }];
+    const raw = treemapData?.length ? treemapData : [{ name: 'No data', size: 1 }];
     const children = raw.map((item, i) => ({
       ...item,
       fill: chartFillByIndex(i),
@@ -193,7 +194,7 @@ function DashboardInner() {
         stroke: 'transparent',
       },
     ];
-  }, [metrics?.treemapData]);
+  }, [treemapData]);
 
   const projectHeatMax = useMemo(
     () => Math.max(1, ...(metrics?.projectByStatusHeatmap ?? []).map((h) => h.count)),

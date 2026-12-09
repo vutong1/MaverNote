@@ -12,9 +12,9 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install dependencies first (layer-cached unless package.json changes)
-COPY package.json ./
-RUN npm install --omit=dev
+# Install the audited versions recorded in the lockfile.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 # Copy source files
 COPY . .
