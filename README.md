@@ -10,6 +10,20 @@ MaverNote is a self-hosted workspace for tasks, notes, and collaborative documen
 - **Personal productivity** with checklists, focus sessions, and sprint planning
 - **Optional AI agents** powered by a self-provided OpenAI API key
 
+## App screenshots
+
+| Task grid | Kanban board |
+| --- | --- |
+| [![Task grid with priorities, dates, and assignees](docs/screenshots/task-grid.png)](docs/screenshots/task-grid.png) | [![Kanban board with tasks grouped by status](docs/screenshots/kanban.png)](docs/screenshots/kanban.png) |
+
+| Calendar | Workspace overview |
+| --- | --- |
+| [![Monthly calendar with scheduled project tasks](docs/screenshots/calendar.png)](docs/screenshots/calendar.png) | [![Workspace overview with task counts and project charts](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png) |
+
+| Document editor | Focus Mode |
+| --- | --- |
+| [![Document editor showing a website launch brief](docs/screenshots/documents.png)](docs/screenshots/documents.png) | [![Focus Mode with daily tasks and launch goals](docs/screenshots/focus-mode.png)](docs/screenshots/focus-mode.png) |
+
 ## Run locally with Node.js
 
 Use Node.js 22. Create `backend/.env` with a generated `JWT_SECRET` and `COOKIE_SECURE=false` for local HTTP. Generate the secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`.
