@@ -77,6 +77,10 @@ To donate by bank transfer, use these details:
 | Account number | 1690578888 |
 | Account name | Tong Nam Tuan Vu |
 
+## Authors
+
+MaverNote is created by **Vu Tong** and **Quoc Le**.
+
 ## License
 
 MaverNote project code is released under the [MIT License](LICENSE). Third-party dependencies and materials are subject to their own license terms.
