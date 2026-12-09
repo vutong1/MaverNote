@@ -5,12 +5,13 @@
  * Env:
  *   MAVERNOTE_STORAGE_POOL_CAP_BYTES   — absolute pool cap (overrides disk math)
  *   MAVERNOTE_STORAGE_POOL_FRACTION      — fraction of disk total (default 0.5)
- *   MAVERNOTE_STORAGE_DISK_PATH          — path for fs.statfs (default process.cwd())
+ *   MAVERNOTE_STORAGE_DISK_PATH          — path for fs.statfs (defaults to the local DB directory or process.cwd())
  *   MAVERNOTE_STORAGE_POOL_FALLBACK_BYTES — if disk unreadable (default 20 GiB)
  */
 const fs = require('fs');
 const path = require('path');
 const { queryOne } = require('./database');
+const { useLocalDatabase, localDataDir } = require('./database-config');
 
 const GiB = 1024 ** 3;
 const DEFAULT_FALLBACK = 20 * GiB;
@@ -45,7 +46,7 @@ function getPoolCapBytesSync() {
     if (cap > 0) return { cap, source: 'env', disk: null, fraction: null };
   }
 
-  const diskPath = process.env.MAVERNOTE_STORAGE_DISK_PATH || process.cwd();
+  const diskPath = process.env.MAVERNOTE_STORAGE_DISK_PATH || (useLocalDatabase ? localDataDir : process.cwd());
   const disk = tryDiskStats(diskPath);
   const frac = Math.min(1, Math.max(0.05, parseFloat(process.env.MAVERNOTE_STORAGE_POOL_FRACTION || '0.5') || 0.5));
   if (disk && disk.total > 0) {

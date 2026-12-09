@@ -19,6 +19,7 @@ node_modules/
 *.dump
 *.bak
 backend/backups/
+/backend/local-data/
 
 # Next.js build output
 frontend/.next/

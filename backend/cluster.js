@@ -17,10 +17,15 @@
 
 const cluster = require('cluster');
 const os = require('os');
+require('dotenv').config({ quiet: true });
+const { useLocalDatabase } = require('./database-config');
 
 const WORKER_COUNT = parseInt(process.env.CLUSTER_WORKERS || '0', 10) || os.cpus().length;
 
-if (cluster.isPrimary) {
+if (cluster.isPrimary && useLocalDatabase) {
+  // PGlite opens the local data directory from a single backend process.
+  require('./server');
+} else if (cluster.isPrimary) {
   console.log(`[cluster] Primary ${process.pid} starting ${WORKER_COUNT} workers...`);
 
   for (let i = 0; i < WORKER_COUNT; i++) {

@@ -7,6 +7,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const nodemailer = require('nodemailer');
 const db = require('./database');
+const { useLocalDatabase } = require('./database-config');
 const { generateSlug, findUniqueUserSlug, findUniqueWorkspaceSlug } = require('./database');
 const { v4: uuidv4 } = require('uuid');
 const {
@@ -384,12 +385,19 @@ app.use('/api', generalLimiter);
 
 // Prevent crash on unexpected errors — attempt graceful shutdown
 let _serverRef = null;
+let _exiting = false;
 function gracefulExit(code) {
+  if (_exiting) return;
+  _exiting = true;
+  const closeDatabase = () => db.shutdown().then(
+    () => process.exit(code),
+    (err) => { console.error('[db] Shutdown failed:', err.message); process.exit(1); }
+  );
+  setTimeout(() => process.exit(code), 5000).unref();
   if (_serverRef) {
-    _serverRef.close(() => process.exit(code));
-    setTimeout(() => process.exit(code), 5000); // force exit after 5s
+    _serverRef.close(closeDatabase);
   } else {
-    process.exit(code);
+    closeDatabase();
   }
 }
 process.on('uncaughtException', (err) => {
@@ -3945,7 +3953,8 @@ app.get('/api/system/backup/download', requireAdmin, async (req, res) => {
       }
     }
     const backupPath = await runBackup();
-    res.download(backupPath, 'taskmanager_backup_manual.db', (err) => {
+    const filename = useLocalDatabase ? path.basename(backupPath) : 'taskmanager_backup_manual.db';
+    res.download(backupPath, filename, (err) => {
       if (err) {
         console.error('Failed to send backup file:', err);
         if (!res.headersSent) res.status(500).json({ error: 'Failed to download backup' });
@@ -8164,12 +8173,13 @@ async function main() {
   const server = http.createServer(app);
   _serverRef = server;
   attachWebSocket(server);
-  server.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+  const host = useLocalDatabase ? '127.0.0.1' : undefined;
+  server.listen(PORT, host, () => {
+    console.log(`Server running on http://${host || 'localhost'}:${PORT}`);
   });
 }
 
 main().catch((err) => {
   console.error('[FATAL] Failed to start server:', err);
-  process.exit(1);
+  gracefulExit(1);
 });

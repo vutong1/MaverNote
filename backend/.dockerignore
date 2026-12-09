@@ -6,6 +6,7 @@ node_modules
 *.dump
 *.bak
 backups/
+local-data/
 test_fresh/
 .env
 .env.*

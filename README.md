@@ -10,6 +10,16 @@ MaverNote is a self-hosted workspace for tasks, notes, and collaborative documen
 - **Personal productivity** with checklists, focus sessions, and sprint planning
 - **Optional AI agents** powered by a self-provided OpenAI API key
 
+## Run locally with Node.js
+
+Use Node.js 22. Create `backend/.env` with a generated `JWT_SECRET` and `COOKIE_SECURE=false` for local HTTP. Generate the secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`.
+
+With `DATABASE_URL` and the `PG*` connection settings unset, the development backend uses embedded PostgreSQL (PGlite). It saves data in `backend/local-data/postgres/` across restarts. Set `LOCAL_DATA_DIR` in `backend/.env` to use another directory.
+
+Local mode uses one backend process and one database connection. To move your local data to PostgreSQL 16, create an SQL backup in **Admin → Backups**, restore it into an empty database, then set `DATABASE_URL` to that database. The app needs the same encryption keys to read any stored secrets from the backup.
+
+Run `npm ci` and `npm run dev` in `backend/`. In another terminal, run the same commands in `frontend/`. Open [http://localhost:3000](http://localhost:3000) and register your first account. See the [contribution guide](CONTRIBUTING.md) for more local settings.
+
 ## Run locally with Docker
 
 Install Docker with the Compose plugin, then open a terminal at the repository root. Compose runs the Next.js frontend, the Express API, PostgreSQL 16, Redis, and Nginx.

@@ -6,45 +6,46 @@
  *   db.queryAll(sql, params)  - array of rows
  *   db.execute(sql, params)   - { rowCount }
  *   db.transaction(fn)        - runs fn(client) inside BEGIN/COMMIT
- *   db.pool                   - raw pg.Pool
+ *   db.pool                   - PostgreSQL query interface
  *   db.initSchema()           - creates tables, indexes, seeds admin
  */
 
 const { Pool, types } = require('pg');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcryptjs');
+const { connectionString, useLocalDatabase, localDataDir } = require('./database-config');
 
 // Return timestamps and dates as ISO strings instead of Date objects
 types.setTypeParser(types.builtins.TIMESTAMPTZ, (val) => val);
 types.setTypeParser(types.builtins.TIMESTAMP, (val) => val);
 types.setTypeParser(types.builtins.DATE, (val) => val);
 
-const pool = new Pool({
-  // Without DATABASE_URL, pg reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
-  connectionString: process.env.DATABASE_URL || undefined,
-  // When running under cluster.js each worker gets its own pool.
-  // DB_POOL_MAX is the *total* target; we divide by CLUSTER_WORKERS so we
-  // don't exceed postgres max_connections (default 100).
-  // Override with DB_POOL_MAX_PER_WORKER to set the per-worker ceiling directly.
-  max: parseInt(process.env.DB_POOL_MAX_PER_WORKER || '0', 10) ||
-    Math.max(5, Math.floor(
-      parseInt(process.env.DB_POOL_MAX || '80', 10) /
-      Math.max(1, parseInt(process.env.CLUSTER_WORKERS || '0', 10) || require('os').cpus().length)
-    )),
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
-  statement_timeout: 30000,
-});
+function createPostgresPool() {
+  const pool = new Pool({
+    // Without DATABASE_URL, pg reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
+    connectionString,
+    // DB_POOL_MAX is the total target across all cluster workers.
+    max: parseInt(process.env.DB_POOL_MAX_PER_WORKER || '0', 10) ||
+      Math.max(5, Math.floor(
+        parseInt(process.env.DB_POOL_MAX || '80', 10) /
+        Math.max(1, parseInt(process.env.CLUSTER_WORKERS || '0', 10) || require('os').cpus().length)
+      )),
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 30000,
+  });
 
-pool.on('error', (err) => {
-  console.error('[db] Unexpected pool error:', err.message);
-});
+  pool.on('error', (err) => console.error('[db] Unexpected pool error:', err.message));
+  pool.on('connect', () => {
+    if (pool.totalCount === 1) console.log(`[db] Pool connected — max=${pool.options.max} connections per worker`);
+  });
+  return pool;
+}
 
-pool.on('connect', () => {
-  // Log pool size on first connect so we can verify the effective max in logs
-  const max = pool.options?.max ?? pool.totalCount;
-  if (pool.totalCount === 1) console.log(`[db] Pool connected — max=${max} connections per worker`);
-});
+const localDatabase = useLocalDatabase
+  ? require('./local-database').createLocalDatabase(localDataDir)
+  : null;
+const pool = localDatabase || createPostgresPool();
 
 async function queryOne(sql, params = []) {
   const { rows } = await pool.query(sql, params);
@@ -61,8 +62,7 @@ async function execute(sql, params = []) {
   return { rowCount: result.rowCount, rows: result.rows };
 }
 
-async function transaction(fn) {
-  const client = await pool.connect();
+function addTransactionHelpers(client) {
   client.queryOne = async (sql, params = []) => {
     const { rows } = await client.query(sql, params);
     return rows[0] || null;
@@ -75,9 +75,15 @@ async function transaction(fn) {
     const result = await client.query(sql, params);
     return { rowCount: result.rowCount, rows: result.rows };
   };
+  return client;
+}
+
+async function transaction(fn) {
+  if (localDatabase) return localDatabase.transaction((client) => fn(addTransactionHelpers(client)));
+  const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const result = await fn(client);
+    const result = await fn(addTransactionHelpers(client));
     await client.query('COMMIT');
     return result;
   } catch (err) {
@@ -92,7 +98,7 @@ const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS categories (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'project',
   parent_id TEXT REFERENCES categories(id) ON DELETE CASCADE,
-  sort_order INTEGER DEFAULT 0, workspace_id TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER DEFAULT 0, workspace_id TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -107,7 +113,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   sort_order INTEGER DEFAULT 0, custom_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
   start_date TEXT DEFAULT '', start_time TEXT DEFAULT '', end_time TEXT DEFAULT '',
   start_datetime TEXT NOT NULL DEFAULT '', end_datetime TEXT NOT NULL DEFAULT '',
-  reminders JSONB NOT NULL DEFAULT '[]'::jsonb, workspace_id TEXT NOT NULL DEFAULT '',
+  reminders JSONB NOT NULL DEFAULT '[]'::jsonb, workspace_id TEXT,
   parent_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
   recurrence TEXT NOT NULL DEFAULT '', sprint_id TEXT,
   assigned_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -118,7 +124,7 @@ CREATE TABLE IF NOT EXISTS docs (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT DEFAULT '',
   parent_id TEXT REFERENCES docs(id) ON DELETE CASCADE,
   category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
-  sort_order INTEGER DEFAULT 0, workspace_id TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER DEFAULT 0, workspace_id TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS task_doc_links (
@@ -216,7 +222,7 @@ CREATE TABLE IF NOT EXISTS doc_members (
 );
 CREATE TABLE IF NOT EXISTS tags (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#007aff',
-  workspace_id TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT NOW(),
+  workspace_id TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(workspace_id, name)
 );
 CREATE TABLE IF NOT EXISTS task_tags (
@@ -388,11 +394,11 @@ CREATE INDEX IF NOT EXISTS idx_task_assignees_name ON task_assignees(assignee_na
 -- Keep task_assignees in sync with tasks.assignees text column
 CREATE OR REPLACE FUNCTION tasks_assignees_sync() RETURNS trigger AS $$
 BEGIN
-  IF TG_OP = 'INSERT' OR OLD.assignees IS DISTINCT FROM NEW.assignees THEN
+  IF TG_OP = 'INSERT' OR OLD.assignees IS DISTINCT FROM NEW.assignees OR OLD.workspace_id IS DISTINCT FROM NEW.workspace_id THEN
     DELETE FROM task_assignees WHERE task_id = NEW.id;
     IF NEW.assignees IS NOT NULL AND NEW.assignees != '' THEN
       INSERT INTO task_assignees (task_id, assignee_name, workspace_id)
-        SELECT NEW.id, TRIM(token), NEW.workspace_id
+        SELECT NEW.id, TRIM(token), COALESCE(NEW.workspace_id, '')
         FROM unnest(string_to_array(NEW.assignees, ',')) AS token
         WHERE TRIM(token) != ''
         ON CONFLICT DO NOTHING;
@@ -540,7 +546,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_updated ON tasks(workspace_id, updated_a
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_start ON tasks(workspace_id, start_date);
 CREATE INDEX IF NOT EXISTS idx_activity_ws_created ON activity_log(workspace_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_docs_ws_updated ON docs(workspace_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_time_entries_ws_start ON time_entries(workspace_id, start_time DESC);
+CREATE INDEX IF NOT EXISTS idx_time_entries_ws_start ON time_entries(workspace_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_task_comments_task_created ON task_comments(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_sortorder ON tasks(workspace_id, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_created ON tasks(workspace_id, created_at DESC);
@@ -553,8 +559,6 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_deadline ON tasks(workspace_id, deadline
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_overdue ON tasks(workspace_id, deadline_date) WHERE status != 'Completed' AND deadline_date IS NOT NULL;
 
 -- Missing indexes found via query audit
--- workspaces slug lookup: GET /api/workspaces/slug/:slug
-CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_slug ON workspaces(slug) WHERE slug IS NOT NULL;
 -- workspace_invites: check duplicate invite by (workspace + email + pending)
 CREATE INDEX IF NOT EXISTS idx_workspace_invites_ws_email ON workspace_invites(workspace_id, email_normalized) WHERE accepted_at IS NULL;
 -- sprints list ordered by created_at DESC
@@ -911,18 +915,71 @@ CREATE INDEX IF NOT EXISTS idx_ai_agents_workspace ON ai_agents(workspace_id, so
 CREATE INDEX IF NOT EXISTS idx_ai_agents_parent ON ai_agents(workspace_id, parent_id);
 `;
 
-async function initSchema() {
-  let retries = 15;
-  while (retries > 0) {
-    try { await pool.query('SELECT 1'); break; }
-    catch (err) {
-      retries--;
-      if (retries === 0) throw err;
-      console.log('[db] Waiting for PostgreSQL... (' + retries + ' retries left)');
-      await new Promise((r) => setTimeout(r, 3000));
+async function migrateWorkspaceForeignKeys() {
+  for (const table of ['categories', 'tasks', 'docs', 'tags']) {
+    const constraint = `fk_${table}_workspace`;
+    try {
+      const alreadyValidated = await transaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [constraint]);
+        const state = await client.queryOne(`
+          SELECT a.attnotnull AS required, a.atthasdef AS has_default, c.convalidated AS validated
+          FROM pg_attribute a
+          LEFT JOIN pg_constraint c ON c.conrelid = a.attrelid AND c.conname = $2 AND c.contype = 'f'
+          WHERE a.attrelid = $1::regclass AND a.attname = 'workspace_id'
+        `, [table, constraint]);
+
+        if (!state) {
+          await client.execute(`ALTER TABLE ${table} ADD COLUMN workspace_id TEXT`);
+        } else if (state.required || state.has_default) {
+          await client.execute(`ALTER TABLE ${table}
+            ALTER COLUMN workspace_id DROP NOT NULL,
+            ALTER COLUMN workspace_id DROP DEFAULT`);
+        }
+        if (state?.validated) return true;
+
+        if (state?.validated == null) {
+          await client.execute(`ALTER TABLE ${table} ADD CONSTRAINT ${constraint}
+            FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
+            ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED NOT VALID`);
+        }
+        // Empty workspace IDs were used by seed data. Keep other legacy IDs for repair.
+        await client.execute(`UPDATE ${table} SET workspace_id = NULL
+          WHERE workspace_id = '' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = '')`);
+        return false;
+      });
+
+      if (!alreadyValidated) {
+        // Validate after committing the new constraint, so a legacy orphan cannot roll it back.
+        try {
+          await pool.query(`ALTER TABLE ${table} VALIDATE CONSTRAINT ${constraint}`);
+          console.log(`[db] Validated workspace foreign key on ${table}`);
+        } catch (err) {
+          if (err.code !== '23503') throw err;
+          console.warn(`[db] ${constraint} is enforced for new references. Existing orphaned workspace IDs in ${table} need repair before validation.`);
+        }
+      }
+    } catch (err) {
+      console.error(`[db] Workspace foreign key migration on ${table} (non-fatal):`, err.message);
     }
   }
-  console.log('[db] Connected to PostgreSQL');
+}
+
+async function initSchema() {
+  if (localDatabase) {
+    await pool.query('SELECT 1');
+  } else {
+    let retries = 15;
+    while (retries > 0) {
+      try { await pool.query('SELECT 1'); break; }
+      catch (err) {
+        retries--;
+        if (retries === 0) throw err;
+        console.log('[db] Waiting for PostgreSQL... (' + retries + ' retries left)');
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    console.log('[db] Connected to PostgreSQL');
+  }
 
   // ── Run schema DDL as individual resilient statements ──
   // Split on statement boundaries so one failure can't block the rest.
@@ -1012,12 +1069,13 @@ async function initSchema() {
     { name: 'shares scope document', sql: "UPDATE shares SET scope = 'document' WHERE doc_id IS NOT NULL AND (scope IS NULL OR scope = '' OR scope IN ('project','table'))" },
     { name: 'tasks fts_vector backfill', sql: "UPDATE tasks SET fts_vector = to_tsvector('english', COALESCE(title,'') || ' ' || COALESCE(notes,'') || ' ' || COALESCE(description,'') || ' ' || COALESCE(work_for,'') || ' ' || COALESCE(assignees,'')) WHERE fts_vector IS NULL" },
     { name: 'tasks deadline_date backfill', sql: `UPDATE tasks SET deadline_date = to_date(estimate_deadline, 'DD/MM/YYYY') WHERE deadline_date IS NULL AND estimate_deadline IS NOT NULL AND estimate_deadline != '' AND estimate_deadline ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'` },
-    { name: 'task_assignees backfill', sql: `INSERT INTO task_assignees (task_id, assignee_name, workspace_id) SELECT t.id, TRIM(token), t.workspace_id FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != '' ON CONFLICT DO NOTHING` },
+    { name: 'task_assignees backfill', sql: `INSERT INTO task_assignees (task_id, assignee_name, workspace_id) SELECT t.id, TRIM(token), COALESCE(t.workspace_id, '') FROM tasks t, unnest(string_to_array(t.assignees, ',')) AS token WHERE t.assignees IS NOT NULL AND t.assignees != '' AND TRIM(token) != '' ON CONFLICT DO NOTHING` },
     { name: 'ai documents category create', sql: `INSERT INTO categories (id, name, type, parent_id, sort_order, workspace_id)
       SELECT 'ai-documents-' || md5(d.workspace_id), 'AI Documents', 'document', NULL,
              COALESCE((SELECT MAX(c.sort_order) FROM categories c WHERE c.workspace_id = d.workspace_id AND c.parent_id IS NULL), 0) + 1,
              d.workspace_id
-      FROM (SELECT DISTINCT workspace_id FROM docs WHERE category_id IS NULL AND workspace_id IS NOT NULL AND workspace_id != '') d
+      FROM (SELECT DISTINCT docs.workspace_id FROM docs JOIN workspaces ON workspaces.id = docs.workspace_id
+            WHERE docs.category_id IS NULL AND docs.workspace_id != '') d
       WHERE NOT EXISTS (
         SELECT 1 FROM categories c
         WHERE c.workspace_id = d.workspace_id AND c.type = 'document' AND c.name = 'AI Documents' AND c.parent_id IS NULL
@@ -1094,70 +1152,7 @@ async function initSchema() {
     console.error('[db] finance_transactions jar/user trigger (non-fatal):', err.message);
   }
 
-  // ── workspace_id FK integrity migrations ────────────────────────────────────
-  // Orphaned rows (workspace_id not in workspaces) cause silent data corruption.
-  // These are non-fatal, idempotent: add FK constraint only if workspace table is populated.
-  const fkMigrations = [
-    {
-      name: 'categories workspace_id FK',
-      constraint: 'fk_categories_workspace',
-      table: 'categories',
-      col: 'workspace_id',
-      ref: 'workspaces(id)',
-      // Null out orphaned workspace_ids first (existing data before workspaces table existed used '')
-      cleanupSql: `UPDATE categories SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = categories.workspace_id)`,
-      alterSql: `ALTER TABLE categories ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
-    },
-    {
-      name: 'tasks workspace_id FK',
-      constraint: 'fk_tasks_workspace',
-      table: 'tasks',
-      col: 'workspace_id',
-      ref: 'workspaces(id)',
-      cleanupSql: `UPDATE tasks SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tasks.workspace_id)`,
-      alterSql: `ALTER TABLE tasks ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
-    },
-    {
-      name: 'docs workspace_id FK',
-      constraint: 'fk_docs_workspace',
-      table: 'docs',
-      col: 'workspace_id',
-      ref: 'workspaces(id)',
-      cleanupSql: `UPDATE docs SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = docs.workspace_id)`,
-      alterSql: `ALTER TABLE docs ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
-    },
-    {
-      name: 'tags workspace_id FK',
-      constraint: 'fk_tags_workspace',
-      table: 'tags',
-      col: 'workspace_id',
-      ref: 'workspaces(id)',
-      cleanupSql: `UPDATE tags SET workspace_id = NULL WHERE workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = tags.workspace_id)`,
-      alterSql: `ALTER TABLE tags ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
-    },
-  ];
-  for (const m of fkMigrations) {
-    try {
-      // Skip if constraint already exists
-      const exists = await pool.query(
-        `SELECT 1 FROM information_schema.table_constraints WHERE table_name = $1 AND constraint_name = $2`,
-        [m.table, m.constraint]
-      );
-      if (exists.rows.length > 0) continue;
-      // Only add FK if there are workspaces to reference (avoids breaking empty/legacy installs)
-      const wsCount = await pool.query('SELECT COUNT(*)::int AS c FROM workspaces');
-      if (!wsCount.rows[0] || wsCount.rows[0].c === 0) continue;
-      // Null out orphaned rows to avoid FK violation on constraint add
-      await pool.query(m.cleanupSql);
-      // Add FK constraint (allow NULL for legacy rows with empty workspace_id)
-      await pool.query(
-        `ALTER TABLE ${m.table} ADD CONSTRAINT ${m.constraint} FOREIGN KEY (${m.col}) REFERENCES ${m.ref} ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED`
-      );
-      console.log(`[db] Added FK constraint: ${m.name}`);
-    } catch (err) {
-      console.error(`[db] FK migration "${m.name}" (non-fatal):`, err.message);
-    }
-  }
+  await migrateWorkspaceForeignKeys();
 
   // ── slug columns for users and workspaces ────────────────────────────────
   try {
@@ -1586,9 +1581,7 @@ async function seedData() {
     ];
     const community = { id: uuidv4(), name: 'Community', type: 'project', parent_id: ps.id, sort_order: 6 };
     const allCats = [...cats, epic2, epic3, ps, ...projs, ss, ...startups, community];
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await transaction(async (client) => {
       for (const c of allCats) {
         await client.query('INSERT INTO categories (id,name,type,parent_id,sort_order) VALUES ($1,$2,$3,$4,$5)', [c.id, c.name, c.type, c.parent_id, c.sort_order]);
       }
@@ -1603,10 +1596,8 @@ async function seedData() {
           [uuidv4(), i+1, t.title, t.priority, t.status, t.work_for, t.estimate_deadline, t.category_id, i]);
       }
       await client.query("INSERT INTO app_settings (key,value) VALUES ('seeded','1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
-      await client.query('COMMIT');
-      console.log('[boot] Seed data created');
-    } catch (err) { await client.query('ROLLBACK'); console.error('[boot] Seed error:', err.message); }
-    finally { client.release(); }
+    });
+    console.log('[boot] Seed data created');
   } catch (err) { console.error('[boot] seedData error:', err.message); }
 }
 
@@ -1653,4 +1644,8 @@ async function findUniqueWorkspaceSlug(base, ownerId, excludeId) {
   }
 }
 
-module.exports = { pool, queryOne, queryAll, execute, transaction, initSchema, generateSlug, findUniqueUserSlug, findUniqueWorkspaceSlug, shutdown: () => pool.end() };
+module.exports = {
+  pool, queryOne, queryAll, execute, transaction, initSchema, generateSlug, findUniqueUserSlug, findUniqueWorkspaceSlug,
+  dumpLocalDatabase: localDatabase?.dump,
+  shutdown: () => pool.end(),
+};

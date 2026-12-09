@@ -2,8 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { promisify } = require('node:util');
+const { connectionString, useLocalDatabase, localDataDir } = require('./database-config');
+const { dumpLocalDatabase } = require('./database');
 
-const BACKUP_DIR = path.join(process.env.DATA_DIR ?? __dirname, 'backups');
+const execFileAsync = promisify(execFile);
+const BACKUP_DIR = path.join(process.env.DATA_DIR ?? (useLocalDatabase ? localDataDir : __dirname), 'backups');
 const MAX_BACKUPS = 7;
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** First scheduled backup after boot (ms). Default 2m so the admin UI is not empty for 24h. Set 0 to skip delayed first run. */
@@ -24,56 +28,42 @@ function encryptBuffer(plainBuf) {
   return Buffer.concat([iv, tag, ct]);
 }
 
-function runBackup() {
-  return new Promise((resolve, reject) => {
-    try {
-      if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
-      const timestamp = new Date().toISOString().replace(/T/, '_').replace(/:/g, '-').split('.')[0];
-      const ext = ENCRYPT ? '.sql.enc' : '.sql';
-      const backupPath = path.join(BACKUP_DIR, `taskmanager_backup_${timestamp}${ext}`);
-      const tmpPath = backupPath + '.tmp';
+async function dumpPostgres() {
+  const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
+  const dumpArgs = ['--format=custom', '--no-owner', '--no-privileges'];
+  if (connectionString) dumpArgs.push(connectionString);
+  try {
+    const { stdout } = await execFileAsync(pgDumpBin, dumpArgs, {
+      maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000,
+    });
+    return stdout;
+  } catch (err) {
+    const message = err.code === 'ENOENT'
+      ? 'pg_dump is not installed or not in PATH. Backups are not supported in this environment.'
+      : err.stderr?.toString() || `pg_dump failed (${err.code || err.signal || 'unknown error'}).`;
+    throw new Error(message);
+  }
+}
 
-      // Without DATABASE_URL, pg_dump reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
-      const dbUrl = (process.env.DATABASE_URL && String(process.env.DATABASE_URL).trim()) || '';
-      const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
-      const dumpArgs = ['--format=custom', '--no-owner', '--no-privileges'];
-      if (dbUrl) dumpArgs.push(dbUrl);
+async function runBackup() {
+  const dump = useLocalDatabase ? await dumpLocalDatabase() : await dumpPostgres();
+  const timestamp = new Date().toISOString().replace('T', '_').replace(/[:.]/g, '-').replace('Z', '');
+  const ext = ENCRYPT ? '.sql.enc' : '.sql';
+  const backupPath = path.join(BACKUP_DIR, `taskmanager_backup_${timestamp}${ext}`);
+  const tmpPath = backupPath + '.tmp';
 
-      execFile(pgDumpBin, dumpArgs, { maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: 600000 }, (err, stdout, stderr) => {
-        if (err) {
-          let errMsg = (stderr && stderr.toString()) || err.message;
-          if (err.code === 'ENOENT') {
-            errMsg = 'pg_dump is not installed or not in PATH. Backups are not supported in this environment.';
-          }
-          console.error('[Backup] pg_dump failed:', errMsg);
-          // Clean up incomplete tmp file if it exists
-          try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
-          return reject(new Error(errMsg));
-        }
-        try {
-          const dumpBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
-          if (ENCRYPT) {
-            const encrypted = encryptBuffer(dumpBuf);
-            fs.writeFileSync(tmpPath, encrypted);
-          } else {
-            fs.writeFileSync(tmpPath, dumpBuf);
-          }
-          // Atomic rename: only visible to readers once fully written
-          fs.renameSync(tmpPath, backupPath);
-          console.log(`[Backup] Successfully saved to: ${backupPath}`);
-          cleanupOldBackups();
-          resolve(backupPath);
-        } catch (writeErr) {
-          console.error('[Backup] Write error:', writeErr);
-          try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
-          reject(writeErr);
-        }
-      });
-    } catch (err) {
-      console.error('[Backup] Unexpected error during backup:', err);
-      reject(err);
-    }
-  });
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(tmpPath, ENCRYPT ? encryptBuffer(dump) : dump, { mode: 0o600 });
+    // Publish the backup only after it has been written completely.
+    fs.renameSync(tmpPath, backupPath);
+  } catch (err) {
+    try { fs.rmSync(tmpPath, { force: true }); } catch (_) {}
+    throw err;
+  }
+  console.log(`[Backup] Successfully saved to: ${backupPath}`);
+  cleanupOldBackups();
+  return backupPath;
 }
 
 function cleanupOldBackups() {

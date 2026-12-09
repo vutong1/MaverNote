@@ -929,7 +929,14 @@ function startReminderScheduler() {
     try {
       const now = new Date();
       const vnNow = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const recurringTasks = await queryAll("SELECT id, title, priority, time_to_do, work_for, assignees, notes, estimate_deadline, description, category_id, workspace_id, recurrence, assigned_user_ids, created_by FROM tasks WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed' LIMIT 10000");
+      const recurringTasks = await queryAll(`
+        SELECT id, title, priority, time_to_do, work_for, assignees, notes, estimate_deadline, description,
+               category_id, workspace_id, recurrence, assigned_user_ids, created_by
+        FROM tasks
+        WHERE recurrence IS NOT NULL AND recurrence != '' AND status != 'Completed'
+          AND EXISTS (SELECT 1 FROM workspaces WHERE workspaces.id = tasks.workspace_id)
+        LIMIT 10000
+      `);
       for (const task of recurringTasks) {
         let rule;
         try { rule = typeof task.recurrence === 'string' ? JSON.parse(task.recurrence) : task.recurrence; } catch { continue; }
