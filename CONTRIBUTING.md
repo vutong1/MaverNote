@@ -54,7 +54,7 @@ npm run lint
 npm run build
 ```
 
-For backend changes, run `node --check` on each changed JavaScript file and verify the affected flow against a local database.
+For backend changes, run `npm test` from `backend/`, run `node --check` on each changed JavaScript file, and verify the affected flow against a local database.
 
 Contributions are distributed under the project's [MIT License](LICENSE).
 
